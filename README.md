@@ -20,10 +20,20 @@ star-cream parchment UI. Full palette in `COLOR_SCHEME.md`; tokens live in
 
 ## How to play
 
-1. **Shop** — spend gold on items (reroll for 1g).
+1. **Shop** — you start with 13 gold. Each round you receive gold by round
+   (r1 13, r2 13, r3 15, r4 10, r5 11, r6 11, r7 12, r8 22, r9 13, r10 18,
+   r11-12 14, r13-14 15, r15-18 16; capped at 16 after r18). Unspent gold
+   carries over; there is no interest and no win bonus. The shop offers 3
+   items (the original game offers 5): click Reserve on a card to lock it
+   through rerolls and into the next round (buying clears the reserve), and
+   about 1 in 10 items is on Sale at half price rounded up (the original
+   price is struck through). Reroll replaces sold slots only: 1g for the
+   first four rerolls of a round, then 2g.
 2. **Backpack** — click a stash item to pick it up, click a highlighted cell to
    place it on the 6×4 grid. `R` rotates, `Esc` puts it back. Click a placed
-   item to move it; sell the held item for half price.
+   item to move it; sell the held item for half its price rounded up
+   (e.g. a 5g item sells for 3g). Bunch of Coins is the exception: it always
+   sells for a flat 5g.
 3. **Synergies** — adjacency matters:
    -  Kami Sharpening Stone: adjacent weapons +2 damage (to the whole damage range)
    -  Akuma Ruby: adjacent weapons +1 damage, 20% Crit ·  Seirei Gem Aegis: +1 dmg, Block, Damage Reduction
@@ -38,23 +48,43 @@ star-cream parchment UI. Full palette in `COLOR_SCHEME.md`; tokens live in
    are consumed; catalysts are shown but kept.
 6. **Battle** — pick a ** Monster** or a ** Random ghost build**, then Start
    Battle and watch your build fight. Win rounds to climb; lose and you lose a
-   life (5 lives). Enemy HP/damage scale per round.
+   life (5 lives). Enemy HP/damage scale per round. Attacks are animated per
+   weapon kind (slash arcs, fireballs, ice shards, lightning bolts, arcane
+   bolts, blunt rings, poison slashes, themed crit bursts, shield-ring blocks
+   and whiffed misses) over the existing item-to-target flight path, now with
+   a glowing Three.js particle trail streaming from each projectile (element
+   coloured, with a burst on impact: bigger on crits, blue-grey on blocks,
+   faint grey on misses) instead of a plain dashed line; if WebGL is
+   unavailable the dashed line returns as the fallback. Speed
+   (x1/x2/x4) scales the animation timing, pause clears it, and reduced-motion
+   settings fall back to plain HIT/MISS text.
 
 **Enemy progression (Slime → Demon Lord).** Monsters are drawn from a
-round-tiered roster (`MONSTER_ROSTER` in `src/game/items.js`): the pool is the
-current tier band plus the previous one, so early enemies rotate out as you
-climb — r1 Green/Pink Slime · r3 Cave Bat, Walking Mushroom · r5 Goblin ·
-r6 Wild Boar · r7 Skeleton · r8 Giant Spider (poison sting) · r9 Dire Wolf ·
-r10 Orc Brute (normal pool) · r11 Troll · r12 Oni · r14 Dark Knight ·
-r15 Dragon Whelp · r17 Young Dragon · r19 Ancient Dragon. Every round
-divisible by 10 (10, 20, 30, …) is a **Demon Lord boss round** instead —
-tougher HP/damage each cycle (named "Demon Lord 2", "Demon Lord 3", … from
-the second cycle on), with a poison Flame Breath. Ghost opponents show a
-spectre sprite. Where a licence-verified sprite exists it is shown as the
-enemy avatar; enemies without one (Wild Boar, Orc Brute, Oni today) show a
-plain-text monogram badge. See `public/assets/enemies/README-license.txt`
-for the exact licences (CC0 SpriteCanvas + CC-BY TrulyMalicious) and the
-file→enemy mapping.
+round-tiered roster (`MONSTER_ROSTER` in `src/game/items.js`, 85 entries):
+the pool is the current tier band plus the previous one, so early enemies
+rotate out as you climb — r1 slimes · r3 bats/mushrooms · r5 goblins ·
+r6 Wild Boar/Horned Rabbit · r7 undead · r8 spiders/scorpions/beetles/mimics ·
+r9 wolves/snakes · r10 Orc Brute (normal pool) · r11 Troll/Minos/Golem ·
+r12 Oni band · r14 knights/elites · r15 Dragon Whelp/serpents ·
+r17 Young Dragon/spirits · r19 Ancient Dragon/Djinn. Since the monster-pack
+expansion each archetype carries several visual variants (slimes in seven
+forms/colours, four oni, four flame wolves, five knights, seven goblins…)
+and the pack art also added genuinely new types (jellyfish, wasp, scorpion,
+basilisk, beetle, mimic, harpy, snake, mummy, zombie, tengu, reaper, imp,
+cultist, floating eye, lich, gorgon, cockatrice, salamander, serpent,
+will-o-wisp), so the same round rarely shows the same face twice. Variants
+carry only small stat flavour (HP x0.95–1.1, damage +/-1 at most) inside
+their tier's existing bands. Every round divisible by 10 (10, 20, 30, …) is
+a **Demon Lord boss round** instead — tougher HP/damage each cycle (named
+"Demon Lord 2", "Demon Lord 3", … from the second cycle on), with a poison
+Flame Breath. Ghost opponents show a spectre sprite. Every roster enemy now
+has a licence-verified sprite (the monogram remains only as a text fallback
+if rendering ever fails), pixel-art sprites render pixelated, painted ones
+smooth. See `public/assets/enemies/README-license.txt` for the exact
+licences (CC0 SpriteCanvas + Pixemith, CC-BY TrulyMalicious — enemy sprites
+by TrulyMalicious, trulymalicious.itch.io, CC-BY 4.0 — Pixel Farm Animals by
+reodesuxz for Wild Boar, and Malvasol Works pixel monsters, commercial use
+with credit optional) and the full file→enemy mapping.
 7. **Loadouts** — `Ctrl+1/2/3` saves your placed+stash, `1/2/3` reloads it.
 5. **Share your build** — click *Save ghost* to publish your exact backpack for
    others to fight.
@@ -188,11 +218,11 @@ back to the stash. Socketed effects apply to that host only:
 |  Frost Sapphire | host applies 1 Cold on hit | adjacent weapons +10% Crit |
 
 **Recipes** (`RECIPES` in `src/game/items.js`; open the Recipe Book panel):
-+ → Kusanagi, Storm Blade · + → Fruit Platter (poison + Regen) ·
-+ → Akuma Oni Cleaver (+25% Crit) · + → Archstaff (spend 4 Mana,
++ → Muramasa, Storm Blade · + → Fruit Platter (poison + Regen) ·
++ → Sandai Kitetsu (+25% Crit) · + → Ryujin Jakka (spend 4 Mana,
 +3 dmg per Mana) · + → Searing Pan (+1/Food and poison on hit) ·
-+ → Eggscalibur (food scaling) · + → Pandamonium ·
-War Scythe+ → Blood Harvester · + → Frostbite. Merge
++ → Eggscalibur (food scaling) · + → Monokuma ·
+War Scythe+ → Reaper's Death Scythe · + → Sode no Shirayuki. Merge
 consumes one instance of each component from stash+backpack (socketed gems
 on a consumed placed item return to the stash) and puts the result in your
 stash. Recipe results are not sold in the shop, so components stay the draw;
@@ -220,8 +250,17 @@ is reserved for future legendary-rarity defs) — then picks uniformly at
 random among that tier's defs, excluding `recipeOnly` results. A specific
 def's chance is therefore tierWeight/tierCount (e.g. one common ≈ 0.25% per
 slot, one epic ≈ 0.11% per slot): every tier and every def stays obtainable,
-and the odds do not shift as the pool grows. Reroll (1g) and sell (half
-price, min 1g) are unchanged.
+and the odds do not shift as the pool grows. Reroll costs 1g for the
+first four rerolls of a round, then 2g, and replaces sold slots only; sell
+pays half price rounded up (so a sale item can be resold for exactly what
+you paid). Gold income is round-only per the table in step 1 above, with
+unspent gold carrying over and no interest.
+
+**Gold items.** Placed (not stashed) Piggybank and Lucky Piggy each pay 1g
+when you enter the shop; placed Box of Riches generates a random gem to
+your stash on shop entry (Piggy of Riches generates 2); a placed Customer
+Card makes your first purchase each round free (adaptation — the original
+rarity-up/trade effect needs a trade system we do not have yet).
 
 **Artwork.** Every one of the 434 defs now has a real PNG icon (`asset`
 field, shown in the shop, stash, backpack, drag ghost, Recipe Book, battle
@@ -230,8 +269,25 @@ Icons pack by Antahonist (commercial use allowed, ship-inside-a-game, no
 attribution required), 138 icons from CC0 packs (Kenney Food Kit, Board Game
 Icons, Game Icons and its expansion; the Pixemith Free Item Icon Pack by
 ArslanEren-Dev; Kettoman RPG Essentials sheet slices — Kenney/Pixemith/
-Kettoman credit appreciated but not required by their CC0 licences), and 250
-generated fallback icons produced in-repo by
+Kettoman credit appreciated but not required by their CC0 licences), 185 icons
+from licence-verified packs downloaded 2026-12-16 (Wuxia Weapon Icons by Orh
+Studio, CC0; Weapon Asset Pack; Gothic Weapons by Voidlune; Ancient Arms
+sampler by LumioLab; Free Weapon Icons by MedievalMore; Pixarts sample RPG
+icons; Pixel Magic Spell Effects Icons by reodesuxz; 100 Pixel Art Spellbooks
+by iguiw; Free Dark Magic Pixel Effects by cs5475, CC0; Cats Pack by Suzana
+Assets, CC0 per its store page; Free Pixel Portals & Runes by Mira Forge;
+30 Free RPG Icons by In The Void; Medieval Items Props by TheBeesKnees13; and
+16 magical-girl icons by Alex Kovacs - CC BY 4.0, attribution: "100
+magical-girl pixel art icons by Alex Kovacs (alexkovacsart.itch.io), CC BY
+4.0"), 40 further icons from the 2026-12-16 fallback-assets bundle
+(Nasha's Cozy Pets Pack by Nasha; DogPack by creedey; Pixel Animals Pack
+by pulsarcp, CC0; Free Pets Pack by Frakassets - CC BY 4.0, attribution:
+"Free Pets Pack sprites by Frakassets (frakassets.itch.io), CC BY 4.0";
+Slime Essentials by Sprite Kitchen; Creature & Pet Starter by
+JustaDev101; Pixel Farm Animals Sprites by reodesuxz; Pond Life Sprites
+Pack by bobkingg, CC0), all cropped/recoloured by
+`tools/replace-fallback-art.py` / `tools/crop-fallback-pack.py`, and the
+remaining 25 generated fallback icons produced in-repo by
 `tools/generate-fallback-icons.py` (rarity tile + geometric motif + monogram,
 no third-party licence). Exact licences, source URLs and the full
 file-to-def mapping are recorded in `public/assets/items/README-license.txt`.
@@ -242,13 +298,19 @@ ever fails.
 **Weapon names.** Display names only (def ids unchanged): the 12 core weapons
 carry iconic names (Wado Ichimonji, Rule Breaker, Gae Bolg, Mjolnir, Agni
 Gandiva, Dragonslayer, Excalibur, Fuin no Tsue, Ruyi Jingu Bang, Muramasa,
-Sandai Kitetsu, Ryujin Jakka), and 90 more weapons were renamed to named
+Sandai Kitetsu, Ryujin Jakka), and 111 more weapons were renamed to named
 weapons from anime/manga matched by form (for example Hiraikotsu the
 boomerang, the Flying Raijin Kunai, Lambent Light the rapier, Fangtian Huaji
-the halberd, and Fairy Tail's named dragons for the dragon-pet weapons);
-23 weapons keep invented names where no genuine named equivalent fits
-(frying pans, food weapons, stones, tools). The full old-to-new table is in
-`CONTEXT.md` section 8f.
+the halberd, Fairy Tail's named dragons for the dragon-pet weapons, the
+Moon Stick and Cutie Moon Rod staffs, Tessaiga and Tenseiga for the tusk
+weapons, and Pokemon species names such as Ho-Oh and Suicune for pet weapons);
+the remaining weapons keep invented or descriptive names where no genuine
+named equivalent fits the form (frying pans, food weapons, stones, tools,
+torches). Support items also gained anime names where a genuine equivalent
+fits by effect (Oran Berry, Max Potion, Book of Darkness, Moon Healing
+Escalation, Rho Aias, Blue-Eyes White Dragon, and Pokemon or Naruto pet
+companions such as Murkrow, Gamabunta and Rimuru Tempest). The full
+old-to-new tables are in `CONTEXT.md` sections 8f and 8m.
 
 ## Run locally
 

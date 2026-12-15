@@ -7,7 +7,7 @@
 > note it is slightly stale on drag-and-drop, this file is authoritative),
 > `supabase/schema.sql` (database schema).
 >
-> Last updated: 2026-12-15. Project root: `E:\backpack-wars` (folder name
+> Last updated: 2026-12-16. Project root: `E:\backpack-wars` (folder name
 > unchanged; display title renamed to **Isekai Inventory — Pocket-Sekai Auto
 > Battles** 2026-12-15, def ids / saved ghost data unchanged).
 > **LANDED 2026-12-15:** rename + Portal Twilight colour scheme (§8c, build ✓,
@@ -80,25 +80,48 @@ src/
                       staged items-expansion.js was merged in and deleted (§8e)
     battle.js         Symmetrical tick engine: createBattle/tickBattle,
                       weapon cooldowns, block, poison ticks, trigger engine
-                      (per-instance ICDs), potion overheal fix, attack visual events,
-                      floaters, flash tracking, pause/speed support
+                      (per-instance ICDs), potion overheal fix, attack visual events
+                      (with effectKind/effectElement), floaters, flash tracking,
+                      pause/speed support
+    effects.js        Pure weapon -> attack-effect sprite preset mapping
+                      (effectForWeapon / presetForEvent; TRAIL_COLORS +
+                      trailColorForElement + travelMsForSpeed shared trail
+                      helpers; sheets in public/assets/effects/, licences in
+                      its README-license.txt)
+  components/
+    AttackEffects.jsx DOM/CSS sprite-strip attack overlay over the battle stage
+                      (projectile flight + impact/crit/blocked/miss bursts;
+                      SVG dashed trail kept only as particle fallback)
+    TrailRenderer.jsx Three.js pooled particle trail canvas over the battle
+                      stage (lazy-imported `three`, ortho camera via
+                      ResizeObserver, additive ShaderMaterial points,
+                      rAF idle-stopped, disposed on unmount)
     ghosts.js         Ghost data layer: localStorage save/load + seeded
                       builds + optional Supabase REST (builds/matches)
 supabase/schema.sql   Postgres schema: builds + matches, RLS demo policies
-public/assets/items/  Item PNGs for ALL 434 defs (128px max): 46 Antahonist
+public/assets/items/  Item PNGs for ALL 434 defs (256px max): 46 Antahonist
                       48 Chibi Weapons & Armor Icons + 138 CC0-pack icons
                       (Kenney Food Kit / Board Game Icons / Game Icons and
                       expansion; Pixemith Free Item Icon Pack; Kettoman sheet
-                      slices) + 250 generated fallbacks from
-                      tools/generate-fallback-icons.py. README-license.txt
-                      records every licence + the full file->def mapping.
-tools/                generate-fallback-icons.py (regenerates the 250
-                      generated fallback PNGs from items.js)
-public/assets/enemies/ Licensed enemy PNGs (TrulyMalicious Cute Monster
-                      Set #1 free, CC-BY 4.0; SpriteCanvas CC0 sheets sliced)
+                      slices) + 185 licence-verified pack icons (§8g) + 40
+                      fallback-bundle pack icons (§8j) + 25 generated
+                      fallbacks from tools/generate-fallback-icons.py.
+                      README-license.txt records every licence + the full
+                      file->def mapping.
+tools/                generate-fallback-icons.py (regenerates the generated
+                      fallback PNGs from items.js - NOTE: regenerating now
+                      overwrites all 250 listed defs, so do not re-run it
+                      wholesale after §8g) + replace-fallback-art.py
+                      (reproducible §8g crop/recolour pass from the
+                      downloaded archives) + crop-fallback-pack.py
+                      (reproducible §8j pass from fallback-assets-packs.zip)
+public/assets/enemies/ Licensed enemy PNGs, 86 files (TrulyMalicious Cute
+                      Monster Sets #1+#2 free, CC-BY 4.0; SpriteCanvas CC0
+                      sheets sliced; Pixel Farm Animals boar §8j; Pixemith
+                      CC0 + Malvasol commercial packs §8n, 70 new variants)
                       + README-license.txt (licence text + sheet coordinates
-                      + file->enemyId mapping); roster enemies without an
-                      `asset` (wild-boar, orc-brute, oni) use a monogram badge
+                      + file->enemyId mapping for every PNG); every roster
+                      enemy now has an `asset` (monogram is fallback only)
 legacy-vanilla/       FIRST version in pure JS (index.html/style.css/game.js)
                       kept for reference; do not extend it
 REFRAME.md            Design document: expert reframing, findings, roadmap
@@ -109,16 +132,32 @@ CONTEXT.md            THIS FILE
 ## 4. How the game currently works (implemented & verified)
 
 ### Prep phase (shop / backpack)
-- Start: 10 gold, round 1, 30 player HP (fixed, `PLAYER_MAX_HP`), 5 lives.
-  Round income = 5 + interest (1g per full 10 held, max 3) + 1 on win.
-- Shop: 4 slots, **tier-first** draw (`randomShopDef` + `SHOP_TIER_WEIGHTS`
-  in items.js, §8e balance pass): pick a rarity tier with slot weights
-  common 70 / rare 25 / epic 5 / legendary 5 (renormalised over tiers with
-  defs; no def currently carries `legendary` — intended-legendary defs are
-  recorded as epic), then a uniform random non-`recipeOnly` def of that
-  tier. Per-def chance is tierWeight/tierCount (common pool 278, rare 101,
-  epic 46), so odds no longer shift as the pool grows. Reroll 1g.
-  Sale/reserve/shop-odds tables from the real game are NOT implemented yet.
+- Start: 13 gold (wiki), round 1, 30 player HP (fixed, `PLAYER_MAX_HP` —
+  wiki HP-by-round table deliberately NOT adopted), 5 lives.
+  Round income is the wiki round-only table (`GOLD_BY_ROUND` /
+  `goldForRound` in items.js, §5 gold research): 13,13,15,10,11,11,12,22,13,
+  18,14,14,15,15,16,16,16,16 for rounds 1–18, clamped to 16 beyond. Unspent
+  gold carries over; **no interest, no win bonus** (homebrew economy removed).
+  Placed gold items add shop-entered income on top (see Items below).
+- Shop: **3 slots** (user direction; wiki offers 5), **tier-first** draw
+  (`randomShopDef` + `SHOP_TIER_WEIGHTS` in items.js, §8e balance pass):
+  pick a rarity tier with slot weights common 70 / rare 25 / epic 5 /
+  legendary 5 (renormalised over tiers with defs; no def currently carries
+  `legendary` — intended-legendary defs are recorded as epic), then a
+  uniform random non-`recipeOnly` def of that tier. Per-def chance is
+  tierWeight/tierCount, so odds no longer shift as the pool grows.
+  Reroll (`rerollCostForCount`): 1g for the first four rerolls of a shop
+  visit, then 2g; resets each round; replaces **sold slots only** (user
+  rule) via pure `rerollShopSlots` — bought slots stay sold (no immediate
+  refill), unsold/reserved slots never replaced. Each fresh slot rolls a
+  10% **sale** (`sale:true`, price = ceil(price/2), shown struck-through).
+  **Reserve:** per-slot `reserved` flag toggled by a Reserve/Locked button
+  on the card; reserved slots survive rerolls and next-round refreshes
+  (`carryReservedShop` keeps them in place); buying clears the reserve.
+  Sell value is half price **rounded up** (`sellPriceOf` = ceil(price/2),
+  so sale items resell for exactly their purchase price), except defs with
+  a flat `sellValue` override (Bunch of Coins: 5g). Per-round rarity odds
+  from the wiki table are still NOT implemented (fixed tier weights kept).
 - **Placement — both drag and click work:**
   - Pointer-drag from stash or from a placed item: a footprint-sized ghost
     follows the cursor; backpack cells preview green (fits) / red (blocked)
@@ -185,8 +224,8 @@ supports on existing buff/passive/trigger/scaling/gem mechanics), 4 more
 recipes (9 total in the Recipe Book): `eggscalibur` (pan+carrot, food
 scaling), `pandamonium` (pan+banana), `blood-harvester` (war-scythe+ruby),
 `frostbite` (spear+sapphire) — all four results `recipeOnly`. **All 434 defs
-now carry an `asset` PNG path** (§8f: 46 Antahonist + 138 CC0-pack icons + 250
-generated fallbacks); the 10 formerly artless originals and all expansion defs
+now carry an `asset` PNG path** (§8f: 46 Antahonist + 138 CC0-pack icons + 185
+licence-verified pack icons landed §8g + 40 fallback-bundle pack icons landed §8j + 25 generated fallbacks); the 10 formerly artless originals and all expansion defs
 have real PNGs, and `icon` is only a 1–3 letter monogram label rendered as an
 `.icon-mono` badge by App.jsx `ItemIcon` / `isMonogramDef` (`src/index.css`)
 if asset rendering ever fails. Zero emoji-range characters remain anywhere in
@@ -256,24 +295,45 @@ Periodic support effects now run through the trigger engine
   x1/x2/x4, center stat plates (name ribbon, Health bar, **real Stamina
   bar**, Block shown as **Guard** numeric, Buffs/Debuffs rows incl. fatigue),
   battle log strip below.
-- **Attack visuals:** each weapon trigger emits an attack event; the UI flies
-  the weapon icon from its exact item cell (measured via board/character
-  refs) along a dashed trail into the opposing character, then shows a
-  💥⚔️ slash impact (✨CRIT!), and the damage floater appears at the defender
-  on impact. Monsters attack from their character (no backpack).
+- **Attack visuals:** each weapon trigger emits an attack event carrying
+  `effectKind`/`effectElement` (from `effectForWeapon` in `src/game/effects.js`,
+  keyed on weapon id/name/tags/ranged/poison/cold); the overlay flies the
+  weapon icon (melee) or an animated sprite projectile (fire/arcane/ice/
+  lightning-themed ranged) from its exact item cell (measured via
+  board/character refs) with a Three.js particle trail streaming from the
+  projectile head (element colour from `TRAIL_COLORS` in effects.js,
+  perpendicular jitter, 300-500ms drift/shrink/fade scaled by battle speed,
+  impact burst larger/brighter on crit, blue-grey on blocked, faint grey on
+  miss; `TrailRenderer.jsx`, pooled 1500-particle additive points canvas at
+  z-36 under the z-40 projectiles, ortho camera mapped from the stage
+  percentages, rAF stopped when idle) into the opposing
+  character, then plays a sprite impact burst at the defender (crit =
+  bigger themed crit-burst sheet, blocked = shield ring, miss = faded whiff
+  slash; small HIT/CRIT/BLOCKED/MISS label kept under the burst) and the
+  damage floater appears on impact. Animation duration scales inversely with
+  battle speed (shared `travelMsForSpeed` helper in effects.js, used by both
+  the CSS flight and the particle spawn window); paused/over clears the
+  overlay (and unmounts the WebGL layer); `prefers-reduced-motion`
+  falls back to plain text impacts, and WebGL failure falls back to the
+  per-attack SVG dashed line. Monsters attack from their character
+  (no backpack).
 - Pause actually freezes ticking; speed multiplies sub-steps per tick.
 
 ### Opponents & ghosts (`src/game/ghosts.js`)
 - Opponent modes: 🐉 random Monster (HP/damage scale with round,
   `makeMonster`) or 👻 random ghost build (Supabase row if configured, else
   seeded builds + your locally saved ghosts; validated via `sanitizeLayout`).
-- **Tiered enemy roster (§8d):** `makeMonster(round)` picks from the current
-  + previous tier band of `MONSTER_ROSTER` (r1 slimes … r19 ancient-dragon);
-  rounds divisible by 10 are Demon Lord boss rounds (stronger each cycle).
+- **Tiered enemy roster (§8d, expanded §8n):** `makeMonster(round)` picks
+  from the current + previous tier band of `MONSTER_ROSTER` (85 entries:
+  17 original + 68 variants/new types at the SAME minRound tiers, r1 slimes
+  … r19 ancient-dragon/djinn); rounds divisible by 10 are Demon Lord boss
+  rounds (stronger each cycle). Variants carry small `hpMult` (0.95–1.1) /
+  `dmgBonus` (0/+1) flavour inside tier bands and an `archetype` family label.
   Enemies render via `EnemyAvatar`: licensed PNG when `asset` exists
-  (`public/assets/enemies/`), plain-text monogram badge otherwise — no emoji
-  enemy icons anywhere in this slice. Ghosts use the spectre sprite
-  (`ghost.png`, CC-BY) with monogram "GH".
+  (`public/assets/enemies/`, every roster enemy now has one; pixel-art
+  sprites via the `pixelArt` flag render pixelated), plain-text monogram
+  badge otherwise — no emoji enemy icons anywhere. Ghosts use the spectre
+  sprite (`ghost.png`, CC-BY) with monogram "GH".
 - "Save ghost" publishes name + round + rating (1000 + 15·wins) + layout JSON.
   Local: localStorage `backpack-wars:ghosts:v1` (max 20) + owner uuid in
   `backpack-wars:owner-id:v1`. Match results likewise to localStorage and,
@@ -303,6 +363,47 @@ Wooden Sword, Ranger, Mage). Key facts agents should design against:
   (Common 90%→20%; Epic from r2, Legendary r4, Godly r6; all 20% by r12).
   No prep timers. Async battles vs real players' builds; ranked per character:
   Bronze→Silver→Gold→Platinum→Diamond→Master→Grandmaster→Grandma.
+- **Gold/shop economy research (2026-12-16, wiki.gg raw pages Game_Mechanics,
+  Gold, Piggybank, Lucky_Piggy, Bunch_of_Coins, Box_of_Riches, Piggy_of_Riches,
+  Customer_Card, Bag_of_Giving, Lil_Chestnut, Investment_Opportunity):**
+  Start 13g/25 HP (HP table NOT adopted here). Gold received on entering the
+  shop by round 1–18: 13,13,15,10,11,11,12,22(r8 subclass window, incl +10),
+  13,18,14,14,15,15,16,16,16,16 — identical on both wiki pages. Neither page
+  documents any win/loss, streak, lives or interest term: income is
+  round-only (the r4=10/r9=13 dips are the table as published; our clamp
+  beyond r18 is the last value 16). Unspent gold carries over (stated on the
+  demo Game_Mechanics page; consistent with "received on entering the shop"),
+  and there is **no interest**. Shop: 5 slots in the wiki (we keep 3 by user
+  direction); reroll 1g four times per round then 2g for the remainder of
+  that round (reset scope: per round); right-click locks an item "Reserved",
+  preventing reroll manually **or at next-round shop entry** (we expose a
+  left-click Reserve/Locked toggle button instead of relying on right-click;
+  buying a reserved item consumes it as normal, so its reserve clears);
+  10% base chance per item of a 50% Sale, **rounding up**, and that sale
+  price is also its sell value — every item sells for half its gold value
+  rounded up (exception: Cog sells for 0 and fuses backpack items), so
+  e.g. a 5g item is on sale for 3g and resells for 3g, a 9g item for 5g/5g.
+  "Shop entered" gold/gem effects require the item in the backpack (inside
+  inventory), never storage: Piggybank (3g, common) pays +1g per shop entry;
+  Lucky Piggy pays +1g too (plus Luck/chance effects we do not model);
+  Piggy of Riches (recipe: Piggybank+Box of Riches+Twine) generates 2 chipped
+  gemstones per shop entry; Box of Riches (5g, rare) generates 1 low-quality
+  gemstone and unlocks gemstones in the shop; Bunch of Coins (from smashing
+  Piggybank with Hammer) does nothing but flat-sells for 5g; Customer Card
+  (4g, rare) on shop refresh upgrades 1 item's rarity by one level + 10%
+  Trade-offer chance (Platinum: higher trade chance/treasure); Bag of Giving
+  spends **all** your gold on shop entry to generate items (+6 backpack slots,
+  all-class shop); Lil Chestnut (pet) raises trigger speed 1% per gold the
+  star items are worth + 40% Trade chance. Implemented subset (existing defs
+  adapted, 434 kept): Piggybank + Lucky Piggy (`economy.shopEnteredGold:1`),
+  Box/Piggy of Riches (`shopEnteredGems` 1/2 → random ruby/topaz/sapphire to
+  stash), Bunch of Coins (`sellValue:5`, price 9 so no buy/sell arbitrage),
+  Customer Card (`economy.firstBuyFree` adaptation = first purchase per round
+  free while placed; wiki rarity-up/trade deferred — no trade system).
+  Deferred: Bag of Giving (needs spend-all generation + bag slots + all-class
+  pools), Platinum Customer Card / Lil Chestnut gold-scaling (need trade/
+  treasure systems), Piggy of Riches max-HP-per-gem and Piggybank
+  max-HP-per-battle-start-item (max-HP is fixed here, HP scaling untouched).
 - **Inventory:** 63 tiles total, ~12–14 unlocked at start. **Bags are items
   placed on the grid that contain slots** (Leather Bag +4 slots; Fanny Pack
   +2 and inside-items trigger 10% faster; Ranger Bag gives crit inside; …).
@@ -370,9 +471,9 @@ Wooden Sword, Ranger, Mage). Key facts agents should design against:
 | Poison | 1/stack/2s, no decay | ✅ aligned (2s, no decay, bypasses Block/DR) |
 | Defense | block stacks + shield chance + DR% last + resists | ✅ Block stacks + shield Block-chance + DR%/CritResist + Fullness→Block; reflect/resist/dodge stacks not yet |
 | Buffs/debuffs | full stack system | ✅ containers + pipeline + trigger-engine sources (Mana/Fullness/Cold live; Empower/Heat/Luck/Spikes/Vampirism/Blind wired, few item sources yet) |
-| Economy | per-round gold/HP tables, reserve, sales | 10g→income+interest, flat 30 HP, 5 lives |
+| Economy | per-round gold/HP tables, reserve, sales | ✅ wiki round-only gold table (13 start, clamp 16 after r18), carry-over, no interest/win bonus, progressive reroll (1g x4 then 2g), reserve/lock, 10% sales + ceil-half sell, gold-item subset — all landed 2026-12-16 (§8h); still ours: 3 shop slots (wiki 5), fixed tier weights (wiki odds are per-round), flat 30 HP (wiki HP-by-round not adopted), 5 lives |
 | Recipes/sockets/classes | central systems | ✅ recipes (9, `RECIPES` + pure helpers + book UI) and real socketing landed §8b, +4 expansion recipes §8e; classes/bags not built |
-| Enemies/art | monster roster + sprites | ✅ tiered Slime→Demon Lord roster + boss rounds + 15 licensed PNGs landed §8d; wild-boar/orc-brute/oni still monogram-only (no verified sprite found). ✅ Item art complete §8f: all 434 defs have a PNG `asset` (46 Antahonist + 138 CC0 + 250 generated), zero emoji icons |
+| Enemies/art | monster roster + sprites | ✅ tiered Slime→Demon Lord roster + boss rounds + 15 licensed PNGs landed §8d; wild-boar sprite landed §8j (Pixel Farm Animals, reodesuxz); roster expanded 17→85 entries with 70 new licence-verified variant/new-type sprites §8n (TrulyMalicious Set #2 CC-BY + Pixemith CC0 + Malvasol commercial), orc-brute/oni gaps filled — no monogram-only enemies remain. ✅ Item art complete §8f: all 434 defs have a PNG `asset` (46 Antahonist + 138 CC0 + 185 licence-verified pack icons §8g + 40 fallback-bundle pack icons §8j + 25 generated), zero emoji icons |
 | Item count | 459 type-listings / 434 unique grid items (researched 2026-12-15, §8e; 58 skills + classes excluded as separate systems) | ✅ 434 live defs in `src/game/items.js` (26 original + 408 expansion merged §8e; staged file deleted); shop is tier-first weighted so the big pool does not flood commons (§8e) |
 
 ## 7. Work history (what was actually done, in order)
@@ -406,6 +507,53 @@ Wooden Sword, Ranger, Mage). Key facts agents should design against:
    buff stacks, fatigue clock, socketing, recipe fusion, archetype/subclass,
    async auto-battler) with verified citations, mapped to our files.
 
+## 8n. ✅ Landed 2026-12-16: monster-pack enemy roster expansion (85 entries, per-archetype variants)
+
+Subagent session integrating `monsters-packs.zip` (18,587,467 bytes) into the
+enemy roster. Verified in-session: licence gate read in-zip for all three
+nested packs (verdicts + per-file mapping appended to
+`public/assets/enemies/README-license.txt`, Packs 1–3 preserved unchanged);
+`npm.cmd run build` ✓; 19-check headless Node suite ✓ all PASS (deleted
+after run) — roster 17 → 85 entries with unique ids, every entry has
+name/monogram/attack with zero emoji-range characters, every roster asset
+exists, every one of the 86 enemy PNGs is licence-mapped, `makeMonster(1)`
+x200 yields 7 distinct enemies/assets, `makeMonster(17)` never slime-tier,
+rounds 10/20/30 always Demon Lord, 434 item defs untouched, sanitizeLayout
+ok, seeded makeMonster determinism holds; dev server on 5173 untouched (no
+EBUSY restart; HTTP 200 for 7 sampled new enemy PNGs + items.js). Concurrent
+§8m rename agent worked items.js names only; roster edits stayed targeted.
+
+- **Licence verdicts (all read in-zip):** TrulyMalicious Cute Monster Set #2 —
+  **CC-BY 4.0** SHIP (credit TrulyMalicious required, recorded in the licence
+  file and README.md; fairy.png audited but unused — reads as an ally).
+  Pixemith Free Monster Pack — **CC0 1.0** SHIP (credit optional). Malvasol
+  Pixel Monster RPG Asset Pack Lite — commercial + modify, credit optional,
+  no standalone redistribution SHIP (backgrounds audited, unused).
+- **Roster 17 → 85** (`MONSTER_ROSTER`, all `minRound` values unchanged so
+  pool semantics are identical): variants at every existing tier — slimes 2→7
+  (+fire/nature/thunder/frost/slime-king), bats 1→3, mushrooms 1→3, goblins
+  1→7 (swordfighter + Malvasol mint/pale/rose/dusk + Pixemith rogue), undead
+  (frost/toxic skeletons, zombie, mummy), spiders 1→3 (+cave-spider, scorpion),
+  beetles x2, mimics x2, wolves 1→5 (Malvasol ember/azure/crimson/venom),
+  knights 1→5 (Malvasol azure/gold/jade/void), serpents x4 (Malvasol),
+  oni 1→4 (Malvasol jade/violet/umber + base), spirits (will-o-wisp, frost/
+  arcane phantoms), eyes x2, snakes x2. Genuinely new types: jellyfish, giant
+  wasp, cave rat, sewer rat, horned rabbit, basilisk, harpy, minos, gargoyle,
+  stone golem, tengu, reaper, imp, fire wisp, gorgon, lich, cultist,
+  cockatrice, salamander, djinn. Gap fills: orc-brute (Pixemith ogre) and oni
+  (Malvasol S001_077) now have sprites — no monogram-only enemies remain.
+- **Mechanics:** unique enemyId per variant (no `variant` field needed);
+  entry `archetype` groups families; optional `hpMult` (0.95–1.1) / `dmgBonus`
+  (0/+1 in practice) applied in `makeMonster` inside existing tier bands;
+  poison extended thematically (wasp, scorpion, cave-spider, toxic snake).
+  Boss rounds still always Demon Lord; no demon-lord off-cycle; no slimes
+  at r17+. Combatant shape compatible (plus additive `pixelArt`/`archetype`).
+- **Assets:** 70 new PNGs in `public/assets/enemies/` (86 total, all existing
+  16 intact): TrulyMalicious trimmed/max-256 Lanczos (painted), Pixemith idle
+  frame 0 cells (0,0) trimmed + NEAREST x8/x4, Malvasol x1 trimmed + NEAREST
+  x2 — all ≤256px. `EnemyAvatar` renders `pixelArt` combatants with
+  `image-rendering: pixelated` (painted sprites unchanged).
+
 ## 8. ✅ Landed 2026-12-15: stats foundation + anime naming
 
 Agent session `ses_d85e86e6dffeEpn2GmSUOQ0DEY` implemented the **stats
@@ -437,6 +585,137 @@ see changelog §11):
 the agent's own 47-check suite also passed before deletion). §6 rows for
 weapon stats / poison / defense / buffs reflect this landing. (Sockets were
 display-only at this landing; real socketing landed in §8b.)
+
+## 8m. Landed 2026-12-16: remaining-item anime renames (weapons + selected supports)
+
+Subagent session, verified in-session: `npm.cmd run build` passes; a 26-check
+headless Node suite passed (deleted after run) — 434 defs, id list unchanged
+vs the pre-edit snapshot, core-12 names intact, all 125 weapon names unique
+(and no duplicate display names anywhere in the roster), zero codepoints
+above U+1F000 in `src/game/items.js`, 8 sampled renamed defs resolve by id
+with their new names, and `sanitizeLayout` accepts a sample layout. Display
+`name` fields only: ids/tags/mechanics/assets/prices/shapes untouched, and
+the concurrent monster-roster sections (`MONSTER_ROSTER`/`makeMonster`) were
+not edited (targeted per-def name edits, file re-read before each).
+`src/App.jsx` needed no changes (no hardcoded old item names; synergy lines
+are built from def names). `README.md` recipe-result and weapon-name lists
+refreshed. Every new name+series below was verified by web search before use
+(One Piece meito lists, Bleach zanpakuto/Quincy lists, Naruto Seven Swordsmen,
+Pokemon species/item lists, Sailor Moon, Inuyasha, Madoka Magica, Gintama,
+Jujutsu Kaisen, Fairy Tail, Nanoha, Yu-Gi-Oh, Fate, Dragon Ball, Danganronpa,
+Re:Zero-slime isekai (Tensura), Dragon Quest). 45 renames total (21 weapons,
+24 supports). The core 12 names are unchanged (Wado Ichimonji, Rule Breaker,
+Gae Bolg, Mjolnir, Agni Gandiva, Dragonslayer, Excalibur, Fuin no Tsue, Ruyi
+Jingu Bang, Muramasa, Sandai Kitetsu, Ryujin Jakka — exact strings as before).
+
+Weapon renames (def id, old name, new name, series/source):
+
+| Def id | Old name | New name | Series / origin |
+|---|---|---|---|
+| busted-blade | Busted Blade | Toyako Bokuto | Gintama (Gintoki's often-broken wooden sword) |
+| daggerang | Daggerang | Kiba | Naruto (lightning twin fang swords, Seven Swordsmen) |
+| stuff-throwinator | Stuff-Throwinator | Shibuki | Naruto (blastsword with explosive tags) |
+| cupcake-staff | Cupcake Staff | Moon Stick | Sailor Moon |
+| jynx-staff | Jynx Staff | Cutie Moon Rod | Sailor Moon |
+| phoenix | Phoenix | Ho-Oh | Pokemon (phoenix-like legendary) |
+| thunder-drake | Thunder Drake | Raikou | Pokemon (electric legendary beast) |
+| water-elemental | Water Elemental | Suicune | Pokemon (water legendary beast) |
+| stone-golem | Stone Golem | Golem | Pokemon |
+| squirrel-archer | Squirrel Archer | Emolga | Pokemon (flying squirrel) |
+| dancing-dragon | Dancing Dragon | Shenron | Dragon Ball (wish dragon) |
+| shell-totem | Shell Totem | Omanyte | Pokemon (spiral-shell fossil) |
+| staff-of-unhealing | Staff of Unhealing | Playful Cloud | Jujutsu Kaisen (three-section staff cursed tool) |
+| artifact-stone-death | Artifact Stone: Death | Soul Gem | Puella Magi Madoka Magica |
+| automanaton | Automanaton | Doraemon | Doraemon (robot cat companion) |
+| cupdrake | Cupdrake | Latias | Pokemon (eon dragon) |
+| pandamonium | Pandamonium | Monokuma | Danganronpa (robotic bear) |
+| bloodthorne | Thornblood Bow | Heilig Pfeil | Bleach (Quincy spirit arrows/bow) |
+| poison-spear | Venomspike Spear | Shinso | Bleach (Gin's poison god-spear zanpakuto) |
+| tusk-piercer | Boarfang Piercer | Tessaiga | Inuyasha (fang-forged sword) |
+| tusk-poker | Boarfang Poker | Tenseiga | Inuyasha (fang-forged sword) |
+
+Support renames (def id, old name, new name, series/source):
+
+| Def id | Old name | New name | Series / origin |
+|---|---|---|---|
+| blueberries | Blueberries | Oran Berry | Pokemon (healing berry) |
+| cupcake | Cupcake | Poffin | Pokemon (baked food item) |
+| strong-mana-potion | Strong Mana Potion | Max Potion | Pokemon (full-heal potion; strongest heal def) |
+| rainbow-potion | Rainbow Potion | Hyper Potion | Pokemon (strong heal potion) |
+| heroic-potion | Heroic Potion | Super Potion | Pokemon (mid heal potion) |
+| encyclopspedia-of-darkness | Encyclopspedia of Darkness | Book of Darkness | Magical Girl Lyrical Nanoha (dark tome) |
+| spell-scroll-blessing-of-purity | Spell Scroll: Blessing of Purity | Moon Healing Escalation | Sailor Moon (purification spell) |
+| spell-scroll-frostbolt | Spell Scroll: Frostbolt | Ice-Make: Lance | Fairy Tail (Gray's ice spell) |
+| hero-shield | Hero Shield | Rho Aias | Fate/stay night (strongest shield Noble Phantasm) |
+| white-eyes-blue-dragon | White-Eyes Blue Dragon | Blue-Eyes White Dragon | Yu-Gi-Oh! (correct card name) |
+| bag-of-giving | Bag of Giving | Doraemon Pocket | Doraemon (pocket that produces items) |
+| crow | Crow | Murkrow | Pokemon (crow) |
+| turtle | Turtle | Squirtle | Pokemon (turtle) |
+| toad | Toad | Gamabunta | Naruto (chief toad summon) |
+| squirrel | Squirrel | Pachirisu | Pokemon (EleSquirrel) |
+| rat | Rat | Rattata | Pokemon (rat) |
+| cat-spirit-companion | Cat Spirit Companion | Meowth | Pokemon (cat) |
+| owl-spirit-companion | Owl Spirit Companion | Hoothoot | Pokemon (owl) |
+| snake | Snake | Ekans | Pokemon (snake) |
+| sloth | Sloth | Slaking | Pokemon (sloth) |
+| snowmaster | Snowmaster | Abomasnow | Pokemon (snow/ice tree) |
+| goobert | Goobert | Rimuru Tempest | That Time I Got Reincarnated as a Slime (slime protagonist) |
+| king-goobert | King Goobert | King Slime | Dragon Quest (king slime monster) |
+| chtulhu | Chtulhu | Cthulhu | spelled-correct name of the Lovecraft entity (anime adaptations) |
+
+Weapons kept with reason (re-evaluated; kept-name is the best honest option):
+pan (Moonlit Frying Pan) and searing-pan (Searing Pan) — invented food-weapon
+names; the only verified anime frying-pan weapon found (Carmen's pan in One
+Piece) is itself unnamed, so no genuine named equivalent fits the pan form.
+eggscalibur (Eggscalibur) — invented egg pun tied to its recipe identity; no
+genuine named egg weapon fits. fortuna-s-hope (Fortuna's Hope) — invented
+luck/arcane staff; no verified named luck staff fits the form. pop (Pop) —
+invented generic creature name; no verified appearance-anchored named
+creature matches the pet's art. thor-s-hammer (Thor's Hammer) — already
+iconic mythic, kept exactly and distinct from core Mjolnir. Previous-pass
+invented weapon names also kept (no genuine named equivalent fits the form):
+broom (Witch's Broom), burning-torch (Pyrebrand Torch), magic-torch
+(Firebrand Torch), torch (Ember Torch), pumpkin (Jack-o'-Lantern),
+critwood-staff (Critwood Heartstaff), crossbow (Saint's Arbalest),
+serpent-staff (Uroboros Staff), shovel (Gravedigger's Shovel),
+sling (Sling of David, biblical), stone (Lonely Boulder),
+thorn-whip (Briarlash Whip), thornbloom (Thornbloom Scepter),
+wrench (Torque Wrench), blowgun (Cherrywood Fukiya — fukiya is the generic
+term for the form, no specific named anime blowgun found).
+
+Supports kept with reason (categories): already anime-flavoured names from
+earlier passes kept as-is (Golden Banana, Sweet Mikan Carrot, Kami
+Sharpening Stone, Aegis Tower Shield, Akuma Ruby, Raiden Topaz, Frost
+Sapphire, Moonlight Elixir, Seirei Gem Aegis, Seirei Spellbook, Frieren's
+Guide to Ice). Remaining generic supports were kept where no genuine named
+anime equivalent fits the form/function honestly: mineral/gem generic names
+(Amethyst, Emerald, coal/crystal variants — anime series rarely name
+individual mineral gems); zodiac animal runes (no verified named anime rune
+per animal); descriptive armour/shield/helmet/boot/glove names (anime gear
+names are character-bound suits, not transferable form names, beyond the
+Rho Aias shield above); chess-piece set (names are the chess pieces
+themselves); strength-variant potion/flask names beyond the three Pokemon
+tier potions assigned (per-variant anime equivalents would be invented);
+BPB bag/purse variants beyond Bag of Giving (no distinct anime container per
+variant); generic pet variants (coloured gooberts/slimes beyond the two
+renamed, puppies, gem eggs, collars, mob variants — no distinct named anime
+creature per colour/variant); tool/cube/misc supports (wrench/gear/cube/
+battery-class objects have no named anime equivalents that fit).
+
+Status refresh: of the 125 weapons, 111 now carry genuine named anime/manga
+weapons (90 from §8f + 21 here) plus the 12 core; the rest keep invented or
+descriptive names with the reasons above. Support renames are selective by
+design (see kept-with-reason), not exhaustive.
+
+## 8l. PAUSED 2026-12-16: live 1v1 rooms — see `LIVE_1V1_PLAN.md`
+
+User paused live 1v1 ("dont do the 1v1 for now"); the implementing agent was
+cancelled. **Full plan, format, protocol, milestones, and acceptance criteria
+live in `LIVE_1V1_PLAN.md` — resume from there.** Staged on disk: seeded RNG
+(`src/game/rng.js` + battle plumbing, solo behaviour unchanged, build green)
+and the pure protocol module `src/game/liveMatch.js` (**unverified** — agent
+was cancelled before its test report). Transport (`liveTransport.js`), room
+UI, and App integration were not built. Solo/ghost play is unaffected.
 
 ## 8b. ✅ Landed 2026-12-15: REFRAME steps 2–6 (triggers, primitives, recipes, readability, assets)
 
@@ -721,14 +1000,250 @@ HTTP 200 from the untouched dev server on 5173 for 8 sampled new assets.
   Weisslogia, Acnologia) plus Falchion/Balmung for the blade-form dragon pets;
   dog pets to Ein (Cowboy Bebop) and Akamaru (Naruto).
 
-## 8g. In flight, NOT verified (2026-12-15): replace generated fallback art with licence-clean pack art
-Subagent (fallback-art replacement slice). Scope: the 250 GENERATED monogram tiles in
-`public/assets/items/` plus enemy gaps wild-boar/orc-brute/oni in `public/assets/enemies/`.
-Research via agent-reach skill (Reddit channel, local CLI at
-`~/.local/bin/agent-reach.exe`; no agent-reach MCP mounted in this session) plus named
-stores (Kenney, itch.io, OpenGameArt, GameArt2D, game-icons.net, Unity Asset Store).
-Nothing ships without its in-zip licence file read first. This note is replaced by a
-landed summary + verification at the end of the slice.
+## 8h. ✅ Landed 2026-12-16: wiki gold/shop economy replaces the homebrew economy
+
+Subagent (gold-shop-economy slice), verified in-session: `npm.cmd run build`
+✓; 28-check headless Node suite ✓ all PASS (deleted after run) — gold table
+rounds 1–18 + clamp, reroll progression 1,1,1,1,2,2, sale frequency 10.17%
+over 12,000 slots (7–13% band), odd-price ceil sale/sell rounding (5g→3g,
+9g→5g), rerollShopSlots replaces only sold slots and preserves unsold +
+reserved (input untouched), carryReservedShop keeps reserved in place,
+makeShop yields 3 slots, first-buy-free resolution, shop-entered gold/gems,
+Bunch of Coins flat sell, 434 defs/unique ids, sanitizeLayout ok, kusanagi
+recipe merge ok, zero emoji-range codepoints in items.js/App.jsx. Full wiki
+research (tables, citations, deferral reasons) is in the §5 gold subsection.
+
+- **Economy:** `GOLD_BY_ROUND`/`goldForRound` (13 start; r1–18 wiki table;
+  clamp 16 beyond r18 documented in code), unspent gold carries over, interest
+  and win-bonus gold removed (wins/lives/HP untouched). `handleNextRound`
+  pays round income + PLACED shop-entered effects; run restart resets to
+  round-1 gold with a fresh shop (reserves do not carry into a restart).
+- **Shop:** `rerollCostForCount` (1g x4 per visit, then 2g; `rerollsUsedThisRound`
+  state reset per round/restart), reroll replaces sold slots only via pure
+  `rerollShopSlots(shop, drawFn, roll)`; `toggleReserve` per-slot Reserve/
+  Locked button (left-click), reserved survives rerolls + next round via pure
+  `carryReservedShop`, buying clears reserve; sold slots stay sold until
+  reroll (no immediate refill). `makeShop`/`rerollShopSlots` roll 10% sale per
+  fresh slot; `priceForSlot`/`salePriceOf` = ceil(price/2); shop cards show
+  SALE tag + struck-through original, RESERVED badge/ring, Locked button.
+  `sellPriceOf` is now ceil(price/2) (or flat `sellValue` override).
+- **Gold items (5 existing defs adapted in place — 434 count, assets and ids
+  unchanged):** Piggybank + Lucky Piggy pay 1g per shop entry while placed
+  (`economy.shopEnteredGold`, old wrong Regen passives removed; Lucky Piggy's
+  Luck/chance boost not modelled); Box of Riches generates 1 random gem and
+  Piggy of Riches 2 to the stash on shop entry while placed; Bunch of Coins
+  flat-sells for 5g at wiki price 9 (no arbitrage); Customer Card makes the
+  first purchase per round free while placed (adaptation via
+  `hasFirstBuyFree`/`resolveBuyPrice` + `customerFreeUsed` flag; wiki
+  rarity-up/trade deferred, no trade system). Deferred with reasons in §5/§6:
+  Bag of Giving, Platinum Customer Card, Lil Chestnut gold-scaling, max-HP
+  piggy effects.
+- **Deviations kept by direction/design:** 3 shop slots (wiki 5), fixed
+  tier-weight shop odds (wiki per-round odds table not adopted), flat 30 HP
+  (wiki HP-by-round not adopted). Concurrency guard honoured: no `asset`
+  fields or `ItemIcon` rendering changed (the other agent's art slice is
+  unaffected); dev server on 5173 untouched.
+
+## 8i. Landed 2026-12-16: animated battle attack effects (DOM/CSS sprite strips, no Three.js)
+Subagent (battle-attack-effects slice) from `attack-effects-packs.zip`. All six
+nested pack licences were read in-zip (recorded in
+`public/assets/effects/README-license.txt`): Spellspark Free + Sword Slash
+Pixel FX are **CC0 1.0**; Chucky Elemental Spells sample, Walrus Elemental
+Magic VFX Lite, cs5475 Free Pixel Slashes and Mira Forge Hit & Impact Sparks
+all allow personal+commercial use inside a game (edit/recolor OK) with **no
+attribution required** (credit appreciated for Chucky/Mira Forge, recorded)
+and a ban on reselling/redistributing the raw files standalone — honoured by
+shipping only in-game display sizes inside this app. 21 sheets ship in
+`public/assets/effects/` (grid sheets sliced to single-row strips where
+needed; ice/arcane variants reuse CC0 fire strips via CSS hue-rotate).
+Mapping (`src/game/effects.js`, pure): blade->slash (heavy blade->swing),
+fire-named/tagged->fire (Agni Gandiva bow->ranged+fire element), frostbite/
+Sode no Shirayuki->ice, lightning staff->lightning, arcane tag->arcane bolt,
+ranged->projectile icon + steel spark, blunt->impact ring, poison identity/
+stat->venom slash. Battle attack events carry additive `effectKind`/
+`effectElement`; `combatantFromPlaced` passes weapon `id`/`tags` through.
+Rendering (`src/components/AttackEffects.jsx` + append-only CSS in
+index.css): DOM/CSS steps() sprite strips over the existing dashed-trail /
+item-cell-to-character flight (projectile sprites for fire/arcane/ice/
+ranged-fire kinds, weapon icon otherwise), impact/crit/blocked-ring/miss
+bursts at the target, duration inverse to battle speed, cleared when
+paused/over, reduced-motion text fallback. **Three.js rejected at the time**
+(the stage is DOM, art is 2D strips, and coordinates/trails already exist);
+that call was later superseded by §8k below, which adds a Three.js particle
+trail on top of this exact overlay (sprite flight/impacts unchanged).
+Verified: `npm.cmd run build` passes; 76-check headless suite passes
+(deleted): representative weapon mappings, every referenced sheet exists +
+licence-mapped, combatant tags passthrough, full battle terminates with
+events carrying effectKind and legacy fields intact, zero >U+1F000
+codepoints in touched src files; dev server on 5173 untouched (no watcher
+crash; HTTP 200 for App.jsx, the component and a sample effect sheet).
+
+## 8k. Landed 2026-12-16: Three.js particle attack trail replaces dashed SVG trail
+
+Subagent session (particle-trail slice), verified in-session: `npm.cmd run
+build` passes; 46-check headless Node suite passes (deleted after run);
+dev server on 5173 untouched (no restart; HTTP 200 for TrailRenderer.jsx,
+AttackEffects.jsx, App.jsx). A live battle cannot be screenshotted
+headlessly without interaction, so no visual pass of the in-battle trail
+was captured — build + served-module + headless checks only.
+
+- **Dependency:** `three` ^0.187.0 (MIT) installed via `npm.cmd`. Loaded by
+  dynamic `import("three")` inside TrailRenderer mount, so it code-splits:
+  main bundle 450.95 kB -> 459.48 kB (+8.53 kB, gzip 113.55 -> 117.16 kB)
+  and a separate `three.module` chunk of 753.49 kB (gzip 192.67 kB) fetched
+  only when the battle screen mounts the trail. No new art assets.
+- **TrailRenderer (`src/components/TrailRenderer.jsx`):** one WebGL canvas
+  (absolute inset-0, pointer-events none, `.trail-canvas` z-36 between the
+  old SVG trail z-35 and projectiles z-40) covering the stage. Orthographic
+  camera mapped to stage pixels (ResizeObserver on the canvas parent,
+  devicePixelRatio capped at 2); attack source/target stage percentages are
+  converted to pixels then centred ortho coordinates. Pooled BufferGeometry
+  (cap 1500) + custom ShaderMaterial (per-particle size/alpha/colour
+  attributes, additive blending, depth test/write off) sampling a soft round
+  sprite generated procedurally on a canvas. During each attack's travel
+  window (shared `travelMsForSpeed`) it spawns element-coloured particles at
+  the interpolated projectile head with perpendicular jitter; on arrival a
+  burst fires (crit larger/brighter/whitened, blocked blue-grey #9CC3E5,
+  miss faint grey wisp). Particles drift with drag + slight downward drift,
+  shrink and fade over 300-500ms scaled by battle speed. The rAF loop runs
+  only while attacks are in flight or particles are alive (idle cost ~zero)
+  and renderer/geometry/material/texture are disposed on unmount.
+- **Shared helpers (`src/game/effects.js`):** the TRAIL_COLOR map moved out
+  of AttackEffects.jsx into `TRAIL_COLORS` (+ `trailColorForElement`, every
+  preset also carries `trailColor`); `travelMsForSpeed(speed)` (360ms at x1,
+  inverse-scaled, 120ms floor) is now the single travel-life source used by
+  both AttackEffects CSS flight and TrailRenderer spawning.
+- **Fallbacks preserved:** AttackEffects returns null when paused (overlay
+  and WebGL layer clear), keeps the reduced-motion text-impact branch (no
+  TrailRenderer mounted), and keeps the per-attack SVG dashed line whenever
+  TrailRenderer has not reported active (lazy load pending, import failure,
+  or WebGL context creation failure). App.jsx, battle logic, sprite
+  projectiles/impacts, HIT/CRIT/BLOCKED/MISS labels and floaters untouched;
+  `.attack-trail` CSS retained for the fallback path, `.trail-canvas`
+  appended append-only in index.css.
+
+## 8j. Landed 2026-12-16: remaining generated-fallback art replaced from fallback-assets-packs.zip (40 defs + wild-boar enemy)
+
+Subagent session (fallback-hunt replacement slice). Verified in-session:
+`npm.cmd run build` passes; a 14-check headless Node suite passes (deleted
+after run) — 434 defs all with existing assets, FALLBACK_ITEMS.md remainder
+rows (25) exactly equal the licence-file GENERATED rows (25) as sets, all
+40 replaced PNGs exist, are valid PNGs and hash-differ from the old
+generated tiles, zero emoji-range codepoints in `src/game/items.js`, all
+434 item PNGs mapped in `README-license.txt`, wild-boar asset+file present
+with orc-brute/oni still monogram-only; dev server on 5173 untouched (no
+EBUSY watcher crash; HTTP 200 for 5 sampled new item assets, the boar
+enemy PNG and `items.js`). All 40 replacements plus 2 rejected trials were
+visually spot-checked on contact sheets.
+
+- **Licence audit (all 10 sub-packs in `fallback-assets-packs.zip`, read in-zip;
+  full verdicts + terms in `public/assets/items/README-license.txt`):**
+  Nasha's Cozy Pets (commercial+modify, no credit) SHIP; DogPack by creedey
+  (commercial+modify) SHIP; Pixel Animals by pulsarcp **CC0** SHIP; Free Pets
+  Pack by Frakassets **CC BY 4.0** SHIP (credit recorded in licence file +
+  README.md); Cozy Critters by voxmill (commercial+modify) SHIP-clean but
+  unused; Slime Essentials by Sprite Kitchen — no in-zip licence, store page
+  grants personal+commercial use and colour modification (credit appreciated)
+  SHIP on store-page basis; Slime Monster by Adriano Verissimo (commercial use
+  stated, no explicit modify grant) audited but UNUSED; Creature & Pet Starter
+  by JustaDev101 (commercial+modify) SHIP; Pixel Farm Animals by reodesuxz
+  (commercial+modify, no credit required) SHIP; Pond Life by bobkingg **CC0**
+  SHIP (licence file's boilerplate says "audio files" but the in-zip README
+  confirms the sprites are CC0).
+- **Replaced (40 of 65):** 6 puppies (Nasha shiba/corgi + DogPack grey/tan/
+  husky), 9 gooberts/slimes (Creature slime recolours incl. a composited gold
+  crown for king-goobert + Slime Essentials fire/green/poison idle frames),
+  2 hedgehogs (Frakassets hedgehog-brown Idle_South_00 cell x=0 y=128 32x32,
+  lit+shine composited; hyper is an orange mono recolour), 4 eggs (Creature
+  eggs mono purple/green/red/blue), 3 turtles (pond CC0 + pulsar + teal mono),
+  2 frogs (pond + pulsar olive mono), 3 birds (crow/jynx creature birds mono,
+  paradise-birb farm duck mono pink), rat (farm mouse), 3 collars (Creature
+  collar mono wood/blue/stone), dragon-knight + dragon-nest (Creature
+  dragon/nest mono), mage-hat (Creature witch hat), mecha-bat (pulsar bat
+  mono steel), spirit-bells (Creature bell mono gold), blueberries (Creature
+  berries mono blue), rope (Nasha knotted rope toy). Reproducible script:
+  `tools/crop-fallback-pack.py` (reads the umbrella zip nested archives;
+  mono = luminance monochrome, hue = HSV rotation, both documented per file
+  in the licence file).
+- **Enemy bonus:** wild-boar filled from Pixel Farm Animals
+  `PNG/128x128_x4/swine/boar.png` (trimmed, 256px) at
+  `public/assets/enemies/wild-boar.png`, roster entry gained only its `asset`
+  field; licence recorded in `public/assets/enemies/README-license.txt`.
+  orc-brute and oni remain monogram-only (no clean orc/oni match in the
+  bundle).
+- **Remaining generated fallbacks: 25** (down from 65): automanaton, broom,
+  chainsaw, chess-board, claws-of-attack, con-trap-tron, cubert,
+  employee-uniform, fedora, hypercube, mr/mrs-struggles,
+  owl-spirit-companion, pandamonium, rat-chef, resistor, scale,
+  shovel-b01-3000, sloth, snake, spiked-wall, spring-loader, squirrel,
+  vineweave-basket, wolpertinger. Two visual trials were rejected and kept
+  generated (pandamonium grey-bear does not read as a panda; fedora art is a
+  top hat). No def ids, names, tags or mechanics changed; already-real art
+  untouched. Do NOT re-run `tools/generate-fallback-icons.py` wholesale.
+
+## 8g. Landed 2026-12-16: generated fallback art replaced with licence-verified pack art (185 defs)
+
+Subagent session (fallback-art replacement slice). Verified in-session:
+`npm.cmd run build` passes; an 8-check headless Node suite passed (deleted after
+run) — 434 defs, every `asset` file exists, is a valid PNG and is at most
+256px; zero emoji-range codepoints in `src/game/items.js`; licence-file
+GENERATED rows = 65 and new pack rows = 185 (no overlap, 185+65=250); every
+PNG in `public/assets/items/` is mapped in `README-license.txt`; HTTP 200 from
+the untouched dev server on 5173 for 8 sampled new assets. The dev server did
+NOT die during the copy pass (checked after; §10 EBUSY note still applies to
+large files). All 191 initially-replaced icons were visually spot-checked on
+contact sheets; 6 weak matches (sloth face icon, 4 egg-jar recolours,
+employee-uniform outfit) were reverted to their generated tiles.
+
+- **Archives inspected (all in project root, gitignored *.zip, none committed;
+  extracted only to the temp asset-hunt scratch folder):**
+  ancient-arms-sampler, anime-assets-packs (10 sub-packs), Free_32x32_Potion_Pack,
+  free-assets-packs (6 sub-packs), Marginal_free_pack,
+  Voidlune_Gothic_Weapons_FREE_Sample, Weapon_Asset_Pack. Per-pack licence
+  verdicts, source URLs, exact terms summaries and the full file->def mapping
+  (with sheet coordinates / recolour transforms) are appended in
+  `public/assets/items/README-license.txt`; the reproducible crop script is
+  `tools/replace-fallback-art.py`.
+- **Used (185):** Wuxia Weapon Icons by Orh Studio, CC0 (37 weapons by form x
+  material tier); Pixarts 70-icon sample, commercial licence in its README
+  (49); Pixel Magic Spell Effects Icons by reodesuxz, commercial licence (28);
+  100 Magical Girl Pixel Art Icons by Alex Kovacs, **CC BY 4.0** (16 —
+  attribution recorded in the licence file and README.md); Weapon Asset Pack,
+  commercial licence (15); Medieval Items Props LARGE by TheBeesKnees13,
+  in-zip README licence (16, numbered files identified visually, incl. an
+  AI-created set as stated in its README); spellbooks sheet by iguiw,
+  commercial licence (6 cells); MedievalMore free weapon icons, store-page
+  commercial terms (5 numbered swords); In The Void RPG icons, store-page
+  commercial terms (6 strip slices: 3 gems + 2 armours + boots);
+  Free Dark Magic Pixel Effects by cs5475, CC0 (2 strip frames); Cats Pack by
+  Suzana Assets, CC0 per store-page asset-licence field (2 frames);
+  Voidlune Gothic Weapons sample (1 bow); Ancient Arms sampler by LumioLab
+  (1 sword frame); Free Pixel Portals & Runes by Mira Forge (1 portal frame).
+  By def kind: 78 weapons, 26 defence/armour/accessory, 18 pets, 6 bags,
+  57 other supports (amulets, badges, books, runes, cubes, eggs-as-generics
+  reverted — see below).
+- **Rejected / verified-unused:** Fantasy Weapon Icons by TheSquawkyRaven —
+  REJECTED, in-zip licence is NON-COMMERCIAL ONLY. Anime Dark Sorceress
+  (ssjin3) — REJECTED, no licence file or store-page terms found (unclear).
+  Zanipixels magic swords (licence in readme.docx inside the .rar: commercial
+  OK, credit requested) — verified but unused (tiny in-frame 16px swords).
+  Anokolisa Pixel Crawler (Terms.txt: commercial OK) — verified but unused
+  (top-down sheets, no clean item matches). Free 32x32 Potion Pack and
+  Marginal Free Pack (both commercial-use READMEs) — verified but unused (no
+  generated potion defs; Marginal's grim urban style is off-theme). MedievalMore,
+  In The Void and Cats Pack ship no licence file, so their itch store-page
+  texts/fields were read and are quoted in the licence file.
+- **Remaining generated fallbacks: 65** (down from 250). Full list is the
+  trimmed GENERATED section in the licence file; mostly pet creatures with no
+  licence-clean animal art in any archive (puppies, turtles, frogs, birds,
+  food gooberts, rat), plus acorn/blue-sage collars, blueberries, broom,
+  chainsaw, chess-board, claws-of-attack, con-trap-tron, dragon-knight,
+  dragon-nest, employee-uniform, fedora, hypercube, king-goobert, mage-hat,
+  mecha-bat, mr/mrs-struggles, pandamonium, resistor, rope, ruby-chonk, scale,
+  shovel-b01-3000, snake, spiked-collar, spiked-wall, spirit-bells,
+  spring-loader, vineweave-basket and the 4 coloured eggs + sloth reverted
+  after visual review. Already-real Antahonist/CC0 art (184 defs) was left
+  untouched; no def ids, names, tags or mechanics changed.
 
 ## 8e. Landed 2026-12-15: item/weapon content expansion toward wiki parity (408 defs + 4 recipes)
 
@@ -768,6 +1283,69 @@ def name/icon/desc, eggscalibur canMerge+applyRecipe (+ all 9 recipes),
 sword synergy (3–5 + poison), stamina fizzle, poison no-decay, fatigue,
 and §8d monster roster spot-checks.
 
+## 8j. Landed 2026-12-16: prep layout locked-viewport fix (supersedes 2026-12-15 single-scroll pass)
+
+Subagent session (prep layout slice), verified in-session: `npm.cmd run build`
+passes; headless Edge screenshots at 1366x768 and 1920x1080 checked (details in
+the changelog entry below); 20/20 headless Node checks pass (deleted after run)
+for the tooltip clamp helper plus the drag-selection CSS/JS hooks. Layout/CSS/
+positioning only, plus tooltip mouse-position state; no game-logic changes
+(state, handlers, shop/battle/ghost/recipe behaviour unchanged). The 2026-12-15
+entry "Three-column prep layout fix (panel consistency, single scroll, contrast)"
+is superseded on the scroll strategy: single main scroll is replaced by
+per-column internal scrolling.
+
+- **Scroll strategy (locked viewport grid, no page scroll):** prep root is a
+  flex column at `h-[100dvh] overflow-hidden`; header `shrink-0` in flow; main
+  `flex-1 min-h-0 overflow-hidden` on lg with `lg:[grid-template-rows:minmax(0,1fr)]`
+  so all three `.panel-col` sections stretch to the row height; footer `shrink-0`
+  in normal flow after main with a solid `#17102E` background (nothing renders
+  underneath it). Each column is a flex column whose inner `.panel-scroll`
+  wrapper (`flex-1 min-h-0 overflow-y-auto`, `scroll-padding-top: 16px`, thin
+  lavender scrollbar) scrolls its own content. Below lg the three columns stack
+  and main itself scrolls (`overflow-y-auto lg:overflow-hidden`).
+- **Middle column order (exact):** Bag grid, character+stats card (clear `mt-5`
+  margin, `relative z-10`, no absolute positioning, `select-none`), held-item
+  bar when present, Stash (hint now bright `#FFF1CF`), then Build synergies +
+  supports line — all inside the middle panel's scroll area with consistent
+  padding. The grid's top rows sit below the in-flow header and can never slide
+  under it.
+- **Solid panels:** all three `.panel-col` sections use
+  `rgba(23,16,46,.92)` with `backdrop-filter: blur(4px)`, 2px lavender border,
+  16px radius, shadow. The old transparent-section override rule
+  (`.prep-scene section:not(.panel-col)`) and the corner-fading cell rules were
+  removed. Bag cells: `rgba(23,16,46,.78)` fill, 1.5px cream border at 60%
+  opacity; occupied/valid/invalid/star/socket states keep distinct fills plus
+  inset rings.
+- **Battle button pinned:** the right column is a flex column; opponent/ghost +
+  share cards (and the in-prep battle card when present) scroll in the flex-1
+  wrapper, while the Start Battle / Next Round button (`id="battle-start-btn"`),
+  its hint line, and the result banner live in a `shrink-0` bottom block with a
+  top border and solid tint — always visible at 1366x768 without scrolling.
+  The swords glyph was dropped from the button label (no-emoji rule).
+- **Tooltip follows the mouse:** `tipPos` state tracks `clientX/Y` on hover and
+  move over shop cards, stash items, and placed backpack items; the tooltip is
+  hidden while an item is held or a drag is active. The pure exported helper
+  `clampTooltipPos(cx, cy, opts)` (320x190 estimate, 8px viewport margins, flips
+  horizontally/vertically) also shifts the tooltip left of / above the battle
+  button's rect until there is no overlap; rendered via inline left/top with
+  `pointer-events: none`. The old fixed bottom-right `.item-tooltip` offsets
+  were removed (both duplicate rules).
+- **Contrast:** prep disabled buttons moved from 40% to 70-75% opacity (reroll,
+  reserve, held-item bar, monster/ghost, save-ghost, merge, Start Battle,
+  price tags); stash hint brightened to star-cream. Shop header: Truck-kun
+  image is block-level (`relative z-10`, `mb-2`) with the heading below it —
+  verified non-overlapping in both screenshots.
+- **Drag selection highlight eliminated:** while `dragPos` is non-null the prep
+  root gains a `dragging` class with
+  `.prep-scene.dragging, .prep-scene.dragging * { user-select: none !important }`;
+  the prep root also `preventDefault`s native dragstart, prep images use
+  `-webkit-user-drag: none` / `draggable={false}` (knight + both Truck-kun
+  images), and the character card is `select-none`. A real pointer drag cannot
+  be driven headlessly, so this was verified by code inspection + the Node
+  checks for the CSS/class hooks.
+- README unchanged (no controls text changed).
+
 ## 9. Roadmap / next steps (priority order)
 
 From `REFRAME.md` §7–§8, updated with crawl findings:
@@ -780,16 +1358,21 @@ From `REFRAME.md` §7–§8, updated with crawl findings:
    (Grid growth is the natural next structural step — board shape beyond
    6×4 rectangles is now representable via masks, but unlocked-tile logic
    does not exist.)
-5. **Shop fidelity:** 5 slots, reserve/lock, sales, rarity-by-round odds,
-   per-round gold/HP tables. ✅ Loadout savestates (`Ctrl+1–3`/`1–3`) and
-   ✅ star-pattern hover preview landed (§8b).
-6. **Assets complete (§8f):** all 434 defs carry a real PNG `asset`
-   (46 Antahonist + 138 licence-verified CC0 icons + 250 generated fallbacks
-   from `tools/generate-fallback-icons.py`); no emoji icons remain; the
-   `.icon-mono` badge is now only an unreachable fallback label. A matching
-   licensed pack for the 250 generated defs remains a possible future polish
-   (the licence/mapping record in `public/assets/items/README-license.txt`
-   shows exactly which defs are generated).
+5. **Shop fidelity:** ✅ per-round wiki gold table, reserve/lock, 10% sales,
+   progressive reroll landed (§8h). Remaining: 5 slots (we keep 3 by user
+   direction), rarity-by-round odds (fixed tier weights kept), wiki HP-by-round
+   table (flat 30 HP kept by instruction), trade offers / Bag of Giving /
+   Platinum + Chestnut gold-scaling effects. ✅ Loadout savestates
+   (`Ctrl+1–3`/`1–3`) and ✅ star-pattern hover preview landed (§8b).
+6. **Assets complete (§8f, polished §8g/§8j):** all 434 defs carry a real PNG
+   `asset` (46 Antahonist + 138 licence-verified CC0 icons + 185
+   licence-verified pack icons from the user's downloaded archives + 40
+   fallback-bundle pack icons (§8j) + 25 generated fallbacks from
+   `tools/generate-fallback-icons.py`); no emoji icons remain; the
+   `.icon-mono` badge is now only an unreachable fallback label. The 25
+   remaining generated defs (mostly objects/mechanisms: gear, cubes,
+   struggles, sloth/squirrel/snake) are listed in
+   `public/assets/items/README-license.txt` and `FALLBACK_ITEMS.md`.
 7. **Multiplayer hardening:** tie `owner_id` to Supabase Auth (`auth.uid()`),
    leaderboard query on `rating`, and — before any ranked trust — move battle
    simulation server-side (Edge Function) so clients can't forge results.
@@ -861,6 +1444,90 @@ not finished — go back and do it before reporting.
 ```
 
 ### Changelog (newest first)
+
+### 2026-12-16 — Pokemon-derived names replaced with creative originals; monster variants landed
+- Session/agent: main session (renames); monster-pack agent reported separately above (§8n).
+- Files: `src/game/items.js`, `CONTEXT.md`.
+- Behaviour: user directive — no Pokemon names. All 21 Pokemon-derived display names from the §8m pass replaced with creative anime-flavoured originals (display only; ids/mechanics/assets unchanged): Ho-Oh→Suzaku, Raikou→Kaminari Ryu, Suicune→Mizuchi, Golem→Ganseki Colossus, Emolga→Acorn Marksman, Omanyte→Ryugonai Shell Totem, Latias→Meringue Wyrm, Oran Berry→Midnight Berries, Poffin→Moonberry Cupcake, Super Potion→Phoenixfire Elixir, Hyper Potion→Prismal Elixir, Max Potion→Archmage Draught, Murkrow→Midnight Karasu, Squirtle→Kame-kichi, Pachirisu→Risuko, Rattata→Nezumi, Meowth→Bakeneko Miko, Hoothoot→Mori no Fukuro, Ekans→Hebiko, Slaking→Kuuya the Sloth, Abomasnow→Yukihime Cub. Rule for future renames: genuine non-Pokemon anime/myth names or invented names, never Pokemon proper names.
+- Verification: `npm.cmd run build` ✓; scan confirms 0 defs carry the 21 Pokemon names, all 125 weapon names unique, 434 defs intact ✓.
+- Known issues / next: none.
+
+### 2026-12-16 — Remaining-item anime renames: 21 weapons + 24 supports (§8m)
+- Session/agent: subagent (remaining-item rename slice).
+- Files: `src/game/items.js` (display `name` fields only, 45 defs), `README.md` (recipe-result and weapon-name lists), `CONTEXT.md`. `src/App.jsx` checked and needed no changes (no hardcoded old item names). Monster-roster sections untouched (concurrent agent).
+- Behaviour: leftover generic/invented weapon names replaced with verified named anime/manga weapons matched by form (Toyako Bokuto, Kiba, Shibuki, Moon Stick, Cutie Moon Rod, Ho-Oh, Raikou, Suicune, Golem, Emolga, Shenron, Omanyte, Playful Cloud, Soul Gem, Doraemon, Latias, Monokuma, Heilig Pfeil, Shinso, Tessaiga, Tenseiga); 24 supports renamed where a genuine equivalent fits by effect/form (Oran Berry, Poffin, Super/Hyper/Max Potion, Book of Darkness, Moon Healing Escalation, Ice-Make: Lance, Rho Aias, Blue-Eyes White Dragon, Doraemon Pocket, and Pokemon/Naruto/Tensura/Dragon Quest pet companions). Core-12 names exact and unchanged; remaining invented/generic names kept with stated reasons in §8m. Ids/tags/mechanics/assets/prices/shapes unchanged, so saved ghosts unaffected.
+- Verification: `npm.cmd run build` passes; 26-check headless Node suite passes (deleted after run): 434 defs, ids unchanged vs pre-edit snapshot, core-12 intact, all 125 weapon names unique and no duplicate display names roster-wide, zero emoji-range codepoints in items.js, 8 sampled renamed defs resolve by id, sanitizeLayout accepts a sample layout. Dev server on 5173 untouched.
+- Known issues / next: supports kept generic by category with reasons in §8m (mineral gems, zodiac runes, descriptive armour, chess set, bag variants, potion strength variants beyond the three Pokemon tiers, coloured pet variants); frying-pan/food weapons, Pop, Fortuna's Hope and tool/torch weapons remain invented (no genuine named equivalent found — verified frying-pan search: Carmen's One Piece pan is unnamed).
+
+### 2026-12-16 — Monster-pack roster expansion: 17 → 85 enemies, 70 new licence-verified sprites (§8n)
+- Session/agent: subagent (monster-pack slice), integrating `monsters-packs.zip`.
+- Files: `src/game/items.js` (MONSTER_ROSTER 17→85 at unchanged tier minRounds, makeMonster hpMult/dmgBonus flavour + pixelArt/archetype passthrough), `src/App.jsx` (EnemyAvatar pixelated rendering for pixelArt combatants only), `public/assets/enemies/` (70 new PNGs, 86 total, + README-license.txt Packs 4–6 appended, Packs 1–3 preserved), `README.md` (enemy section), `CONTEXT.md`.
+- Behaviour: every tier band now rotates through several visual variants (slimes x7, goblins x7, wolves x5, knights x5, oni x4, bats/mushrooms/skeletons/spiders x3…) plus 20 genuinely new types the pack art clearly supports (jellyfish, wasp, rats, scorpion, basilisk, beetle, mimic, harpy, snakes, mummy, zombie, minos, gargoyle, golem, tengu, reaper, imp, wisp, gorgon, lich, cultist, eye, cockatrice, salamander, serpents, will-o-wisp, djinn). Orc-brute (Pixemith ogre idle frame) and oni (Malvasol S001_077) gaps filled — no monogram-only enemies remain. Tiny stat flavour only (hpMult 0.95–1.1, dmgBonus 0/+1); boss rounds still always Demon Lord, no off-cycle boss, no slimes at r17+.
+- Packs/licences (read in-zip): TrulyMalicious Cute Monster Set #2 **CC-BY 4.0** SHIP (credit recorded in licence file + README; fairy.png unused — reads ally); Pixemith Free Monster Pack **CC0 1.0** SHIP (optional credit); Malvasol Pixel Monster RPG Asset Pack Lite commercial+modify SHIP (credit optional; backgrounds unused).
+- Verification: `npm.cmd run build` ✓; 19-check headless Node suite ✓ all PASS (deleted after run): roster 17→85, unique ids, name/monogram/attack with zero emoji-range chars, all assets exist, all 86 PNGs licence-mapped, makeMonster(1) x200 = 7 distinct, makeMonster(17) never slime, rounds 10/20/30 always demon-lord, 434 defs untouched, sanitizeLayout ok, seeded determinism holds; dev server on 5173 untouched (no EBUSY restart; HTTP 200 for 7 sampled new PNGs + items.js).
+- Known issues / next: pixel-art variants are tiny 16px sources upscaled x8 — at small avatar sizes they read chunky by design (pixelated rendering); ~970 unused Pixemith palette variants remain in the source zip if a future slice wants even wider rotation.
+
+### 2026-12-16 — Live 1v1 plan written to LIVE_1V1_PLAN.md; feature paused
+- Session/agent: main session (live-rooms agent cancelled at user instruction).
+- Files: `LIVE_1V1_PLAN.md` (new), `CONTEXT.md`.
+- Behaviour: no game/change behaviour. Plan captures the 15-round format (monsters, PvP at 4/8/12, Demon Lord race at 15), deterministic seeded-battle architecture, Supabase Realtime transport design, phased build steps, backend/env requirements, anti-cheat phases, open decisions, and acceptance criteria. Staged-but-unverified pieces on disk: `src/game/rng.js`, seeded battle plumbing in `battle.js`, pure protocol `src/game/liveMatch.js` (no transport/UI yet).
+- Verification: `npm.cmd run build` ✓ with staged files present; §8l updated to PAUSED pointing at the plan.
+- Known issues / next: resume only on user say-so, starting with verifying `liveMatch.js` (plan Step A).
+
+### 2026-12-16 — Three.js particle trail replaces dashed SVG attack trail (§8k)
+- Session/agent: subagent (particle-trail slice).
+- Files: `src/components/TrailRenderer.jsx` (new), `src/game/effects.js` (TRAIL_COLORS + trailColorForElement + travelMsForSpeed + per-preset trailColor), `src/components/AttackEffects.jsx` (mounts TrailRenderer, SVG line fallback-only, shared travel helper), `src/index.css` (append-only `.trail-canvas`), `package.json`/`package-lock.json` (`three` ^0.187.0), `README.md`, `CONTEXT.md`. App.jsx and battle logic untouched.
+- Behaviour: attacks now stream element-coloured Three.js particles from the projectile head (pooled 1500 additive points, ortho camera over the stage, procedural soft sprite) with an impact burst (crit bigger/brighter, blocked blue-grey, miss faint grey), replacing the plain dashed SVG line; particle life/travel scale with battle speed via the shared helper. Paused clears everything, reduced-motion keeps text impacts, and WebGL/import failure falls back to the SVG dashed line. Sprite projectiles/impacts, labels, floaters unchanged.
+- Verification: `npm.cmd run build` passes (main 450.95 -> 459.48 kB, gzip 113.55 -> 117.16 kB; three code-split chunk 753.49 kB / gzip 192.67 kB loaded only in battle); 46-check headless Node suite passes (deleted after run): trail colours for all 7 preset elements + per-preset trailColor, travelMsForSpeed 360/180/120 at x1/x2/x4 (120ms floor), simulated battle (25 events, over) all carrying effectKind/effectElement with valid trail colours, zero >U+1F000 codepoints in touched src files; dev server on 5173 untouched (no restart, no EBUSY) and HTTP 200 for TrailRenderer.jsx, AttackEffects.jsx, App.jsx. No live-battle screenshot possible headlessly without interaction.
+- Known issues / next: in-battle trail not visually verified in a browser (build + headless only); if WebGL perf is ever a concern on low-end devices, gate TrailRenderer behind a settings toggle.
+
+### 2026-12-16 — Fallback-assets bundle replaces 40 generated fallbacks + wild-boar enemy sprite (§8j)
+- Session/agent: subagent (fallback-hunt replacement slice).
+- Files: `public/assets/items/` (40 PNGs replaced, `README-license.txt` GENERATED list trimmed 65 -> 25 + bundle audit/mapping section appended), `public/assets/enemies/wild-boar.png` (new) + its `README-license.txt`, `src/game/items.js` (wild-boar roster `asset` field only), `tools/crop-fallback-pack.py` (new), `FALLBACK_ITEMS.md` (regenerated, 25 rows), `README.md` (Frakassets CC BY attribution + counts), `CONTEXT.md`.
+- Behaviour: 40 generated monogram tiles replaced with licence-verified cropped art at the same paths (6 puppies, 9 gooberts/slimes, hedgehogs, 4 eggs, 3 turtles, 2 frogs, 3 birds, rat, 3 collars, dragon-knight/nest, mage-hat, mecha-bat, spirit-bells, blueberries, rope); wild-boar enemy now renders its boar sprite instead of a monogram (orc-brute/oni still monograms). No def ids/names/mechanics changed. 25 generated fallbacks remain (mostly objects/mechanisms); rejected trials pandamonium/fedora kept generated after visual review.
+- Verification: `npm.cmd run build` passes; 14-check headless Node suite passes (deleted after run): 434 defs/assets exist, GENERATED rows 25 = FALLBACK_ITEMS.md rows 25 (exact set match), all 40 replaced PNGs exist and hash-differ from the old tiles, zero emoji-range codepoints in items.js, all 434 item PNGs licence-mapped, boar asset+licence present; dev server on 5173 untouched (HTTP 200 for sampled new assets + boar + items.js; no EBUSY restart needed). Contact-sheet visual review of all 40 replacements.
+- Known issues / next: 25 generated tiles remain (no licence-clean matches in this bundle for gear/cube/star-mechanism objects, sloth, squirrel, snake, owl); Slime Essentials shipped on its store-page licence (no in-zip licence file); do NOT re-run `tools/generate-fallback-icons.py` wholesale.
+
+### 2026-12-16 — Prep layout: locked-viewport grid, per-column scroll, pinned battle button, mouse tooltip, drag-selection fix (§8j)
+- Session/agent: subagent (prep layout slice).
+- Files: `src/App.jsx`, `src/index.css`, `CONTEXT.md`. No game-logic changes (state, handlers, shop/battle/ghost/recipe behaviour identical); layout/CSS/positioning plus tooltip mouse-position state only.
+- Behaviour: prep root is `h-[100dvh]` flex column (header and solid-bg footer `shrink-0` in flow, footer after main); main is `flex-1 min-h-0` with a single stretched row on lg and per-column internal `.panel-scroll`areas (main scrolls as one column below lg). Middle order: Bag grid, character card, held bar, Stash, synergies. All panels `rgba(23,16,46,.92)` + blur + 2px lavender border + 16px radius; bag cells dark >=.7 alpha with 1.5px cream borders and distinguishable valid/invalid/star/socket states. Start Battle / Next Round (`#battle-start-btn`) + hint + result banner pinned `shrink-0` at the bottom of Traveller's Kit. Tooltip anchors to the mouse on shop/stash/placed hover, flips/clamps inside the viewport (8px margins, pure `clampTooltipPos` helper), never overlaps the battle button, hidden while holding/dragging. Disabled prep buttons at 70-75% opacity, stash hint star-cream. While dragging, prep root gets a `dragging` class forcing `user-select: none`, native dragstart is prevented, and prep images are non-draggable — no blue text-selection highlight over the character area.
+- Verification: `npm.cmd run build` passes; 20/20 headless Node checks pass (deleted after run): clamp helper corners/edges/centre at 1366x768, battle-button avoidance cases, 1920x1080 corner+avoid, small-viewport clamp, dragging-class/CSS hooks present, zero codepoints above U+1F000 in App.jsx/index.css. Headless Edge screenshots read and checked at 1366x768 (476,366 bytes: panels contain content, character card clear of grid, shop header icon/heading separated, Start Battle + hint fully visible without scrolling, footer strip below panels covering nothing; first Edge attempt hit the known named-pipe conflict, retry with a temp `--user-data-dir` profile succeeded — dev server on 5173 was up throughout and untouched) and 1920x1080 (1,099,069 bytes: all three shop cards, full middle stack incl. synergies, pinned battle button, aligned panel bottoms, no overlaps). Hover tooltip and live drag cannot be captured headlessly — verified by the Node helper checks + code inspection.
+- Known issues / next: below lg the battle button is pinned within its (naturally sized) column while main scrolls; shop-card description lines can sit tight against the price tag on tall cards (pre-existing, cosmetic, unchanged by this pass).
+
+### 2026-12-16 — Hover tooltip moved to bottom-right
+- Session/agent: main session.
+- Files: `src/index.css`, `CONTEXT.md`.
+- Behaviour: prep item tooltip is now fixed to the bottom-right corner (was bottom-left) so it no longer sits over the bag/stash area while hovering items. No logic changes.
+- Verification: `npm.cmd run build` ✓; both `.item-tooltip` rules in source updated and confirmed by grep ✓.
+
+### 2026-12-16 — Menu pennants upgraded (gold layering, hanging pole, sway, fireflies)
+- Session/agent: main session.
+- Files: `src/App.jsx`, `src/index.css`, `CONTEXT.md`.
+- Behaviour (menu only; no logic/routing/logo changes): Ghost Arena / Start Adventure buttons rebuilt as layered swallowtail pennants (gold outer clip-path layer + coloured inner cloth inset 5px with radial highlight, weave stripes and inset shadows), inline-SVG ghost and crossed-sword icons, chunky serif banner labels with outline/glow and small uppercase subtitles; Start Adventure is the larger primary pennant. A wooden pole with gold finials spans the top with rope + ring hangers at each pennant. CSS-only motion: offset idle sway (±1.5deg, 4s, transform-origin top), hover lift/brighten/gold glow, active scale-down, all disabled under prefers-reduced-motion. Atmosphere: 18 deterministic firefly dots drifting behind the UI, radial vignette, and a gentle gold centre glow behind logo/banners (the user's point list was truncated at "Add a gentle…" — interpreted as this glow).
+- Verification: `npm.cmd run build` ✓; dev server serves updated App.jsx/CSS (banner-inner, MENU_FIREFLIES, bannerSway, reduced-motion all present) ✓. Headless screenshot re-capture blocked by Edge named-pipe conflict with the user's running browser.
+- Known issues / next: none.
+
+### 2026-12-16 — Animated battle attack effects from licence-audited sprite packs (§8i)
+- Session/agent: subagent (battle-attack-effects slice).
+- Files: `src/game/effects.js` (new, pure weapon->effect preset mapping), `src/components/AttackEffects.jsx` (new overlay), `src/game/battle.js` (weapon id/tags carried in makeSide; attack events gain effectKind/effectElement in sideTick), `src/game/items.js` (additive weapon id/tags passthrough in combatantFromPlaced), `src/App.jsx` (overlay block replaced by AttackEffects component; speed/pause/coordinate helpers passed in), `src/index.css` (append-only .fx-sprite/.attack-fx-impact + reduced-motion rule), `public/assets/effects/` (21 sheets + README-license.txt), `README.md`, `CONTEXT.md`.
+- Behaviour: attacks fly as animated sprite projectiles (fireball/arcane/ice hue-shifted bolt/fire projectile) or the weapon icon (melee/ranged), with kind-coloured dashed trails, then burst at the target (slash arc, fire explosion, ice explosion, lightning bolt + shock spark, arcane circle, steel spark/ring, venom slash; crit = themed crit burst at larger scale, blocked = steel shield ring, miss = faded whiff). Small HIT/CRIT/BLOCKED/MISS label kept under bursts. Timing scales inversely with battle speed; paused/over clears effects; prefers-reduced-motion falls back to text impacts. DOM/CSS chosen over Three.js (DOM stage, 2D strips, existing coordinates; no new dependency).
+- Verification: `npm.cmd run build` passes; 76-check headless Node suite passes (deleted after run): slash/fire(Ryujin Jakka, searing)/ice(frostbite, ice-dragon)/lightning(Vajra)/arcane(wand, staff)/ranged+fire(Agni Gandiva)/blunt/poison mappings, all 21 referenced sheets exist and are licence-mapped in README-license.txt, tags passthrough, two full headless battles terminate with every captured attack event carrying effectKind (+legacy fields intact), zero codepoints >U+1F000 in touched src files; dev server on 5173 untouched and HTTP 200 for App.jsx, AttackEffects.jsx and /assets/effects/fireball.png.
+- Known issues / next: ice is a hue-rotated CC0 fire strip (no ice sheet in the audited packs); fire-melee weapons (searing pan) use the projectile fire preset at the UI layer; no browser visual pass was run (build + served-module checks only).
+
+### 2026-12-16 — Licence-verified pack art replaces 185 generated fallbacks (§8g)
+- Session/agent: subagent (fallback-art replacement slice, user-downloaded archives).
+- Files: `public/assets/items/` (185 PNGs replaced, README-license.txt appended + GENERATED list trimmed to 65), `tools/replace-fallback-art.py` (new), `README.md` (art credits incl. CC BY attribution), `CONTEXT.md`.
+- Behaviour: 185 of 250 generated monogram tiles replaced with cropped licence-verified art (78 weapons, 26 defence, 18 pets, 6 bags, 57 other supports); 65 generated defs remain (list in the licence file / §8g). Already-real Antahonist/CC0 art untouched; no def/name/mechanic changes. Packs used: Wuxia CC0 (37), Pixarts sample commercial (49), SpellFX commercial (28), Magical Girl CC BY 4.0 by Alex Kovacs (16, attribution recorded), Weapon Asset Pack (15), Medieval Props large (16), iguiw spellbooks (6), MedievalMore store-page commercial (5), In The Void store-page commercial (6), cs5475 CC0 effects (2), Suzana cats CC0 store field (2), Voidlune (1), LumioLab Ancient Arms (1), Mira Forge portals (1). Rejected: TheSquawkyRaven fantasy weapons (non-commercial only) and ssjin3 sorceress (no licence found); verified-unused: Zanipixels, Anokolisa, Free Potion Pack, Marginal pack (reasons in licence file).
+- Verification: `npm.cmd run build` passed; 8-check headless Node suite passed (deleted): 434 defs/assets exist+valid PNG+<=256px, zero emoji-range codepoints in items.js, GENERATED rows 65 + pack rows 185 = 250 with no overlap, all 434 PNGs mapped in README-license.txt, no temp files; HTTP 200 for 8 sampled new assets on the untouched dev server (5173, never restarted). Visual contact-sheet review of all replacements; 6 weak matches reverted to generated tiles.
+- Known issues / next: 65 generated tiles remain, mostly creature pets with no licence-clean animal art in the archives; do NOT re-run `tools/generate-fallback-icons.py` wholesale (it would overwrite the 185 pack icons) — regenerate single defs only if needed.
+
+### 2026-12-16 — Wiki gold/shop economy replaces homebrew economy (§8h, research in §5)
+- Session/agent: subagent (gold-shop-economy slice).
+- Files: `src/game/items.js` (GOLD_BY_ROUND/goldForRound, rerollCostForCount, sale/sell ceil pricing, priceForSlot/resolveBuyPrice/hasFirstBuyFree, shopEnteredEffects, makeShop sale rolls, rerollShopSlots, carryReservedShop, 5 gold-item defs adapted), `src/App.jsx` (13g start, sell-only reroll at progressive cost, reserve toggle + SALE/RESERVED card states, round-only income + placed shop-entered effects in handleNextRound, stale win-bonus text removed), `README.md`, `CONTEXT.md`. No `asset` fields or `ItemIcon` touched (other agent's art slice in flight).
+- Behaviour: wiki round-only gold (13,13,15,10,11,11,12,22,13,18,14,14,15,15,16,16,16,16; clamp 16 after r18), carry-over, NO interest/win bonus; reroll 1g x4 then 2g per round replacing sold slots only; reserve persists across rerolls/next round, buying clears it; 10% sales at ceil-half (sell = ceil-half too, sale items resell at purchase price); Placed Piggybank/Lucky Piggy +1g per shop entry, Box/Piggy of Riches generate gems, Bunch of Coins flat-sells 5g, Customer Card first purchase per round free (adaptation). Shop stays 3 slots, HP 30 flat, fixed tier weights.
+- Verification: `npm.cmd run build` ✓; 28-check headless Node suite ✓ all PASS (deleted after run): gold table 1–18 + clamp, reroll 1,1,1,1,2,2, sale frequency 10.17% (12,000 slots), ceil rounding 5→3/9→5, reroll/carry reserve-safety, makeShop=3, first-buy-free, shop-entered effects, 434 defs, sanitizeLayout, kusanagi merge, emoji scan 0 in items.js/App.jsx; dev server 5173 untouched.
+- Known issues / next: wiki per-round rarity odds, 5th shop slot, HP-by-round table, trade offers, Bag of Giving spend-all, Platinum/Chestnut gold-scaling and piggy max-HP effects all deferred (reasons in §5 gold subsection); reroll still sold-slots-only by user rule (wiki rerolls all unreserved slots).
 
 ### 2026-12-15 — Asset coverage complete (434/434 PNGs) + iconic anime weapon renames (§8f)
 - Session/agent: subagent (asset-coverage + weapon-rename slice).

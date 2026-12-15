@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
   COLS, ROWS, ITEM_DEFS, defById, dimsOf, cellsOf, canPlace, maskOf,
-  weaponStats, placedWeapons, countDef, makeShop, makeMonster, sellPriceOf, PLAYER_MAX_HP, randomShopDef,
+  weaponStats, placedWeapons, countDef, makeShop, makeMonster, sellPriceOf, PLAYER_MAX_HP,
+  goldForRound, rerollCostForCount, rerollShopSlots, carryReservedShop, priceForSlot, resolveBuyPrice, hasFirstBuyFree, shopEnteredEffects,
   RECIPES, canMerge, applyRecipe, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
 } from "./game/items.js";
 import { createBattle, tickBattle, TICK } from "./game/battle.js";
+import AttackEffects from "./components/AttackEffects.jsx";
 import { fetchRandomGhost, saveGhost, saveMatchResult, supabaseConfigured } from "./game/ghosts.js";
 
 const rarityBar = { common: "border-[#D9D2C3]", rare: "border-[#57B8FF]", epic: "border-[#A06BFF]", legendary: "border-[#FFC94D]", godly: "border-[#FF7EB6]" };
@@ -37,7 +39,7 @@ function EnemyAvatar({ opponent, size = 96 }) {
   if (opponent?.asset) {
     return <img src={opponent.asset} alt={opponent.name || "Enemy"} draggable={false}
       className="object-contain drop-shadow-lg inline-block"
-      style={{ width: size, height: size }} />;
+      style={{ width: size, height: size, ...(opponent.pixelArt ? { imageRendering: "pixelated" } : {}) }} />;
   }
   const mono = opponent?.monogram
     || (opponent?.name || "Enemy").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
@@ -98,6 +100,18 @@ const DEBUFF_LABELS = [
 // Weapon stat line from a def (shop/stash) or a weaponStats() result.
 const weaponStatLine = (s) =>
   `⚔${s.damageMin ?? s.damage}–${s.damageMax ?? s.damage} · ${s.accuracy ?? 100}% · ⚡${s.staminaCost ?? 0} · ${s.sockets ?? 0}`;
+
+const MENU_FIREFLIES = [
+  { x: 6, y: 62, s: 5, c: "#4DE8D8", d: -1, t: 9 }, { x: 14, y: 38, s: 4, c: "#FFC94D", d: -4, t: 11 },
+  { x: 22, y: 70, s: 3, c: "#FF7EB6", d: -7, t: 8 }, { x: 30, y: 30, s: 4, c: "#FFF1CF", d: -2, t: 12 },
+  { x: 38, y: 78, s: 5, c: "#4DE8D8", d: -5, t: 10 }, { x: 47, y: 22, s: 3, c: "#FFC94D", d: -8, t: 9 },
+  { x: 55, y: 66, s: 4, c: "#FF7EB6", d: -3, t: 13 }, { x: 63, y: 42, s: 3, c: "#4DE8D8", d: -6, t: 8 },
+  { x: 71, y: 74, s: 5, c: "#FFF1CF", d: -9, t: 11 }, { x: 79, y: 28, s: 4, c: "#FFC94D", d: -2.5, t: 10 },
+  { x: 86, y: 58, s: 3, c: "#4DE8D8", d: -5.5, t: 9 }, { x: 92, y: 36, s: 5, c: "#FF7EB6", d: -7.5, t: 12 },
+  { x: 10, y: 84, s: 4, c: "#FFF1CF", d: -4.5, t: 10 }, { x: 44, y: 52, s: 3, c: "#FFC94D", d: -1.5, t: 8 },
+  { x: 67, y: 14, s: 3, c: "#4DE8D8", d: -6.5, t: 11 }, { x: 88, y: 82, s: 4, c: "#FFF1CF", d: -3.5, t: 9 },
+  { x: 26, y: 88, s: 3, c: "#4DE8D8", d: -8.5, t: 12 }, { x: 58, y: 86, s: 4, c: "#FF7EB6", d: -5, t: 10 },
+];
 
 // Main-menu backdrop: hand-drawn SVG redraw of the user's reference images
 // (thatched hut, dirt path, big sky) graded to Portal Twilight — indigo sky,
@@ -265,8 +279,49 @@ function StatPlate({ side, name, icon, buffChips = [] }) {
   );
 }
 
+/* tooltip-clamp:start */
+/* Pure tooltip placement: anchor next to the cursor, flip to stay inside the
+   viewport (8px margins), and shift left of / above the battle button rect
+   (avoidRect) until there is no overlap. Sizes are estimates (320x190). */
+export function clampTooltipPos(cx, cy, opts = {}) {
+  const w = opts.w ?? 320;
+  const h = opts.h ?? 190;
+  const vw = opts.vw ?? (typeof window !== "undefined" ? window.innerWidth : 1366);
+  const vh = opts.vh ?? (typeof window !== "undefined" ? window.innerHeight : 768);
+  const m = opts.margin ?? 8;
+  const gap = opts.gap ?? 14;
+  const clampX = (v) => Math.min(Math.max(v, m), Math.max(m, vw - m - w));
+  const clampY = (v) => Math.min(Math.max(v, m), Math.max(m, vh - m - h));
+  let left = cx + gap;
+  let top = cy + gap;
+  if (left + w > vw - m) left = cx - w - gap;
+  if (top + h > vh - m) top = cy - h - gap;
+  left = clampX(left);
+  top = clampY(top);
+  const avoid = opts.avoidRect;
+  if (avoid) {
+    const overlaps = (l, t) => l < avoid.right && l + w > avoid.left && t < avoid.bottom && t + h > avoid.top;
+    if (overlaps(left, top)) {
+      const candidates = [
+        [clampX(avoid.left - gap - w), top],
+        [left, clampY(avoid.top - gap - h)],
+        [clampX(avoid.left - gap - w), clampY(avoid.top - gap - h)],
+        [clampX(avoid.right + gap), top],
+        [left, clampY(avoid.bottom + gap)],
+      ];
+      for (const [cl, ct] of candidates) {
+        if (!overlaps(cl, ct)) { left = cl; top = ct; break; }
+      }
+    }
+  }
+  return { left, top };
+}
+/* tooltip-clamp:end */
+
 export default function App() {
-  const [gold, setGold] = useState(10);
+  const [gold, setGold] = useState(() => goldForRound(1)); // wiki: start 13g
+  const [rerollsUsedThisRound, setRerollsUsedThisRound] = useState(0);
+  const [customerFreeUsed, setCustomerFreeUsed] = useState(false); // Customer Card adaptation: first buy free per round
   const [round, setRound] = useState(1);
   const [lives, setLives] = useState(5);
   const [wins, setWins] = useState(0);
@@ -277,6 +332,9 @@ export default function App() {
   const [held, setHeld] = useState(null);
   const [hover, setHover] = useState(null);
   const [hoverDef, setHoverDef] = useState(null); // item def for the floating tooltip card
+  const [tipPos, setTipPos] = useState({ x: 16, y: 16 }); // mouse client coords for tooltip anchoring
+  const trackTip = (ev) => setTipPos({ x: ev.clientX, y: ev.clientY });
+  const showTip = (def, ev) => { setHoverDef(def); if (ev) trackTip(ev); };
   const [mode, setMode] = useState("monster");
   const [opponent, setOpponent] = useState(() => makeMonster(1));
   const [opponentLoading, setOpponentLoading] = useState(false);
@@ -468,21 +526,32 @@ export default function App() {
   };
 
   // ---------- Shop ----------
+  const freeFirstBuyAvailable = hasFirstBuyFree(placed) && !customerFreeUsed;
+  const currentRerollCost = rerollCostForCount(rerollsUsedThisRound);
   const buy = (idx) => {
     if (inBattle) return;
     const slot = shop[idx];
     if (!slot || slot.sold) return;
     const def = defById(slot.defId);
-    if (gold < def.price) return;
-    setGold(gold - def.price);
-    setShop(shop.map((s, i) => (i === idx ? { ...s, sold: true } : s)));
+    const { price, usedFree } = resolveBuyPrice(slot, freeFirstBuyAvailable);
+    if (gold < price) return;
+    if (usedFree) setCustomerFreeUsed(true);
+    setGold(gold - price);
+    // Buying clears any reserve on the slot; the slot stays sold until rerolled.
+    setShop(shop.map((s, i) => (i === idx ? { ...s, sold: true, reserved: false } : s)));
     setStash([...stash, { uid: uidRef.current++, defId: def.id, rot: false }]);
+  };
+  const toggleReserve = (idx) => {
+    if (inBattle) return;
+    setShop(shop.map((s, i) => (i === idx && !s.sold ? { ...s, reserved: !s.reserved } : s)));
   };
   const reroll = () => {
     // Shop carries 3 items; reroll only replaces SOLD slots (buy something, then reroll for fresh stock).
-    if (inBattle || gold < 1 || !shop.some((s) => s.sold)) return;
-    setGold(gold - 1);
-    setShop(shop.map((s) => (s.sold ? { defId: randomShopDef(), sold: false } : s)));
+    // Cost: 1g for the first four rerolls of this shop visit, then 2g (wiki).
+    if (inBattle || gold < currentRerollCost || !shop.some((s) => s.sold)) return;
+    setGold(gold - currentRerollCost);
+    setRerollsUsedThisRound(rerollsUsedThisRound + 1);
+    setShop(rerollShopSlots(shop));
   };
 
   // ---------- Opponents & ghosts ----------
@@ -555,21 +624,27 @@ export default function App() {
 
   const handleNextRound = () => {
     if (phase !== "result") return;
-    const won = battleRef.current?.result === "win";
     battleRef.current = null;
     setPhase("shop");
-    setShop(makeShop());
     if (lives <= 0) {
-      setLives(5); setWins(0); setRound(1); setGold(10);
+      // New run: fresh shop (reserves do not carry into a restart), wiki start gold.
+      setShop(makeShop());
+      setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
+      setLives(5); setWins(0); setRound(1); setGold(goldForRound(1));
       setPlaced([]); setStash([]); setHeld(null);
       setOpponent(makeMonster(1)); setMode("monster");
       setNotice("New run started. Good luck!");
       return;
     }
     const next = round + 1;
-    const interest = Math.min(3, Math.floor(gold / 10));
+    // Wiki economy: round-only income (no interest, no win bonus), unspent gold
+    // carries over, plus shop-entered effects from PLACED gold items.
+    const entered = shopEnteredEffects(placed);
+    setShop(carryReservedShop(shop));
+    setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
     setRound(next);
-    setGold(gold + 5 + interest + (won ? 1 : 0));
+    setGold(gold + goldForRound(next) + entered.gold);
+    if (entered.gems.length) setStash([...stash, ...entered.gems.map((defId) => ({ uid: uidRef.current++, defId, rot: false }))]);
     if (mode === "ghost") loadGhostOpponent(); else setOpponent(makeMonster(next));
   };
 
@@ -626,7 +701,7 @@ export default function App() {
           <button type="button" onClick={() => setGuideOpen(false)} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold text-sm">Close</button>
         </div>
         <ul className="space-y-2.5 text-sm leading-snug text-[#FFF1CF]">
-          <li><b>Shop:</b> 3 items. Buy, then reroll sold slots (1g).</li>
+          <li><b>Shop:</b> 3 items. Buy, then reroll sold slots (1g x4, then 2g). Reserve locks an item through rerolls and next round. Sales are half price (rounded up).</li>
           <li><b>Bag:</b> Drag or click-place. R rotate, Esc put back.</li>
           <li><b>Synergies:</b> Neighbours matter. Hold a gem over a weapon to socket it; click its chip to unsocket.</li>
           <li><b>Star patterns:</b> Teal = affected, purple = in range only, blue = socket target.</li>
@@ -772,35 +847,16 @@ export default function App() {
             <div className="text-xl leading-none mt-1">{battle.enemy.weapons.slice(0, 3).map((w) => w.icon).filter(Boolean).join(" ")}</div>
           </div>
 
-          {/* Flying attacks: weapon icon travels item -> opposing character, then slash impact */}
-          {(battle.attacks || []).map((ev) => {
-            const age = now - ev.createdAt;
-            if (age > 850) return null;
-            const src = attackSource(ev);
-            const dst = attackTarget(ev);
-            return (
-              <Fragment key={ev.id}>
-                <svg className="absolute inset-0 w-full h-full pointer-events-none" style={{ zIndex: 35 }} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                  <line x1={src.x} y1={src.y} x2={dst.x} y2={dst.y} stroke="#4DE8D8" strokeWidth="2" vectorEffect="non-scaling-stroke" className="attack-trail" />
-                </svg>
-                <span className="attack-projectile" title={ev.label}
-                  style={{ left: src.x + "%", top: src.y + "%", "--tx": dst.x + "%", "--ty": dst.y + "%" }}>
-                  {ev.asset ? <img src={ev.asset} alt={ev.label} draggable={false} className="item-img" /> : (isMonogramText(ev.icon) ? <span className="icon-mono">{ev.icon}</span> : ev.icon)}
-                </span>
-                {age > 350 && (ev.miss ? (
-                  <span className="impact-slash" style={{ left: dst.x + "%", top: dst.y + "%" }}>
-                    <span className="block text-2xl sm:text-3xl font-black text-[#FFF1CF] drop-shadow">MISS</span>
-                  </span>
-                ) : (
-                  <span className="impact-slash" style={{ left: dst.x + "%", top: dst.y + "%" }}>
-                    <span className="block text-3xl sm:text-4xl font-black text-[#FFC94D] drop-shadow-[0_2px_0_#241B35]">HIT</span>
-                    {ev.crit && <span className="block text-lg font-black text-[#FFC94D] drop-shadow">CRIT!</span>}
-                    {ev.blocked && <span className="block text-lg font-black text-[#6EC6FF] drop-shadow">BLOCKED!</span>}
-                  </span>
-                ))}
-              </Fragment>
-            );
-          })}
+          {/* Flying attacks: weapon icon / effect sprite travels item -> opposing character, then impact burst */}
+          <AttackEffects
+            attacks={battle.attacks}
+            now={now}
+            speed={battleSpeed}
+            paused={battlePaused || battle.over}
+            sourceFor={attackSource}
+            targetFor={attackTarget}
+            weaponIcon={(ev) => ev.asset ? <img src={ev.asset} alt={ev.label} draggable={false} className="item-img" /> : (isMonogramText(ev.icon) ? <span className="icon-mono">{ev.icon}</span> : ev.icon)}
+          />
 
           {/* Floating damage / heal numbers near characters (damage numbers appear on impact) */}
           {battle.floaters.filter((f) => (f.cls === "dmg" ? now - f.createdAt > 380 && now - f.createdAt < 1400 : now - f.createdAt < 1000)).map((f) => (
@@ -821,7 +877,7 @@ export default function App() {
                     {lives <= 0 ? "Game over" : battle.result === "win" ? "Victory!" : "Defeat"}
                   </div>
                   <p className="font-bold text-sm">
-                    {lives <= 0 ? "Out of lives — start a new run." : battle.result === "win" ? "+1 bonus gold next round." : "You lost a life."}
+                    {lives <= 0 ? "Out of lives — start a new run." : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : "Defeat — you lost a life."}
                   </p>
                 </div>
                 <button onClick={handleNextRound} className="mt-3 px-6 py-3 rounded-xl btn-primary text-lg font-black shadow-xl">
@@ -863,6 +919,15 @@ export default function App() {
             onLoad={() => setMenuPhoto("ok")} onError={() => setMenuPhoto("error")} />
         )}
         <div className="absolute inset-0 bg-gradient-to-b from-[#17102E]/60 via-transparent to-[#17102E]/65" />
+        {/* gentle centre glow behind logo/banners + vignette focus */}
+        <div className="absolute left-1/2 top-[13%] -translate-x-1/2 w-[min(920px,95vw)] h-[430px] rounded-full bg-[#FFC94D]/10 blur-3xl pointer-events-none z-[4]" aria-hidden="true" />
+        <div className="menu-vignette absolute inset-0 pointer-events-none z-[6]" aria-hidden="true" />
+        {/* drifting fireflies/sparkles */}
+        <div className="absolute inset-0 z-[5] pointer-events-none overflow-hidden" aria-hidden="true">
+          {MENU_FIREFLIES.map((f, i) => (
+            <span key={i} className="firefly" style={{ left: f.x + "%", top: f.y + "%", width: f.s, height: f.s, background: f.c, color: f.c, animationDelay: f.d + "s", animationDuration: f.t + "s" }} />
+          ))}
+        </div>
         {/* wooden frame, like the reference menu */}
         <div className="absolute inset-3 border-[6px] border-[#241B35]/90 rounded-lg pointer-events-none z-30" />
         <div className="absolute inset-5 border-2 border-[#FFC94D]/35 rounded-md pointer-events-none z-30" />
@@ -881,15 +946,36 @@ export default function App() {
             </h1>
           </div>
 
-          {/* hanging banner buttons (reference layout, isekai modes) */}
-          <div className="mt-9 flex gap-5 sm:gap-8 justify-center">
-            <button type="button" onClick={() => { setScreen("game"); loadGhostOpponent(); }} className="menu-banner banner-sakura">
-              <span className="block text-2xl font-black leading-tight">Ghost<br />Arena</span>
-              <span className="block mt-1 text-xs font-bold opacity-90">Ranked spirits</span>
+          {/* hanging pennants on a wooden pole (reference layout, isekai modes) */}
+          <div className="relative mt-12 flex gap-5 sm:gap-8 justify-center">
+            <div className="absolute -top-6 left-1/2 -translate-x-1/2 w-[min(440px,94vw)]" aria-hidden="true">
+              <div className="h-3 rounded-full border-2 border-[#241B35] bg-gradient-to-b from-[#A67C52] to-[#6B4632] shadow-[0_4px_8px_rgba(0,0,0,0.5)]" />
+              <span className="absolute -left-2 -top-1 w-5 h-5 rounded-full bg-[#FFC94D] border-2 border-[#241B35]" />
+              <span className="absolute -right-2 -top-1 w-5 h-5 rounded-full bg-[#FFC94D] border-2 border-[#241B35]" />
+            </div>
+            <span className="absolute -top-6 left-[25%] -translate-x-1/2 h-8 w-[5px] rounded bg-[#6B4632]" aria-hidden="true" />
+            <span className="absolute top-2 left-[25%] -translate-x-1/2 w-4 h-4 rounded-full border-[3px] border-[#FFC94D] bg-[#241B35]/30 z-20" aria-hidden="true" />
+            <span className="absolute -top-6 left-[76%] -translate-x-1/2 h-8 w-[5px] rounded bg-[#6B4632]" aria-hidden="true" />
+            <span className="absolute top-2 left-[76%] -translate-x-1/2 w-4 h-4 rounded-full border-[3px] border-[#FFC94D] bg-[#241B35]/30 z-20" aria-hidden="true" />
+            <button type="button" onClick={() => { setScreen("game"); loadGhostOpponent(); }} className="menu-banner">
+              <span className="banner-inner banner-sakura">
+                <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#FFF1CF" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M5 21V11a7 7 0 0 1 14 0v10l-2.3-2.3-2.4 2.3-2.3-2.3L9.7 21 7.3 18.7 5 21z" fill="#ffffff33" />
+                  <circle cx="9.5" cy="11" r="1.1" fill="#FFF1CF" stroke="none" /><circle cx="14.5" cy="11" r="1.1" fill="#FFF1CF" stroke="none" />
+                </svg>
+                <span className="banner-label block text-2xl font-black leading-tight">Ghost<br />Arena</span>
+                <span className="banner-sub block mt-1.5">Ranked spirits</span>
+              </span>
             </button>
-            <button type="button" onClick={() => setScreen("game")} className="menu-banner banner-violet">
-              <span className="block text-2xl font-black leading-tight">Start<br />Adventure</span>
-              <span className="block mt-1 text-xs font-bold opacity-90">Monster run</span>
+            <button type="button" onClick={() => setScreen("game")} className="menu-banner banner-violet banner-primary">
+              <span className="banner-inner banner-violet">
+                <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#FFF1CF" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <path d="M6 18L17 7M17 7l3-3M13.5 10.5L17 7M6 18l-2.5 2.5" />
+                  <path d="M18 18L7 7M7 7L4 4M7 10.5L10.5 7M18 18l2.5 2.5" />
+                </svg>
+                <span className="banner-label block text-[26px] font-black leading-tight">Start<br />Adventure</span>
+                <span className="banner-sub block mt-1.5">Monster run</span>
+              </span>
             </button>
           </div>
           <p className="md:hidden mt-5 text-sm bg-[#17102E]/70 border border-[#8B7BB8] rounded-full px-4 py-1.5">
@@ -929,39 +1015,49 @@ export default function App() {
   }
 
   return (
-    <div className="prep-scene h-[100dvh] overflow-hidden flex flex-col">
+    <div className={(dragPos ? "dragging " : "") + "prep-scene h-[100dvh] overflow-hidden flex flex-col"} onDragStart={(ev) => ev.preventDefault()}>
       {header}
 
-      <main className="grid grid-cols-1 lg:grid-cols-[280px_minmax(420px,1fr)_minmax(360px,480px)] gap-5 w-full max-w-[1600px] mx-auto px-4 pb-4 flex-1 min-h-0 overflow-y-auto">
+      <main className="grid grid-cols-1 lg:grid-cols-[280px_minmax(420px,1fr)_minmax(360px,480px)] lg:[grid-template-rows:minmax(0,1fr)] gap-5 w-full max-w-[1600px] mx-auto px-4 pb-4 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
         {/* LEFT: shop column */}
-        <section className="panel-col min-w-0">
-          <div>
-            <div className="shop-head relative z-10 text-center mb-2">
-              <img src="/assets/truck-kun.png" alt="Truck-kun, your travelling shopkeeper" className="block h-12 w-auto object-contain mx-auto mb-1 [image-rendering:pixelated] drop-shadow-[0_4px_0_rgba(0,0,0,0.35)]" />
-              <p className="font-black text-[#FFF1CF] [text-shadow:0_2px_0_#241B35]">Truck-kun's Shop</p>
+        <section className="panel-col min-w-0 min-h-0 flex flex-col overflow-hidden lg:h-full">
+          <div className="panel-scroll flex-1 min-h-0 overflow-y-auto pr-1 pt-1">
+            <div className="shop-head relative z-10 text-center mb-3">
+              <img src="/assets/truck-kun.png" alt="Truck-kun, your travelling shopkeeper" draggable={false} className="relative z-10 block h-12 w-auto object-contain mx-auto mb-2 [image-rendering:pixelated] drop-shadow-[0_4px_0_rgba(0,0,0,0.35)]" />
+              <p className="relative z-10 font-black text-[#FFF1CF] [text-shadow:0_2px_0_#241B35]">Truck-kun's Shop</p>
               <p className="text-xs text-[#FFF1CF]/85 [text-shadow:0_1px_3px_#17102E]">Welcome, traveller! Honest goods, fair gold.</p>
               <div className="purse-badge mt-2" title="Your gold">
                 <span className="inline-block w-3.5 h-3.5 rounded-full bg-[#FFC94D] border-2 border-[#8a6d1f]" aria-hidden="true" />
                 <span>{gold} gold</span>
               </div>
-              <button onClick={reroll} disabled={inBattle || gold < 1 || !shop.some((s) => s.sold)} title="Buy something first, then reroll for fresh stock" className="mt-2 w-full px-3 py-1.5 rounded-lg bg-[#17102E]/85 border border-[#FFC94D] text-[#FFC94D] hover:bg-[#2E2452] disabled:opacity-40 font-semibold text-sm">Reroll sold slots (1g)</button>
+              <button onClick={reroll} disabled={inBattle || gold < currentRerollCost || !shop.some((s) => s.sold)} title="Buy something first, then reroll for fresh stock" className="mt-2 w-full px-3 py-1.5 rounded-lg bg-[#17102E]/85 border border-[#FFC94D] text-[#FFC94D] hover:bg-[#2E2452] disabled:opacity-70 font-semibold text-sm">Reroll sold slots ({currentRerollCost}g)</button>
             </div>
             <div className="shop-list">
               {shop.map((slot, i) => {
                 const def = defById(slot.defId);
+                const effPrice = freeFirstBuyAvailable ? 0 : priceForSlot(slot);
                 return (
                   <div key={i}
-                    onMouseEnter={() => setHoverDef(def)} onMouseLeave={() => setHoverDef(null)}
-                    className={`shop-card ${slot.sold ? "opacity-40" : ""}`}
+                    onMouseEnter={(ev) => showTip(def, ev)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}
+                    className={`shop-card ${slot.sold ? "opacity-40" : ""} ${slot.reserved && !slot.sold ? "ring-2 ring-[#FFC94D]" : ""}`}
                     style={{ borderColor: ({ common: "#D9D2C3", rare: "#57B8FF", epic: "#A06BFF", legendary: "#FFC94D", godly: "#FF7EB6" })[def.rarity] || "#8B7BB8" }}>
                     <div className="shop-card-icon"><ItemIcon def={def} /></div>
                     <div className="font-bold text-sm leading-tight text-[#FFF1CF]">{def.name}</div>
                     <div className="text-[#FFF1CF]/75 text-[11px] leading-tight">{def.desc}</div>
                     {def.type === "weapon" && <div className="text-[#FFC94D] text-[11px] font-semibold">{weaponStatLine(def)}</div>}
+                    {slot.sale && !slot.sold && <div className="text-[#7EE2A8] text-[11px] font-black">SALE</div>}
+                    {slot.reserved && !slot.sold && <div className="text-[#FFC94D] text-[11px] font-black">RESERVED</div>}
                     <span className="shop-info-i" title={`${metaLine(def)} · ${def.w}×${def.h} · ${def.rarity}`}>i</span>
+                    {!slot.sold && (
+                      <button type="button" onClick={() => toggleReserve(i)} disabled={inBattle} title={slot.reserved ? "Unreserve this item" : "Reserve: keep this item through rerolls and next round"} className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-[#17102E]/85 text-[#FFC94D] text-[10px] font-bold disabled:opacity-70">{slot.reserved ? "Locked" : "Reserve"}</button>
+                    )}
                     {slot.sold
                       ? <span className="price-tag-shop sold">Sold</span>
-                      : <button type="button" onClick={() => buy(i)} disabled={inBattle || gold < def.price} className="price-tag-shop" title={`Buy for ${def.price} gold`}>{def.price}g</button>}
+                      : <button type="button" onClick={() => buy(i)} disabled={inBattle || gold < effPrice} className="price-tag-shop" title={`Buy for ${effPrice} gold`}>
+                          {slot.sale && effPrice > 0
+                            ? <span><s>{def.price}g</s> {effPrice}g</span>
+                            : effPrice === 0 ? "Free" : `${effPrice}g`}
+                        </button>}
                   </div>
                 );
               })}
@@ -970,8 +1066,8 @@ export default function App() {
         </section>
 
         {/* MIDDLE: bag */}
-        <section className="panel-col min-w-0">
-          <div className="flex-1 min-w-0 w-full">
+        <section className="panel-col min-w-0 min-h-0 flex flex-col overflow-hidden lg:h-full">
+          <div className="panel-scroll flex-1 min-h-0 overflow-y-auto min-w-0 w-full pr-1 pt-1">
           <h2 className="text-xl font-bold mb-3 text-[#FFF1CF] [text-shadow:0_2px_0_#241B35]">Bag</h2>
           <div id="backpack-grid" className="bp-grid max-w-[540px] mx-auto">
             {Array.from({ length: ROWS * COLS }, (_, i) => {
@@ -1002,7 +1098,8 @@ export default function App() {
                 </button>
               ));
               const handlers = {
-                onMouseEnter: () => setHoverDef(def),
+                onMouseEnter: (ev) => showTip(def, ev),
+                onMouseMove: trackTip,
                 onMouseLeave: () => setHoverDef(null),
                 onPointerDown: (ev) => {
                   ev.stopPropagation();
@@ -1043,8 +1140,8 @@ export default function App() {
           </div>
 
           {/* character standing under the backpack, like the reference scene */}
-          <div className="mt-3 relative z-10 flex items-end gap-3">
-            <img src="/assets/knight.png" alt="Your knight, the pink-haired Wanderer" className="h-32 w-auto object-contain drop-shadow-[0_5px_6px_rgba(0,0,0,0.5)]" />
+          <div className="mt-5 relative z-10 flex items-end gap-3 clear-both select-none">
+            <img src="/assets/knight.png" alt="Your knight, the pink-haired Wanderer" draggable={false} className="h-32 w-auto object-contain drop-shadow-[0_5px_6px_rgba(0,0,0,0.5)]" />
             <div className="plate p-3 text-sm font-semibold space-y-0.5 min-w-[168px]">
               <p className="font-black text-base leading-tight">{ghostName || "Wanderer"}</p>
               <p>Class: <b className="text-[#1E7A46]">Wanderer</b></p>
@@ -1060,9 +1157,9 @@ export default function App() {
           {held && (
             <div className="mt-3 p-3 bg-[#3D3170] border border-dashed border-[#FFC94D] rounded-xl flex gap-2 items-center flex-wrap">
               <span>Holding: <b>{defById(held.defId).name}</b> (sell {sellPriceOf(defById(held.defId))}g)</span>
-              <button onClick={rotateHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold">Rotate</button>
-              <button onClick={sellHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold">Sell</button>
-              <button onClick={cancelHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold">Put back</button>
+              <button onClick={rotateHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Rotate</button>
+              <button onClick={sellHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Sell</button>
+              <button onClick={cancelHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Put back</button>
             </div>
           )}
 
@@ -1091,7 +1188,7 @@ export default function App() {
 
           <h3 className="font-bold mt-4 mb-2">Stash (owned, not placed)</h3>
           {stash.length === 0 ? (
-            <p className="text-[#E4DCF5] italic text-sm">Buy something from the shop → it appears here, then drag it into your backpack.</p>
+            <p className="text-[#FFF1CF] italic text-sm">Buy something from the shop → it appears here, then drag it into your backpack.</p>
           ) : (
             <div className="stash-chest flex gap-2 flex-wrap">
               {stash.map((it) => {
@@ -1100,7 +1197,7 @@ export default function App() {
                   <button key={it.uid}
                     onPointerDown={(ev) => beginDrag(ev, () => pickUpFromStash(it.uid))}
                     onClick={(ev) => { if (ev.detail === 0) pickUpFromStash(it.uid); }}
-                    onMouseEnter={() => setHoverDef(def)} onMouseLeave={() => setHoverDef(null)}
+                    onMouseEnter={(ev) => showTip(def, ev)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}
                     className="stash-item w-[96px] p-1.5 text-center touch-none select-none cursor-grab active:cursor-grabbing transition-transform" title="Drag into your backpack (or click, then click a cell)">
                     <div className="text-2xl"><ItemIcon def={def} /></div>
                     {(it.sockets || []).length > 0 && <div className="text-[11px] text-[#57B8FF]">Socketed: {it.sockets.map((g) => defById(g)?.name).join(", ")}</div>}
@@ -1127,9 +1224,16 @@ export default function App() {
           </div>
         </section>
 
-        {/* floating item tooltip (WWM-style, follows hovered shop/stash/placed item) */}
-        {hoverDef && !held && (
-          <div className="item-tooltip" aria-hidden="true">
+        {/* floating item tooltip (anchors next to the hovered item, flips/clamps
+            inside the viewport, and never covers the battle button) */}
+        {hoverDef && !held && !dragPos && (() => {
+          const btn = typeof document !== "undefined" ? document.getElementById("battle-start-btn") : null;
+          const br = btn ? btn.getBoundingClientRect() : null;
+          const pos = clampTooltipPos(tipPos.x, tipPos.y, {
+            avoidRect: br ? { left: br.left, top: br.top, right: br.right, bottom: br.bottom } : null,
+          });
+          return (
+          <div className="item-tooltip" aria-hidden="true" style={{ left: pos.left, top: pos.top }}>
             <div className="flex items-center gap-2">
               <span className="text-2xl shrink-0"><ItemIcon def={hoverDef} /></span>
               <div className="min-w-0">
@@ -1141,24 +1245,26 @@ export default function App() {
             {hoverDef.type === "weapon" && <p className="text-[#FFC94D] text-xs font-semibold mt-1">{weaponStatLine(hoverDef)}</p>}
             <p className="text-xs text-[#9A8FB5] mt-1">Buy {hoverDef.price}g · Sell {sellPriceOf(hoverDef)}g{hoverDef.sockets ? ` · ${hoverDef.sockets} socket(s)` : ""}</p>
           </div>
-        )}
+          );
+        })()}
 
         {/* RIGHT: traveller's kit over the scene (recipes/opponent/ghost/battle) */}
-        <section className="panel-col min-w-0">
-          <div className="flex items-end justify-between gap-3 mb-3">
+        <section className="panel-col min-w-0 min-h-0 flex flex-col overflow-hidden lg:h-full">
+          <div className="shrink-0 flex items-end justify-between gap-3 mb-3">
             <div>
               <h2 className="text-xl font-black text-[#FFF1CF] drop-shadow-[0_2px_0_#241B35]">Traveller's Kit</h2>
             </div>
-            <img src="/assets/truck-kun.png" alt="" aria-hidden="true" className="h-14 w-auto object-contain [image-rendering:pixelated] opacity-90" />
+            <img src="/assets/truck-kun.png" alt="" aria-hidden="true" draggable={false} className="h-14 w-auto object-contain [image-rendering:pixelated] opacity-90" />
           </div>
 
           {/* Recipe Book lives in the top-right drawer (see below), hidden by default */}
 
-          <div className="bg-[#3D3170] rounded-xl p-3 mt-4">
+          <div className="panel-scroll flex-1 min-h-0 overflow-y-auto pr-1 pt-1">
+          <div className="bg-[#3D3170] rounded-xl p-3 mt-1">
             <h3 className="font-bold mb-2">Next opponent</h3>
             <div className="flex gap-2 mb-2 flex-wrap">
-              <button onClick={fightMonster} disabled={inBattle || mode === "monster"} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold">Monster</button>
-              <button onClick={loadGhostOpponent} disabled={inBattle || opponentLoading} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold">
+              <button onClick={fightMonster} disabled={inBattle || mode === "monster"} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Monster</button>
+              <button onClick={loadGhostOpponent} disabled={inBattle || opponentLoading} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">
                 {opponentLoading ? "Finding ghost…" : "Random ghost build"}
               </button>
             </div>
@@ -1180,26 +1286,12 @@ export default function App() {
             <div className="flex gap-2 flex-wrap items-center">
               <input value={ghostName} onChange={(e) => setGhostName(e.target.value)}
                 className="bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-1.5 w-40" placeholder="Your name" />
-              <button onClick={saveMyGhost} disabled={inBattle || !weapons.length} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold">
+              <button onClick={saveMyGhost} disabled={inBattle || !weapons.length} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">
                 Save ghost
               </button>
             </div>
             {notice && <p className="text-[#FFC94D] text-sm mt-2">{notice}</p>}
           </div>
-
-          {phase !== "result" && (
-            <button onClick={startBattle} disabled={inBattle || !weapons.length || !!held} className="w-full mt-4 py-3.5 rounded-xl btn-primary disabled:opacity-40 disabled:cursor-not-allowed text-lg font-black">
-              ⚔Start Battle
-            </button>
-          )}
-          {phase === "result" && (
-            <button onClick={handleNextRound} className="w-full mt-4 py-3.5 rounded-xl btn-primary text-lg font-black">
-              {lives <= 0 ? " Restart Run" : "Next Round"}
-            </button>
-          )}
-          <p className="text-[#9A8FB5] text-sm mt-2">
-            {held ? "Place or sell the item you're holding first." : inBattle ? "Battle in progress…" : !weapons.length ? "You need at least one weapon in your backpack." : "Tip: weapons next to /hit harder; next to they poison."}
-          </p>
 
           {battle && (
             <div className="relative mt-4 bg-[#17102E] border-2 border-[#8B7BB8] rounded-2xl p-3 overflow-hidden">
@@ -1226,12 +1318,29 @@ export default function App() {
               </div>
             </div>
           )}
+          </div>
 
-          {phase === "result" && battle && (
-            <div className={`mt-4 p-4 rounded-2xl text-center text-xl font-black border-2 ${battle.result === "win" ? "bg-[#17102E] border-[#58D68D] text-[#FFF1CF]" : "bg-[#17102E] border-[#FF6B81] text-[#FFF1CF]"}`}>
-              {lives <= 0 ? "Game over — out of lives!" : battle.result === "win" ? "Victory! +1 bonus gold next round." : "Defeat! You lost a life."}
-            </div>
-          )}
+          {/* Pinned battle actions: always visible, never covered by scrolling content */}
+          <div className="shrink-0 mt-3 pt-3 border-t-2 border-[#8B7BB8]/60 bg-[#17102E]/70 rounded-b-xl px-1 pb-1">
+            {phase !== "result" && (
+              <button id="battle-start-btn" onClick={startBattle} disabled={inBattle || !weapons.length || !!held} className="w-full py-3.5 rounded-xl btn-primary disabled:opacity-70 disabled:cursor-not-allowed text-lg font-black">
+                Start Battle
+              </button>
+            )}
+            {phase === "result" && (
+              <button id="battle-start-btn" onClick={handleNextRound} className="w-full py-3.5 rounded-xl btn-primary text-lg font-black">
+                {lives <= 0 ? "Restart Run" : "Next Round"}
+              </button>
+            )}
+            <p className="text-[#FFF1CF]/90 text-sm mt-2">
+              {held ? "Place or sell the item you're holding first." : inBattle ? "Battle in progress…" : !weapons.length ? "You need at least one weapon in your backpack." : "Tip: weapons next to /hit harder; next to they poison."}
+            </p>
+            {phase === "result" && battle && (
+              <div className={`mt-3 p-4 rounded-2xl text-center text-xl font-black border-2 ${battle.result === "win" ? "bg-[#17102E] border-[#58D68D] text-[#FFF1CF]" : "bg-[#17102E] border-[#FF6B81] text-[#FFF1CF]"}`}>
+                {lives <= 0 ? "Game over — out of lives!" : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : "Defeat! You lost a life."}
+              </div>
+            )}
+          </div>
         </section>
       </main>
 
@@ -1269,7 +1378,7 @@ export default function App() {
                       <span className="text-[#9A8FB5]">→</span>
                       <span className={`px-1.5 py-0.5 rounded border text-xs ${ok ? "border-[#FFC94D] text-[#FFF1CF]" : "border-[#8B7BB8] text-[#9A8FB5]"}`}>{rdef.name}</span>
                       <button onClick={() => doMerge(recipe)} disabled={!ok || inBattle || !!held}
-                        className="ml-auto px-2.5 py-1 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold text-xs">
+                        className="ml-auto px-2.5 py-1 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold text-xs">
                         Merge
                       </button>
                     </div>
@@ -1283,7 +1392,7 @@ export default function App() {
 
       {guideDrawer}
 
-      <footer className="text-center text-[#9A8FB5] text-xs pb-6 px-4">
+      <footer className="shrink-0 text-center text-[#9A8FB5] text-xs py-2 px-4 bg-[#17102E] border-t border-[#8B7BB8]/40">
         Isekai Inventory — Pocket-Sekai Auto Battles. Inspired by Backpack Battles/Wars-style auto-battlers. Not affiliated with Playsaurus/PlayWithFurcifer. · React + Vite + Tailwind · Supabase-ready ghosts
       </footer>
     </div>

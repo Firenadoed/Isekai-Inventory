@@ -22,10 +22,20 @@
 // Every non-tick trigger descriptor carries an `internalCooldown` (seconds)
 // that caps proc chains: while `elapsed < readyAt` the instance cannot fire.
 import { PLAYER_MAX_HP, TICK, FULLNESS_MAX, combatantFromPlaced } from "./items.js";
+import { effectForWeapon } from "./effects.js";
 
 export { TICK };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// Injectable battle RNG (live 1v1 determinism): when a battle is created with
+// {seed}, b.rng is a mulberry32 stream stored on the battle, and EVERY random
+// roll on the battle path (damage, accuracy, crit, crit-resist, shield
+// block-chance, trigger chances, floater jitter) draws from it, so the same
+// seed + same builds + same engine produce a byte-identical hp trace on both
+// clients. Without a seed, b.rng is Math.random and solo behaviour is exactly
+// as before (same call sites, same order).
+const battleRng = (b) => (b && typeof b.rng === "function" ? b.rng : Math.random);
 
 // Legacy fallback: hand-built combatant defs (e.g. monsters) may carry only
 // aggregate `supports` numbers with no trigger instances. Synthesize the
@@ -45,6 +55,7 @@ function legacyTriggers(def) {
 function makeSide(def, isPlayer) {
   const weapons = def.weapons.map((w, i) => ({
     key: w.uid ?? `${isPlayer ? "p" : "e"}${i}`,
+    id: w.id || null, tags: w.tags || [],
     label: w.label, icon: w.icon, asset: w.asset || null,
     damage: w.damage,
     damageMin: w.damageMin ?? w.damage ?? 0,
@@ -122,11 +133,12 @@ function log(b, msg, cls = "") {
   if (b.logs.length > 70) b.logs.shift();
 }
 function floater(b, side, text, cls) {
+  const rng = battleRng(b);
   b.floaters.push({
     id: b.nextFloaterId++,
     text, cls, side,
-    left: side === "player" ? 5 + Math.random() * 18 : 72 + Math.random() * 20,
-    top: side === "player" ? 58 + Math.random() * 14 : 58 + Math.random() * 14,
+    left: side === "player" ? 5 + rng() * 18 : 72 + rng() * 20,
+    top: side === "player" ? 58 + rng() * 14 : 58 + rng() * 14,
     createdAt: Date.now(),
   });
 }
@@ -234,7 +246,7 @@ export function fireTriggers(b, sideKey, triggerName, ctx = {}) {
     if (weaponScoped && ctx.weaponKey != null && String(inst.uid) !== String(ctx.weaponKey)) continue;
     if (!weaponScoped && ctx.uid != null && String(inst.uid) !== String(ctx.uid)) continue;
     if (b.elapsed < (inst.readyAt || 0) - 1e-9) continue;
-    if (Math.random() >= (inst.chance ?? 1)) continue;
+    if (battleRng(b)() >= (inst.chance ?? 1)) continue;
     const applied = applyTriggerEffect(b, sideKey, inst, ctx);
     if (!applied) continue;
     const desc = typeof applied === "string" ? applied : applied.desc;
@@ -342,14 +354,16 @@ function sideTick(b, atkSide, dt) {
     // to this attack if it goes on to hit).
     const atkCtx = { weaponKey: w.key, weapon: w, bonusDamage: 0 };
     fireTriggers(b, atkSide, "onAttack", atkCtx);
+    const eff = effectForWeapon(w);
+    const effectKind = eff.kind, effectElement = eff.element;
 
     // Accuracy roll. A miss procs no onHit/onCrit.
     const hitChance = clamp((w.accuracy ?? 100) + (atk.buffs.luck || 0) * 5 - (def.debuffs.blind || 0) * 5, 0, 100);
-    const isHit = Math.random() * 100 < hitChance;
+    const isHit = battleRng(b)() * 100 < hitChance;
     if (!isHit) {
       b.attacks.push({
         id: b.nextFloaterId++, side: atkSide, key: w.key, icon: w.icon, label: w.label, asset: w.asset || null,
-        dmg: 0, crit: false, miss: true, createdAt: Date.now(),
+        dmg: 0, crit: false, miss: true, effectKind, effectElement, createdAt: Date.now(),
       });
       log(b, `${atk.name}'s ${w.label} misses ${def.name}.`, atkSide === "player" ? "good" : "bad");
       continue;
@@ -357,11 +371,11 @@ function sideTick(b, atkSide, dt) {
 
     const lo = Math.min(w.damageMin ?? w.damage ?? 0, w.damageMax ?? w.damage ?? 0);
     const hi = Math.max(w.damageMin ?? w.damage ?? 0, w.damageMax ?? w.damage ?? 0);
-    let dmg = lo + Math.floor(Math.random() * (hi - lo + 1)) + (atk.buffs.empower || 0) + (atkCtx.bonusDamage || 0);
-    let crit = Math.random() < (w.crit || 0);
+    let dmg = lo + Math.floor(battleRng(b)() * (hi - lo + 1)) + (atk.buffs.empower || 0) + (atkCtx.bonusDamage || 0);
+    let crit = battleRng(b)() < (w.crit || 0);
     if (crit) {
       const resist = clamp(def.status?.critResist || 0, 0, 1);
-      if (Math.random() < resist) {
+      if (battleRng(b)() < resist) {
         crit = false;
         log(b, `crit resisted — ${def.name} shrugs off the critical hit!`, "info");
       } else {
@@ -373,10 +387,10 @@ function sideTick(b, atkSide, dt) {
     // Shield Block chance: negates the weapon hit entirely (no poison, no
     // onHit procs — the hit never landed).
     const blockChance = clamp(Math.max(def.status?.blockChance || 0, def.blockChance || 0), 0, 1);
-    if (blockChance > 0 && Math.random() < blockChance) {
+    if (blockChance > 0 && battleRng(b)() < blockChance) {
       b.attacks.push({
         id: b.nextFloaterId++, side: atkSide, key: w.key, icon: w.icon, label: w.label, asset: w.asset || null,
-        dmg, crit, blocked: true, createdAt: Date.now(),
+        dmg, crit, blocked: true, effectKind, effectElement, createdAt: Date.now(),
       });
       log(b, `${def.name}'s shield blocks the hit!`, "info");
       continue;
@@ -384,7 +398,7 @@ function sideTick(b, atkSide, dt) {
 
     b.attacks.push({
       id: b.nextFloaterId++, side: atkSide, key: w.key, icon: w.icon, label: w.label, asset: w.asset || null,
-      dmg, crit, createdAt: Date.now(),
+      dmg, crit, effectKind, effectElement, createdAt: Date.now(),
     });
     if (crit) log(b, `Critical hit!`, "good");
     const dealt = damage(b, atkSide, dmg, w);
@@ -413,10 +427,15 @@ function sideTick(b, atkSide, dt) {
   }
 }
 
-export function createBattle(playerPlaced, opponentDef) {
+// opts: {seed} — when present (number or string-hashable uint32), the battle
+// runs on a mulberry32 stream stored as b.rng with b.seed recorded, so two
+// clients with the same seed + builds replay byte-identically (hp trace).
+// Without a seed, b.rng is Math.random (solo behaviour unchanged).
+export function createBattle(playerPlaced, opponentDef, opts = {}) {
   const playerDef = combatantFromPlaced(playerPlaced, {
     name: "You", icon: "", maxHp: PLAYER_MAX_HP,
   });
+  const seed = opts && opts.seed != null ? opts.seed >>> 0 : null;
   const b = {
     player: makeSide(playerDef, true),
     enemy: makeSide(opponentDef, false),
@@ -424,6 +443,8 @@ export function createBattle(playerPlaced, opponentDef) {
     speed: 1, paused: false,
     logs: [], floaters: [], attacks: [], nextFloaterId: 1,
     flash: null, over: false, result: null,
+    seed,
+    rng: seed != null ? mulberry32(seed) : Math.random,
   };
   log(b, `Battle vs ${b.enemy.icon} ${b.enemy.name} (${b.enemy.maxHp} HP) begins!`, "info");
   // onBattleStart triggers (potion overheal -> Block) for both sides.
