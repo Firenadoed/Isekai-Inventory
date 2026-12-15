@@ -1,0 +1,1306 @@
+import { Fragment, useEffect, useRef, useState } from "react";
+import {
+  COLS, ROWS, ITEM_DEFS, defById, dimsOf, cellsOf, canPlace, maskOf,
+  weaponStats, placedWeapons, countDef, makeShop, makeMonster, sellPriceOf, PLAYER_MAX_HP, randomShopDef,
+  RECIPES, canMerge, applyRecipe, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
+} from "./game/items.js";
+import { createBattle, tickBattle, TICK } from "./game/battle.js";
+import { fetchRandomGhost, saveGhost, saveMatchResult, supabaseConfigured } from "./game/ghosts.js";
+
+const rarityBar = { common: "border-[#D9D2C3]", rare: "border-[#57B8FF]", epic: "border-[#A06BFF]", legendary: "border-[#FFC94D]", godly: "border-[#FF7EB6]" };
+
+// e.g. Golden Banana → "Food · Support · plus→weapon"; self-aura → "self→owner".
+// Weapons emit no pattern in v1, so they show tags only.
+const metaLine = (def) => {
+  const tags = (def.tags || []).map((t) => t[0].toUpperCase() + t.slice(1)).join(" · ");
+  const pattern = (def.buff || def.passive) && def.star && (def.affects || []).length
+    ? ` · ${def.star}→${def.affects.join(",")}`
+    : "";
+  return tags + pattern;
+};
+
+// Item artwork: PNG when the def carries an `asset` path (every def now
+// does; see public/assets/items/README-license.txt). The `icon` field is a
+// 1-3 letter monogram label used only as a fallback if asset rendering
+// fails; monogram text gets the .icon-mono badge styling (CSS).
+const isMonogramText = (icon) => /^[A-Za-z]{1,3}$/.test(icon || "");
+const isMonogramDef = (def) => !!def && isMonogramText(def.icon);
+function ItemIcon({ def, className = "icon" }) {
+  if (def.asset) return <img src={def.asset} alt={def.name} draggable={false} className="item-img" />;
+  return <span className={className + (isMonogramDef(def) ? " icon-mono" : "")}>{def.icon}</span>;
+}
+
+// Enemy avatar: licence-verified PNG when the combatant carries an `asset`
+// path, otherwise a plain-text monogram badge (no emoji fallback for
+// enemies). See public/assets/enemies/README-license.txt.
+function EnemyAvatar({ opponent, size = 96 }) {
+  if (opponent?.asset) {
+    return <img src={opponent.asset} alt={opponent.name || "Enemy"} draggable={false}
+      className="object-contain drop-shadow-lg inline-block"
+      style={{ width: size, height: size }} />;
+  }
+  const mono = opponent?.monogram
+    || (opponent?.name || "Enemy").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+  return (
+    <span aria-label={opponent?.name || "Enemy"} title={opponent?.name}
+      className="inline-flex items-center justify-center rounded-full border-2 border-[#FFF1CF] bg-[#3D3170] font-black text-[#FFF1CF] drop-shadow-lg align-middle"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}>
+      {mono}
+    </span>
+  );
+}
+
+function MiniBackpack({ placed, flashKey, style }) {
+  const occupied = new Set(placed.flatMap((p) => cellsOf(p).map((c) => c.x + "," + c.y)));
+  return (
+    <div className="bp-grid pointer-events-none" style={{ ...style }}>
+      {Array.from({ length: ROWS * COLS }, (_, i) => (
+        <div key={i} className={"bp-cell" + (occupied.has((i % COLS) + "," + Math.floor(i / COLS)) ? " occupied" : "")} />
+      ))}
+      {placed.map((item) => {
+        const def = defById(item.defId);
+        const { w, h } = dimsOf(def, item.rot);
+        const attacking = flashKey != null && String(item.uid) === String(flashKey);
+        if (def.mask) {
+          return cellsOf(item).map((c, ci) => (
+            <div key={item.uid + ":" + ci}
+              className={`placed-item rarity-${def.rarity} ${attacking ? "attacking" : ""}`}
+              style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%" }}>
+              {ci === 0 && <ItemIcon def={def} />}
+              {ci === 0 && (item.sockets || []).length > 0 && (
+                <span className="socket-dots">{item.sockets.map((g, gi) => <span key={gi}>{defById(g)?.icon}</span>)}</span>
+              )}
+            </div>
+          ));
+        }
+        return (
+          <div key={item.uid}
+            className={`placed-item rarity-${def.rarity} ${attacking ? "attacking" : ""}`}
+            style={{ left: (item.x * 100) / COLS + "%", top: (item.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%" }}>
+            <ItemIcon def={def} />
+            {(item.sockets || []).length > 0 && (
+              <span className="socket-dots">{item.sockets.map((g, gi) => <span key={gi}>{defById(g)?.icon}</span>)}</span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const BUFF_LABELS = [
+  ["empower", "⚔Empower"], ["heat", "Heat"], ["luck", "Luck"],
+  ["regen", "Regen"], ["spikes", "Spikes"], ["vampirism", "Vampirism"], ["mana", "Mana"], ["fullness", "Fullness"],
+];
+const DEBUFF_LABELS = [
+  ["blind", "Blind"], ["cold", "❄Cold"], ["poison", "☠Poison"], ["fatigue", "Fatigue"],
+];
+// Weapon stat line from a def (shop/stash) or a weaponStats() result.
+const weaponStatLine = (s) =>
+  `⚔${s.damageMin ?? s.damage}–${s.damageMax ?? s.damage} · ${s.accuracy ?? 100}% · ⚡${s.staminaCost ?? 0} · ${s.sockets ?? 0}`;
+
+// Main-menu backdrop: hand-drawn SVG redraw of the user's reference images
+// (thatched hut, dirt path, big sky) graded to Portal Twilight — indigo sky,
+// cyan portal moon, purple clouds, sakura tree, warm golden thatch lit
+// against the dusk. Original vector art, no external/stock imagery.
+// Composition: hut right, path centre-foreground, open sky left for title.
+function MenuHutBackground() {
+  return (
+    <svg className="absolute inset-0 w-full h-full" viewBox="0 0 1200 675" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="menuSky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#12082E" /><stop offset="38%" stopColor="#2A1454" /><stop offset="72%" stopColor="#146B73" /><stop offset="100%" stopColor="#57C9B8" />
+        </linearGradient>
+        <linearGradient id="menuGrass" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#2E7D6B" /><stop offset="100%" stopColor="#1D4A44" />
+        </linearGradient>
+        <radialGradient id="menuMoon" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#8FF5FF" /><stop offset="55%" stopColor="#2ED9C9" /><stop offset="82%" stopColor="#7A4FD0" /><stop offset="100%" stopColor="#FF7EB6" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect width="1200" height="675" fill="url(#menuSky)" />
+      {/* stars + glowing portal moon, top-right (reference composition) */}
+      <g fill="#FFF1CF"><circle cx="90" cy="70" r="2.2" /><circle cx="300" cy="45" r="1.8" /><circle cx="520" cy="85" r="2.2" /><circle cx="700" cy="55" r="1.8" /><circle cx="160" cy="170" r="1.6" /><circle cx="620" cy="150" r="1.6" /><circle cx="420" cy="120" r="1.5" /></g>
+      <circle cx="1022" cy="108" r="108" fill="url(#menuMoon)" opacity=".95" />
+      <circle cx="1022" cy="108" r="58" fill="#2ED9C9" opacity=".85" />
+      <circle cx="1002" cy="92" r="10" fill="#8FF5FF" opacity=".8" /><circle cx="1042" cy="122" r="7" fill="#8FF5FF" opacity=".7" />
+      {/* clouds: big top-left cluster trailing down-left, like the reference */}
+      <g fill="#B57EDC">
+        <ellipse cx="150" cy="92" rx="175" ry="58" /><ellipse cx="95" cy="70" rx="95" ry="52" /><ellipse cx="235" cy="66" rx="85" ry="44" />
+        <ellipse cx="310" cy="168" rx="92" ry="42" /><ellipse cx="352" cy="142" rx="58" ry="34" />
+        <ellipse cx="405" cy="248" rx="76" ry="36" /><ellipse cx="440" cy="226" rx="44" ry="26" />
+        <ellipse cx="452" cy="312" rx="58" ry="28" />
+      </g>
+      <g fill="#FF9EC4" opacity=".8"><ellipse cx="150" cy="118" rx="150" ry="34" /><ellipse cx="405" cy="268" rx="62" ry="22" /></g>
+      {/* distant mountains + treeline */}
+      <path d="M240,372 L430,292 L560,344 L705,300 L900,352 L1200,330 L1200,440 L240,440 Z" fill="#4A3A7A" opacity=".85" />
+      <g fill="#2A1E4E">
+        <circle cx="300" cy="408" r="34" /><circle cx="350" cy="396" r="28" /><circle cx="520" cy="402" r="30" /><circle cx="565" cy="392" r="24" /><circle cx="650" cy="404" r="28" />
+      </g>
+      {/* tiny distant hut, centre-left like the reference */}
+      <g>
+        <polygon points="438,392 472,366 506,392" fill="#C9A44E" stroke="#8A6D2F" strokeWidth="3" strokeLinejoin="round" />
+        <rect x="450" y="392" width="44" height="30" fill="#77563C" stroke="#4E3524" strokeWidth="3" />
+      </g>
+      {/* ground */}
+      <path d="M0,448 Q400,412 760,446 T1200,458 L1200,675 L0,675 Z" fill="url(#menuGrass)" />
+      <ellipse cx="300" cy="520" rx="220" ry="34" fill="#3FA88F" opacity=".5" />
+      <ellipse cx="1020" cy="560" rx="200" ry="30" fill="#3FA88F" opacity=".4" />
+      {/* big tree cropping in from the left edge */}
+      <g>
+        <path d="M52,470 C58,400 70,340 96,292 L126,306 C104,356 96,410 96,470 Z" fill="#6B4632" />
+        <path d="M96,330 C60,300 30,286 -10,282 M100,300 C140,270 175,256 210,252" stroke="#6B4632" strokeWidth="13" fill="none" strokeLinecap="round" />
+        <g fill="#4A2A6B"><circle cx="40" cy="210" r="86" /><circle cx="150" cy="140" r="94" /><circle cx="235" cy="205" r="70" /></g>
+        <g fill="#7A4FA3"><circle cx="110" cy="250" r="76" /><circle cx="205" cy="155" r="62" /><circle cx="25" cy="320" r="64" /></g>
+        <g fill="#FF9EC4" opacity=".95"><circle cx="150" cy="205" r="44" /><circle cx="70" cy="280" r="38" /><circle cx="215" cy="125" r="34" /></g>
+      </g>
+      {/* tree top-right behind the roof */}
+      <g fill="#4A2A6B"><circle cx="1120" cy="70" r="78" /><circle cx="1195" cy="130" r="66" /></g>
+      <g fill="#FF9EC4" opacity=".9"><circle cx="1095" cy="105" r="42" /><circle cx="1175" cy="60" r="36" /></g>
+      {/* hut shadow */}
+      <ellipse cx="945" cy="548" rx="275" ry="24" fill="#12082E" opacity=".45" />
+      {/* hut walls */}
+      <g strokeLinejoin="round">
+        <polygon points="705,352 955,338 955,522 705,528" fill="#4B3444" stroke="#241B35" strokeWidth="4" />
+        <polygon points="955,338 1178,368 1178,522 955,522" fill="#37283F" stroke="#241B35" strokeWidth="4" />
+        <path d="M760,348 V524 M820,344 V524 M880,342 V523 M1015,356 V520 M1075,362 V520 M1128,368 V520" stroke="#4E3524" strokeWidth="3" opacity=".45" />
+        {/* door + side window */}
+        <rect x="800" y="406" width="80" height="120" fill="#8A6544" stroke="#4E3524" strokeWidth="4" />
+        <path d="M840,408 V524" stroke="#4E3524" strokeWidth="3" opacity=".6" />
+        <circle cx="864" cy="470" r="5" fill="#2E1F45" />
+        <rect x="1096" y="396" width="46" height="58" fill="#2E3B47" stroke="#3B2A1D" strokeWidth="4" />
+        <path d="M1119,396 V454 M1096,425 H1142" stroke="#3B2A1D" strokeWidth="3" />
+        {/* stone foundation */}
+        <rect x="700" y="502" width="478" height="34" fill="#6B5B8A" opacity=".9" />
+        <g fill="#9A8FB5" stroke="#5B4B8A" strokeWidth="3">
+          <circle cx="722" cy="522" r="19" /><circle cx="762" cy="528" r="21" /><circle cx="806" cy="522" r="18" /><circle cx="848" cy="528" r="20" />
+          <circle cx="892" cy="522" r="18" /><circle cx="932" cy="528" r="20" /><circle cx="982" cy="524" r="19" /><circle cx="1026" cy="528" r="21" />
+          <circle cx="1070" cy="522" r="18" /><circle cx="1112" cy="528" r="20" /><circle cx="1154" cy="524" r="18" />
+        </g>
+        {/* thatched roof */}
+        <polygon points="625,362 835,185 1075,205 1200,300 1188,368 1020,388 762,392" fill="#DCBB67" stroke="#8A6D2F" strokeWidth="5" />
+        <polygon points="625,362 835,185 982,206 958,388 762,392" fill="#E8CB7A" stroke="#8A6D2F" strokeWidth="4" strokeLinejoin="round" />
+        <path d="M640,352 Q760,378 960,380 M960,380 Q1080,376 1178,358" stroke="#A67F35" strokeWidth="5" fill="none" />
+        <g stroke="#B78F3E" strokeWidth="3" opacity=".55" strokeLinecap="round">
+          <path d="M700,320 L730,352 M760,285 L795,340 M830,250 L860,320 M900,240 L925,315 M970,250 L985,320" />
+          <path d="M1010,300 L1035,345 M1080,310 L1100,350 M1140,325 L1152,355 M690,350 L715,375 M810,330 L835,365" />
+        </g>
+        <g stroke="#8A6D2F" strokeWidth="4" strokeLinecap="round">
+          <path d="M700,282 l-10,-22 M760,248 l-8,-22 M825,214 l-6,-22 M890,205 l-2,-22 M955,210 l4,-20 M1020,222 l8,-18 M1085,242 l10,-16" />
+        </g>
+      </g>
+      {/* dirt path from the door to the foreground */}
+      <g>
+        <polygon points="822,528 892,528 985,675 425,675" fill="#DBBE8F" />
+        <ellipse cx="770" cy="600" rx="105" ry="20" fill="#C8A875" opacity=".7" />
+        <ellipse cx="660" cy="648" rx="80" ry="16" fill="#C8A875" opacity=".6" />
+        <ellipse cx="850" cy="640" rx="60" ry="14" fill="#C8A875" opacity=".6" />
+        <g fill="#9A8FB5" stroke="#5B4B8A" strokeWidth="2">
+          <ellipse cx="720" cy="585" rx="17" ry="10" /><ellipse cx="905" cy="610" rx="20" ry="12" /><ellipse cx="800" cy="655" rx="24" ry="13" /><ellipse cx="620" cy="630" rx="15" ry="9" />
+        </g>
+      </g>
+      {/* foreground rocks */}
+      <g fill="#8B7BB8" stroke="#5B4B8A" strokeWidth="4">
+        <polygon points="0,675 0,618 52,600 118,622 128,675" />
+        <polygon points="108,675 128,632 178,620 196,675" />
+        <polygon points="1035,675 1062,618 1128,606 1200,636 1200,675" />
+        <polygon points="968,675 992,642 1032,640 1046,675" />
+      </g>
+      <g stroke="#2FA88F" strokeWidth="5" strokeLinecap="round" fill="none">
+        <path d="M210,560 l-6,-34 M222,562 l4,-30 M198,562 l-14,-24 M1080,575 l-6,-32 M1092,577 l4,-28 M1068,577 l-14,-22" />
+        <path d="M330,615 l-5,-28 M342,617 l3,-24 M980,615 l-5,-26 M992,617 l3,-22" />
+      </g>
+      <g fill="#FFFFFF"><circle cx="250" cy="585" r="4" /><circle cx="1020" cy="555" r="4" /><circle cx="150" cy="640" r="4" /></g>
+      <g fill="#FFC94D"><circle cx="275" cy="600" r="4" /><circle cx="1000" cy="580" r="4" /></g>
+    </svg>
+  );
+}
+
+function HeartIcon({ filled = true, className = "w-5 h-5" }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <path d="M12 21s-7.5-4.9-10-9.3C.4 8 2.4 4.5 6 4.5c2 0 3.4 1.1 4.2 2.3h3.6C14.6 5.6 16 4.5 18 4.5c3.6 0 5.6 3.5 4 7.2C19.5 16.1 12 21 12 21z"
+        fill={filled ? "#FF5277" : "none"} stroke="#241B35" strokeWidth="1.6" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function StatPlate({ side, name, icon, buffChips = [] }) {
+  const shown = Math.max(0, Math.ceil(side.hp));
+  const pct = (v, m) => Math.max(0, Math.min(100, (v / (m || 1)) * 100));
+  const buffs = [
+    ...BUFF_LABELS.filter(([k]) => (side.buffs?.[k] || 0) > 0).map(([k, label]) => `${label} ${side.buffs[k]}`),
+    ...(side.status?.damageReduction > 0 ? [`DR ${Math.round(side.status.damageReduction * 100)}%`] : []),
+    ...(side.status?.critResist > 0 ? [`Crit Resist ${Math.round(side.status.critResist * 100)}%`] : []),
+    ...buffChips,
+  ];
+  const debuffs = DEBUFF_LABELS
+    .map(([k, label]) => [k === "fatigue" ? side.fatigue : side.debuffs?.[k], label])
+    .filter(([v]) => (v || 0) > 0)
+    .map(([v, label]) => `${label} ${v}`);
+  const stam = side.stamina ?? 0, maxStam = side.maxStamina ?? 5;
+  return (
+    <div className="plate overflow-hidden text-left">
+      <div className="ribbon text-center font-black py-1 px-2 truncate">{icon} {name}</div>
+      <div className="p-2 space-y-1 text-[12px] font-semibold">
+        <div className="flex items-center gap-1.5">
+          <span className="w-12 shrink-0">Health</span>
+          <div className="flex-1 h-3.5 bg-black/35 rounded-full overflow-hidden border border-[#241B35]">
+            <div className="hp-fill h-full hp-bar" style={{ width: pct(shown, side.maxHp) + "%" }} />
+          </div>
+          <b className="w-14 text-right">{shown}/{side.maxHp}</b>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="w-12 shrink-0">Stamina</span>
+          <div className="flex-1 h-3.5 bg-black/35 rounded-full overflow-hidden border border-[#241B35]">
+            <div className="hp-fill h-full stamina-bar" style={{ width: pct(stam, maxStam) + "%" }} />
+          </div>
+          <b className="w-14 text-right">⚡ {Math.floor(stam)}/{maxStam}</b>
+        </div>
+        <div className="flex gap-1.5"><span className="w-12 shrink-0">Guard</span><span className="guard-text font-bold">{side.block || 0}</span></div>
+        <div className="flex gap-1.5"><span className="w-12 shrink-0">Buffs</span><span>{buffs.length ? buffs.join(" ") : "—"}</span></div>
+        <div className="flex gap-1.5"><span className="w-12 shrink-0">Debuffs</span><span>{debuffs.length ? debuffs.join(" ") : "—"}</span></div>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [gold, setGold] = useState(10);
+  const [round, setRound] = useState(1);
+  const [lives, setLives] = useState(5);
+  const [wins, setWins] = useState(0);
+  const [phase, setPhase] = useState("shop"); // shop | battle | result
+  const [placed, setPlaced] = useState([]);
+  const [stash, setStash] = useState([]);
+  const [shop, setShop] = useState(makeShop);
+  const [held, setHeld] = useState(null);
+  const [hover, setHover] = useState(null);
+  const [hoverDef, setHoverDef] = useState(null); // item def for the floating tooltip card
+  const [mode, setMode] = useState("monster");
+  const [opponent, setOpponent] = useState(() => makeMonster(1));
+  const [opponentLoading, setOpponentLoading] = useState(false);
+  const [ghostName, setGhostName] = useState("You");
+  const [notice, setNotice] = useState("");
+  const [screen, setScreen] = useState(() => (typeof window !== "undefined" && window.location.hash === "#game" ? "game" : "menu")); // menu | game (#game deep-link for screenshots/dev)
+  const [recipesOpen, setRecipesOpen] = useState(false); // top-right recipe drawer
+  const [guideOpen, setGuideOpen] = useState(false); // top-right guide drawer
+  const [menuPhoto, setMenuPhoto] = useState("loading"); // loading | ok | error — user's own menu-hut.jpg when present
+  const [battlePaused, setBattlePaused] = useState(false);
+  const [battleSpeed, setBattleSpeed] = useState(1);
+  const battleRef = useRef(null);
+  const stageRef = useRef(null);
+  const playerBoardRef = useRef(null);
+  const enemyBoardRef = useRef(null);
+  const playerCharRef = useRef(null);
+  const enemyCharRef = useRef(null);
+  const [, setUiTick] = useState(0);
+  const uidRef = useRef(1);
+  const [dragPos, setDragPos] = useState(null); // {x,y} client coords while dragging an item
+  const dragRef = useRef({ pointerId: null, startX: 0, startY: 0, moved: false });
+  const inBattle = phase === "battle";
+  const weapons = placedWeapons(placed);
+  const battle = battleRef.current;
+
+  // ---------- Held item ----------
+  const pickUpFromStash = (uid) => {
+    if (inBattle || held) return;
+    const it = stash.find((s) => s.uid === uid);
+    if (!it) return;
+    setStash(stash.filter((s) => s.uid !== uid));
+    setHeld({ ...it, source: "stash", from: null });
+  };
+  const pickUpFromBackpack = (uid) => {
+    if (inBattle || held) return;
+    const item = placed.find((p) => p.uid === uid);
+    if (!item) return;
+    setPlaced(placed.filter((p) => p.uid !== uid));
+    setHeld({ uid: item.uid, defId: item.defId, rot: item.rot, sockets: [...(item.sockets || [])], source: "backpack", from: { x: item.x, y: item.y, rot: item.rot, sockets: [...(item.sockets || [])] } });
+  };
+  const cancelHeld = () => {
+    if (!held) return;
+    const h = held;
+    setHeld(null); setHover(null);
+    if (h.from && canPlace(placed, h.defId, h.from.rot, h.from.x, h.from.y))
+      setPlaced([...placed, { uid: h.uid, defId: h.defId, x: h.from.x, y: h.from.y, rot: h.from.rot, ...(h.from.sockets?.length ? { sockets: h.from.sockets } : {}) }]);
+    else
+      setStash([...stash, { uid: h.uid, defId: h.defId, rot: h.from ? h.from.rot : h.rot, ...((h.sockets || h.from?.sockets)?.length ? { sockets: h.sockets || h.from.sockets } : {}) }]);
+  };
+  // ---------- Socketing ----------
+  const heldIsGem = held ? isGemDef(defById(held.defId)) : false;
+  const weaponAtCell = (x, y) =>
+    placed.find((p) => defById(p.defId).type === "weapon" && cellsOf(p).some((c) => c.x === x && c.y === y));
+  const canSocketInto = (item) =>
+    !!item && heldIsGem && (item.sockets || []).length < (defById(item.defId).sockets ?? 0);
+  // Socket the held gem into a placed weapon (instead of placing it).
+  const socketHeldInto = (weaponUid) => {
+    const target = placed.find((p) => p.uid === weaponUid);
+    if (!canSocketInto(target)) return false;
+    setPlaced(placed.map((p) => (p.uid === weaponUid ? { ...p, sockets: [...(p.sockets || []), held.defId] } : p)));
+    setHeld(null); setHover(null);
+    setNotice(`Socketed ${defById(held.defId).icon} into ${defById(target.defId).name}.`);
+    return true;
+  };
+  // Click a socketed chip (or its ✕) to unsocket the gem back to the stash.
+  const unsocketGem = (weaponUid, idx) => {
+    if (inBattle || held) return;
+    const target = placed.find((p) => p.uid === weaponUid);
+    if (!target?.sockets?.[idx]) return;
+    const gemId = target.sockets[idx];
+    setPlaced(placed.map((p) => (p.uid === weaponUid ? { ...p, sockets: p.sockets.filter((_, i) => i !== idx) } : p)));
+    setStash([...stash, { uid: uidRef.current++, defId: gemId, rot: false }]);
+  };
+  const sellHeld = () => {
+    if (!held || inBattle) return;
+    setGold(gold + sellPriceOf(defById(held.defId)));
+    setHeld(null); setHover(null);
+  };
+  const rotateHeld = () => { if (held && !inBattle) setHeld({ ...held, rot: !held.rot }); };
+  const tryPlaceAt = (x, y) => {
+    if (!held || inBattle) return;
+    // A held gem placed onto a friendly weapon with a free socket sockets in.
+    if (heldIsGem) {
+      const target = weaponAtCell(x, y);
+      if (target && canSocketInto(target)) { socketHeldInto(target.uid); return; }
+    }
+    if (!canPlace(placed, held.defId, held.rot, x, y)) {
+      const el = document.getElementById("backpack-grid");
+      if (el) { el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
+      return;
+    }
+    setPlaced([...placed, { uid: held.uid, defId: held.defId, x, y, rot: held.rot, ...((held.sockets || []).length ? { sockets: [...held.sockets] } : {}) }]);
+    setHeld(null); setHover(null);
+  };
+
+  // ---------- Drag & drop (pointer-based; click-to-place still works) ----------
+  const cellFromClient = (clientX, clientY) => {
+    const el = document.getElementById("backpack-grid");
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const x = Math.floor(((clientX - r.left) / r.width) * COLS);
+    const y = Math.floor(((clientY - r.top) / r.height) * ROWS);
+    return x >= 0 && y >= 0 && x < COLS && y < ROWS ? { x, y } : null;
+  };
+  const beginDrag = (ev, pickup) => {
+    if (inBattle || held) return;
+    dragRef.current = { pointerId: ev.pointerId, startX: ev.clientX, startY: ev.clientY, moved: false };
+    pickup();
+  };
+  useEffect(() => {
+    if (!held) return;
+    const onMove = (ev) => {
+      const d = dragRef.current;
+      if (ev.pointerId !== d.pointerId) return;
+      if (!d.moved && Math.hypot(ev.clientX - d.startX, ev.clientY - d.startY) > 6) d.moved = true;
+      if (d.moved) {
+        setDragPos({ x: ev.clientX, y: ev.clientY });
+        setHover(cellFromClient(ev.clientX, ev.clientY));
+      }
+    };
+    const onUp = (ev) => {
+      const d = dragRef.current;
+      if (ev.pointerId !== d.pointerId) return;
+      const wasDrag = d.moved;
+      d.moved = false; d.pointerId = null; setDragPos(null);
+      if (!wasDrag) return; // plain click: item stays held for click-to-place
+      const cell = cellFromClient(ev.clientX, ev.clientY);
+      if (cell && canPlace(placed, held.defId, held.rot, cell.x, cell.y)) tryPlaceAt(cell.x, cell.y);
+      else cancelHeld(); // dropped outside / on invalid cells: back to origin (or stash)
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [held, placed, stash, inBattle]);
+
+  useEffect(() => {
+    const onKey = (ev) => {
+      if (!held || inBattle) return;
+      if (ev.key === "r" || ev.key === "R") rotateHeld();
+      if (ev.key === "Escape") cancelHeld();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [held, inBattle, placed, stash]);
+
+  // ---------- Loadout savestates: Ctrl+1/2/3 save, 1/2/3 revert ----------
+  useEffect(() => {
+    const onKey = (ev) => {
+      if (inBattle || phase === "battle" || phase === "result") return;
+      if (ev.target && (ev.target.tagName === "INPUT" || ev.target.tagName === "TEXTAREA")) return;
+      const slot = ["1", "2", "3"].includes(ev.key) ? ev.key : null;
+      if (!slot) return;
+      const keyName = `backpack-wars:loadout:${slot}`;
+      if (ev.ctrlKey || ev.metaKey) {
+        ev.preventDefault();
+        try { localStorage.setItem(keyName, JSON.stringify({ placed, stash })); } catch { /* ignore */ }
+        setNotice(`Loadout ${slot} saved (Ctrl+${slot} / ${slot}).`);
+        return;
+      }
+      let data = null;
+      try { data = JSON.parse(localStorage.getItem(keyName) || "null"); } catch { data = null; }
+      if (!data || !Array.isArray(data.placed)) { setNotice(`No loadout saved in slot ${slot} yet (Ctrl+${slot} to save).`); return; }
+      const cleanPlaced = sanitizeLayout(data.placed);
+      if (!cleanPlaced) { setNotice(`Loadout ${slot} is invalid — not loaded.`); return; }
+      if (held) { setNotice("Put back the held item before loading a loadout."); return; }
+      setPlaced(cleanPlaced);
+      setStash((Array.isArray(data.stash) ? data.stash : []).filter((s) => s && defById(s.defId)));
+      setNotice(`↩Loadout ${slot} loaded.`);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [placed, stash, held, inBattle, phase]);
+
+  // ---------- Recipes ----------
+  const doMerge = (recipe) => {
+    if (inBattle || held) return;
+    const res = applyRecipe(stash, placed, recipe, () => uidRef.current++);
+    if (!res) return;
+    setStash(res.stash); setPlaced(res.placed);
+    const rdef = defById(res.resultDefId);
+    setNotice(`⚗Merged! ${rdef.icon} ${rdef.name} went to your stash.`);
+  };
+
+  // ---------- Shop ----------
+  const buy = (idx) => {
+    if (inBattle) return;
+    const slot = shop[idx];
+    if (!slot || slot.sold) return;
+    const def = defById(slot.defId);
+    if (gold < def.price) return;
+    setGold(gold - def.price);
+    setShop(shop.map((s, i) => (i === idx ? { ...s, sold: true } : s)));
+    setStash([...stash, { uid: uidRef.current++, defId: def.id, rot: false }]);
+  };
+  const reroll = () => {
+    // Shop carries 3 items; reroll only replaces SOLD slots (buy something, then reroll for fresh stock).
+    if (inBattle || gold < 1 || !shop.some((s) => s.sold)) return;
+    setGold(gold - 1);
+    setShop(shop.map((s) => (s.sold ? { defId: randomShopDef(), sold: false } : s)));
+  };
+
+  // ---------- Opponents & ghosts ----------
+  const fightMonster = () => {
+    if (inBattle) return;
+    setOpponent(makeMonster(round)); setMode("monster"); setNotice("");
+  };
+  const loadGhostOpponent = async () => {
+    if (inBattle) return;
+    setOpponentLoading(true);
+    try {
+      const ghost = await fetchRandomGhost();
+      if (ghost) {
+        setOpponent(ghost); setMode("ghost");
+        setNotice(`Ghost of ${ghost.name} (★ ${ghost.rating}, round ${ghost.round}) — saved builds battle you anytime.`);
+      } else {
+        setOpponent(makeMonster(round)); setMode("monster");
+        setNotice("No ghost builds found yet — fighting a monster instead. Save your build as a ghost to seed the arena!");
+      }
+    } finally {
+      setOpponentLoading(false);
+    }
+  };
+  const saveMyGhost = async () => {
+    if (!weapons.length) { setNotice("Place at least one weapon before saving a ghost."); return; }
+    const layout = placed.map((p) => ({ defId: p.defId, x: p.x, y: p.y, rot: p.rot, ...((p.sockets || []).length ? { sockets: [...p.sockets] } : {}) }));
+    const res = await saveGhost({ ownerName: ghostName.trim() || "You", round, rating: 1000 + wins * 15, layout });
+    setNotice(res.source === "supabase"
+      ? "Ghost uploaded to Supabase — other players can now battle it!"
+      : "Ghost saved locally (add Supabase keys in .env.local to play online).");
+  };
+
+  // ---------- Battle ----------
+  const startBattle = () => {
+    if (inBattle || phase === "result" || !weapons.length || held) return;
+    battleRef.current = createBattle(placed, opponent);
+    setBattlePaused(false); setBattleSpeed(1);
+    setPhase("battle");
+    setUiTick((t) => t + 1);
+  };
+  const togglePause = () => {
+    const b = battleRef.current; if (!b || b.over) return;
+    b.paused = !b.paused; setBattlePaused(b.paused); setUiTick((t) => t + 1);
+  };
+  const cycleSpeed = () => {
+    const b = battleRef.current; if (!b || b.over) return;
+    const next = b.speed >= 4 ? 1 : b.speed * 2;
+    b.speed = next; setBattleSpeed(next); setUiTick((t) => t + 1);
+  };
+  const finishBattle = (outcome) => {
+    const b = battleRef.current;
+    if (!b || b._finished) return;
+    b._finished = true;
+    if (outcome === "win") setWins((w) => w + 1); else setLives((l) => l - 1);
+    setPhase("result");
+    saveMatchResult({ playerName: ghostName.trim() || "You", opponent, result: outcome, mode });
+  };
+  useEffect(() => {
+    if (phase !== "battle") return;
+    const id = setInterval(() => {
+      const b = battleRef.current;
+      if (!b) return;
+      const outcome = tickBattle(b);
+      setUiTick((t) => t + 1);
+      if (outcome) finishBattle(outcome);
+    }, TICK * 1000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
+  const handleNextRound = () => {
+    if (phase !== "result") return;
+    const won = battleRef.current?.result === "win";
+    battleRef.current = null;
+    setPhase("shop");
+    setShop(makeShop());
+    if (lives <= 0) {
+      setLives(5); setWins(0); setRound(1); setGold(10);
+      setPlaced([]); setStash([]); setHeld(null);
+      setOpponent(makeMonster(1)); setMode("monster");
+      setNotice("New run started. Good luck!");
+      return;
+    }
+    const next = round + 1;
+    const interest = Math.min(3, Math.floor(gold / 10));
+    setRound(next);
+    setGold(gold + 5 + interest + (won ? 1 : 0));
+    if (mode === "ghost") loadGhostOpponent(); else setOpponent(makeMonster(next));
+  };
+
+  // ---------- Backpack rendering ----------
+  // Placement preview uses the item's footprint MASK cells (L/T aware).
+  const preview = new Map();
+  // Gem socket target: weapon under the hovered cell with a free socket.
+  const socketTarget = held && hover && heldIsGem ? weaponAtCell(hover.x, hover.y) : null;
+  const socketOk = socketTarget && canSocketInto(socketTarget) ? socketTarget : null;
+  const socketCells = new Set(socketOk ? cellsOf(socketOk).map((c) => c.x + "," + c.y) : []);
+  // Star-pattern preview (Step 6): squares the held item's pattern would reach
+  // at the hovered position — teal = contains a valid target (affects match),
+  // purple = in range but not a valid target. Distinct from placement colours:
+  // placement validity (green/red) only paints the footprint cells themselves.
+  const starHit = new Set(), starMiss = new Set();
+  if (held && hover && !socketCells.size) {
+    const hypo = { uid: held.uid, defId: held.defId, x: hover.x, y: hover.y, rot: held.rot };
+    const hdef = defById(held.defId);
+    for (const c of starCellsOf(hypo)) {
+      if (c.x < 0 || c.y < 0 || c.x >= COLS || c.y >= ROWS) continue;
+      const occupant = placed.find((p) => cellsOf(p).some((o) => o.x === c.x && o.y === c.y));
+      if (occupant && matchesAffects(defById(occupant.defId), hdef.affects)) starHit.add(c.x + "," + c.y);
+      else starMiss.add(c.x + "," + c.y);
+    }
+  }
+  if (held && hover && !socketOk) {
+    const ok = canPlace(placed, held.defId, held.rot, hover.x, hover.y);
+    for (const [dx, dy] of maskOf(defById(held.defId), held.rot)) {
+      const x = hover.x + dx, y = hover.y + dy;
+      if (x >= 0 && y >= 0 && x < COLS && y < ROWS) preview.set(x + "," + y, ok);
+    }
+  }
+  const occupied = new Set(placed.flatMap((p) => cellsOf(p).map((c) => c.x + "," + c.y)));
+  const enemyFlashKey = battle && !battle.over && battle.flash?.side === "enemy" && Date.now() - battle.flash.at < 300
+    ? battle.flash.key : null;
+
+  const synergyLines = weapons.map((w) => {
+    const def = defById(w.defId), s = weaponStats(placed, w);
+    const bits = [];
+    if (s.bonusDmg) bits.push(`+${s.bonusDmg} dmg`);
+    if (s.poison) bits.push(`${s.poison} poison/hit`);
+    if (s.crit) bits.push(`${Math.round(s.crit * 100)}% crit`);
+    return { key: w.uid, text: `${def.icon} ${def.name}: ${weaponStatLine(s)} / ${s.cooldown}s${bits.length ? " — " + bits.join(", ") : ""}` };
+  });
+  const dragDef = dragPos && held ? defById(held.defId) : null;
+  const dragDims = dragDef ? dimsOf(dragDef, held.rot) : null;
+
+  const guideDrawer = guideOpen ? (
+    <>
+      <div className="fixed inset-0 bg-black/55 z-[65]" onClick={() => setGuideOpen(false)} aria-hidden="true" />
+      <aside className="recipes-drawer" aria-label="Guide">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-xl font-black text-[#FFF1CF]">Guide</h3>
+          <button type="button" onClick={() => setGuideOpen(false)} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold text-sm">Close</button>
+        </div>
+        <ul className="space-y-2.5 text-sm leading-snug text-[#FFF1CF]">
+          <li><b>Shop:</b> 3 items. Buy, then reroll sold slots (1g).</li>
+          <li><b>Bag:</b> Drag or click-place. R rotate, Esc put back.</li>
+          <li><b>Synergies:</b> Neighbours matter. Hold a gem over a weapon to socket it; click its chip to unsocket.</li>
+          <li><b>Star patterns:</b> Teal = affected, purple = in range only, blue = socket target.</li>
+          <li><b>Recipes:</b> Open the Recipe Book (top bar) and Merge when you own the components. Result goes to stash.</li>
+          <li><b>Battle:</b> Pick a monster or ghost, then Start Battle. Stamina gates attacks; fatigue begins at 17s.</li>
+          <li><b>Ghosts:</b> Save Ghost shares your backpack. Ctrl+1–3 saves a loadout, 1–3 restores it.</li>
+        </ul>
+      </aside>
+    </>
+  ) : null;
+
+  const header = (
+      <header className="relative z-20 shrink-0 w-full max-w-[1600px] mx-auto flex items-center justify-between gap-3 px-4 pt-3 pb-2">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="flex items-center" role="img" aria-label={`${Math.max(0, lives)} lives`}>
+            {Array.from({ length: 5 }, (_, i) => <HeartIcon key={i} filled={i < Math.max(0, lives)} className="w-5 h-5 -ml-0.5 first:ml-0" />)}
+          </span>
+          <span className="text-sm font-bold text-[#FFF1CF] [text-shadow:0_1px_3px_#17102E]">Round {round}</span>
+          <span className="text-sm font-black text-[#FFC94D] inline-flex items-center gap-1.5 [text-shadow:0_1px_3px_#17102E]">
+            <span className="inline-block w-3.5 h-3.5 rounded-full bg-[#FFC94D] border-2 border-[#8a6d1f]" aria-hidden="true" />{gold}
+          </span>
+          <span className="hidden sm:inline text-sm text-[#FFF1CF]/85 [text-shadow:0_1px_3px_#17102E]">Wins {wins}</span>
+        </div>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[11px] uppercase tracking-wider text-[#9A8FB5] font-black hidden sm:inline">Next enemy</span>
+          <EnemyAvatar opponent={opponent} size={34} />
+          <span className="font-black text-[#FFF1CF] truncate [text-shadow:0_2px_0_#241B35]">{opponent.boss ? "BOSS · " : ""}{opponent.name}</span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {screen === "game" && phase === "shop" && (
+            <>
+              <button type="button" onClick={() => { setRecipesOpen((v) => !v); setGuideOpen(false); }} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#FFC94D] text-[#FFC94D] hover:bg-[#4a3d80] font-bold">Recipe Book</button>
+              <button type="button" onClick={() => { setGuideOpen((v) => !v); setRecipesOpen(false); }} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold">Guide</button>
+              <button type="button" onClick={() => setScreen("menu")} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold">Menu</button>
+            </>
+          )}
+        </div>
+      </header>
+  );
+
+  // ---------- Battle stage helpers (projectile origins/destinations, % of stage) ----------
+  const relCenter = (ref, fallback) => {
+    if (!ref?.current || !stageRef.current) return fallback;
+    const s = stageRef.current.getBoundingClientRect();
+    const r = ref.current.getBoundingClientRect();
+    return {
+      x: ((r.left + r.width / 2 - s.left) / s.width) * 100,
+      y: ((r.top + r.height / 2 - s.top) / s.height) * 100,
+    };
+  };
+  const attackSource = (ev) => {
+    const charFallback = ev.side === "player" ? { x: 11, y: 68 } : { x: 89, y: 68 };
+    const charRef = ev.side === "player" ? playerCharRef : enemyCharRef;
+    const boardRef = ev.side === "player" ? playerBoardRef : enemyBoardRef;
+    const arr = ev.side === "player" ? placed : (opponent.placed || []);
+    const item = arr.find((i) => String(i.uid) === String(ev.key));
+    if (!item || !boardRef.current || !stageRef.current) return relCenter(charRef, charFallback);
+    const s = stageRef.current.getBoundingClientRect();
+    const br = boardRef.current.getBoundingClientRect();
+    const { w, h } = dimsOf(defById(item.defId), item.rot);
+    return {
+      x: ((br.left - s.left + ((item.x + w / 2) / COLS) * br.width) / s.width) * 100,
+      y: ((br.top - s.top + ((item.y + h / 2) / ROWS) * br.height) / s.height) * 100,
+    };
+  };
+  const attackTarget = (ev) =>
+    ev.side === "player"
+      ? relCenter(enemyCharRef, { x: 89, y: 68 })
+      : relCenter(playerCharRef, { x: 11, y: 68 });
+  const buffsOf = (side) => {
+    const s = side.supports || {};
+    const out = [];
+    if (s.shield) out.push(`×${s.shield}`);
+    if (s.gemshield) out.push(`×${s.gemshield}`);
+    if (s.carrot) out.push(`×${s.carrot}`);
+    if (s.potion) out.push(`×${s.potion}`);
+    const bc = Math.max(side.status?.blockChance || 0, side.blockChance || 0);
+    if (bc > 0) out.push(`Block Chance ${Math.round(bc * 100)}%`);
+    if (side.buffs?.regen > 0 && !s.carrot) out.push(`Regen ${side.buffs.regen}`);
+    return out;
+  };
+  const recentHurt = (side) => {
+    if (!battle) return null;
+    const hits = battle.floaters.filter((f) => f.cls === "dmg" && f.side === side);
+    return hits.length ? hits[hits.length - 1] : null;
+  };
+
+  if ((phase === "battle" || phase === "result") && battle) {
+    const playerFlashKey = battle.flash?.side === "player" && Date.now() - battle.flash.at < 300 ? battle.flash.key : null;
+    const enemyFlashKeyStage = battle.flash?.side === "enemy" && Date.now() - battle.flash.at < 300 ? battle.flash.key : null;
+    const now = Date.now();
+    return (
+    <div className="min-h-screen">
+      {header}
+      <main className="max-w-6xl mx-auto px-3 pb-6">
+        <div ref={stageRef} className={"battle-stage h-[560px] sm:h-[610px]" + (battle.elapsed >= 17 ? " night" : "")}>
+          <div className="sun" />
+          {battle.elapsed >= 17 && <div className="night-overlay" />}
+          <svg className="hills" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0,150 Q180,80 380,140 T760,120 T1000,160 L1000,300 L0,300 Z" fill="#241743" opacity="0.85" />
+            <path d="M0,210 Q220,150 460,200 T1000,210 L1000,300 L0,300 Z" fill="#17102E" />
+            <path d="M0,210 Q220,150 460,200 T1000,210" fill="none" stroke="#FFF1CF" strokeWidth="2" opacity="0.35" />
+            <path d="M60,205 l14,-36 l14,36 Z M86,205 l11,-28 l11,28 Z M880,205 l14,-38 l14,38 Z M908,205 l11,-27 l11,27 Z" fill="#241743" />
+          </svg>
+
+          {/* Top-center controls, like the reference screenshot */}
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50">
+            <div className="plate flex items-center gap-3 px-4 py-2">
+              <div className="w-24 sm:w-32 h-3 bg-black/35 rounded-full overflow-hidden border border-[#241B35]" title="Battle progress">
+                <div className="hp-fill h-full progress-bar" style={{ width: Math.min(100, (battle.elapsed / 90) * 100) + "%" }} />
+              </div>
+              <button onClick={togglePause} disabled={battle.over} className="font-black text-lg leading-none disabled:opacity-40" title={battlePaused ? "Resume" : "Pause"}>{battlePaused ? "Play" : "Pause"}</button>
+              <span className="font-black">x{battleSpeed}</span>
+              <button onClick={cycleSpeed} disabled={battle.over} className="font-black text-lg leading-none disabled:opacity-40" title="Battle speed">&raquo;</button>
+            </div>
+          </div>
+
+          {/* Facing backpacks */}
+          <div ref={playerBoardRef} className="absolute z-10" style={{ left: "3%", top: "7%", width: "37%" }}>
+            <MiniBackpack placed={placed} flashKey={playerFlashKey} style={{ width: "100%" }} />
+          </div>
+          <div ref={enemyBoardRef} className="absolute z-10" style={{ right: "3%", top: "7%", width: "37%" }}>
+            {opponent.placed?.length ? (
+              <MiniBackpack placed={opponent.placed} flashKey={enemyFlashKeyStage} style={{ width: "100%" }} />
+            ) : (
+              <div className="bp-grid" style={{ width: "100%" }}>
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
+                  <EnemyAvatar opponent={opponent} size={72} />
+                  <span className="font-black text-[#FFF1CF] drop-shadow">{opponent.name}</span>
+                  <span className="text-xs font-bold text-[#FFF1CF]/90">{opponent.weapons?.[0] ? `${opponent.weapons[0].label} · ${weaponStatLine(opponent.weapons[0])}` : ""}</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Characters in the bottom corners */}
+          <div ref={playerCharRef} className="absolute z-20 text-center" style={{ left: "3%", bottom: "23%", width: 110 }}>
+            <span key={recentHurt("player")?.id ?? "idle-p"} className={`block leading-none chara-bob ${recentHurt("player") ? "chara-hurt" : ""}`}><img src="/assets/knight.png" alt="Your knight" className="h-28 w-28 object-contain mx-auto drop-shadow-[0_5px_6px_rgba(0,0,0,0.45)]" /></span>
+            <div className="text-xl leading-none mt-1">{battle.player.weapons.slice(0, 3).map((w) => w.icon).join(" ")}</div>
+          </div>
+          <div ref={enemyCharRef} className="absolute z-20 text-center" style={{ right: "3%", bottom: "23%", width: 110 }}>
+            <span key={recentHurt("enemy")?.id ?? "idle-e"} className={`block leading-none chara-bob ${recentHurt("enemy") ? "chara-hurt" : ""}`}><EnemyAvatar opponent={opponent} size={96} /></span>
+            <div className="text-xl leading-none mt-1">{battle.enemy.weapons.slice(0, 3).map((w) => w.icon).filter(Boolean).join(" ")}</div>
+          </div>
+
+          {/* Flying attacks: weapon icon travels item -> opposing character, then slash impact */}
+          {(battle.attacks || []).map((ev) => {
+            const age = now - ev.createdAt;
+            if (age > 850) return null;
+            const src = attackSource(ev);
+            const dst = attackTarget(ev);
+            return (
+              <Fragment key={ev.id}>
+                <svg className="absolute inset-0 w-full h-full pointer-events-none" style={{ zIndex: 35 }} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  <line x1={src.x} y1={src.y} x2={dst.x} y2={dst.y} stroke="#4DE8D8" strokeWidth="2" vectorEffect="non-scaling-stroke" className="attack-trail" />
+                </svg>
+                <span className="attack-projectile" title={ev.label}
+                  style={{ left: src.x + "%", top: src.y + "%", "--tx": dst.x + "%", "--ty": dst.y + "%" }}>
+                  {ev.asset ? <img src={ev.asset} alt={ev.label} draggable={false} className="item-img" /> : (isMonogramText(ev.icon) ? <span className="icon-mono">{ev.icon}</span> : ev.icon)}
+                </span>
+                {age > 350 && (ev.miss ? (
+                  <span className="impact-slash" style={{ left: dst.x + "%", top: dst.y + "%" }}>
+                    <span className="block text-2xl sm:text-3xl font-black text-[#FFF1CF] drop-shadow">MISS</span>
+                  </span>
+                ) : (
+                  <span className="impact-slash" style={{ left: dst.x + "%", top: dst.y + "%" }}>
+                    <span className="block text-3xl sm:text-4xl font-black text-[#FFC94D] drop-shadow-[0_2px_0_#241B35]">HIT</span>
+                    {ev.crit && <span className="block text-lg font-black text-[#FFC94D] drop-shadow">CRIT!</span>}
+                    {ev.blocked && <span className="block text-lg font-black text-[#6EC6FF] drop-shadow">BLOCKED!</span>}
+                  </span>
+                ))}
+              </Fragment>
+            );
+          })}
+
+          {/* Floating damage / heal numbers near characters (damage numbers appear on impact) */}
+          {battle.floaters.filter((f) => (f.cls === "dmg" ? now - f.createdAt > 380 && now - f.createdAt < 1400 : now - f.createdAt < 1000)).map((f) => (
+            <span key={f.id} className={`floater ${f.cls}`} style={{ left: f.left + "%", top: f.top + "%" }}>{f.text}</span>
+          ))}
+
+          {/* Center stat plates */}
+          <div className="absolute z-30 left-1/2 -translate-x-1/2 bottom-[2%] w-[min(640px,95%)] grid grid-cols-2 gap-2">
+            <StatPlate side={battle.player} name={`You${ghostName && ghostName !== "You" ? " · " + ghostName : ""}`} icon="" buffChips={buffsOf(battle.player)} />
+            <StatPlate side={battle.enemy} name={battle.enemy.name} icon={battle.enemy.icon} buffChips={buffsOf(battle.enemy)} />
+          </div>
+
+          {phase === "result" && (
+            <div className="absolute inset-x-0 top-[17%] z-50 flex justify-center px-3">
+              <div className="text-center">
+                <div className={`plate px-6 py-3 ${battle.result === "win" ? "" : ""}`}>
+                  <div className="ribbon font-black text-xl px-4 py-1 rounded-md -mx-3 -mt-1 mb-2">
+                    {lives <= 0 ? "Game over" : battle.result === "win" ? "Victory!" : "Defeat"}
+                  </div>
+                  <p className="font-bold text-sm">
+                    {lives <= 0 ? "Out of lives — start a new run." : battle.result === "win" ? "+1 bonus gold next round." : "You lost a life."}
+                  </p>
+                </div>
+                <button onClick={handleNextRound} className="mt-3 px-6 py-3 rounded-xl btn-primary text-lg font-black shadow-xl">
+                  {lives <= 0 ? "Restart Run" : "Next Round"}
+                </button>
+              </div>
+            </div>
+          )}
+          {battlePaused && !battle.over && (
+            <div className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none">
+              <span className="plate ribbon font-black text-2xl px-5 py-2 rounded-lg">Paused — press to resume</span>
+            </div>
+          )}
+        </div>
+
+        <div className="plate mt-3 p-3">
+          <div className="font-black mb-1">Battle log {battlePaused ? "(paused)" : ""}</div>
+          <div className="max-h-28 overflow-y-auto text-sm leading-6">
+            {[...battle.logs].reverse().map((l, i) => (
+              <div key={i} className={l.cls === "good" ? "text-[#1E7A46] font-semibold" : l.cls === "bad" ? "text-[#C22A44] font-semibold" : ""}>{l.msg}</div>
+            ))}
+          </div>
+        </div>
+      </main>
+      <footer className="text-center text-[#9A8FB5] text-xs pb-6 px-4">Isekai Inventory — Pocket-Sekai Auto Battles. Inspired by Backpack Battles-style auto-battlers. Not affiliated with Playsaurus/PlayWithFurcifer.</footer>
+    </div>
+    );
+  }
+
+  if (screen === "menu") {
+    const sekaiPower = 1000 + wins * 15;
+    return (
+      <div className="relative min-h-screen overflow-hidden bg-[#17102E] text-[#FFF1CF]">
+        <MenuHutBackground />
+        {menuPhoto !== "error" && (
+          <img src="/assets/menu-hut.png" alt="" aria-hidden="true"
+            className="absolute inset-0 w-full h-full object-cover transition-opacity duration-500"
+            style={{ opacity: menuPhoto === "ok" ? 1 : 0 }}
+            onLoad={() => setMenuPhoto("ok")} onError={() => setMenuPhoto("error")} />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#17102E]/60 via-transparent to-[#17102E]/65" />
+        {/* wooden frame, like the reference menu */}
+        <div className="absolute inset-3 border-[6px] border-[#241B35]/90 rounded-lg pointer-events-none z-30" />
+        <div className="absolute inset-5 border-2 border-[#FFC94D]/35 rounded-md pointer-events-none z-30" />
+
+        {/* gear: toggles the how-to-play guide */}
+        <button type="button" onClick={() => { setGuideOpen((v) => !v); setRecipesOpen(false); }} title="Guide"
+          className="absolute top-6 right-7 z-40 leading-none drop-shadow-[0_3px_0_#241B35] hover:rotate-45 transition-transform" aria-label="How to Play">
+          <svg className="w-9 h-9" viewBox="0 0 24 24" fill="none" stroke="#FFC94D" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5M5.2 5.2l2.5 2.5M16.3 16.3l2.5 2.5M18.8 5.2l-2.5 2.5M7.7 16.3l-2.5 2.5" /></svg>
+        </button>
+
+        <div className="relative z-10 min-h-screen flex flex-col items-center px-4 pt-14 pb-44 sm:pb-40">
+          {/* logo block */}
+          <div className="relative text-center">
+            <h1 className="mt-2">
+              <img src="/assets/logo.png" alt="Isekai Inventory" className="mx-auto w-[min(720px,92vw)] drop-shadow-[0_12px_28px_rgba(0,0,0,0.6)]" />
+            </h1>
+          </div>
+
+          {/* hanging banner buttons (reference layout, isekai modes) */}
+          <div className="mt-9 flex gap-5 sm:gap-8 justify-center">
+            <button type="button" onClick={() => { setScreen("game"); loadGhostOpponent(); }} className="menu-banner banner-sakura">
+              <span className="block text-2xl font-black leading-tight">Ghost<br />Arena</span>
+              <span className="block mt-1 text-xs font-bold opacity-90">Ranked spirits</span>
+            </button>
+            <button type="button" onClick={() => setScreen("game")} className="menu-banner banner-violet">
+              <span className="block text-2xl font-black leading-tight">Start<br />Adventure</span>
+              <span className="block mt-1 text-xs font-bold opacity-90">Monster run</span>
+            </button>
+          </div>
+          <p className="md:hidden mt-5 text-sm bg-[#17102E]/70 border border-[#8B7BB8] rounded-full px-4 py-1.5">
+            {ghostName} · Gold {gold} · HP {PLAYER_MAX_HP} · Stamina 5 · Wins {wins}
+          </p>
+
+        </div>
+
+        {/* character stats panel, bottom-left (reference layout) */}
+        <div className="plate absolute left-6 bottom-6 z-20 w-64 hidden md:block shadow-2xl">
+          <div className="ribbon text-center font-black py-1.5">Character Stats</div>
+          <div className="p-3 text-sm font-semibold space-y-1">
+            <div className="flex justify-between gap-2"><span>Name:</span>
+              <input value={ghostName} onChange={(e) => setGhostName(e.target.value)} aria-label="Character name"
+                className="w-32 bg-transparent border-b-2 border-dashed border-[#241B35]/50 font-bold text-right outline-none focus:border-[#FF7EB6]" />
+            </div>
+            <div className="flex justify-between"><span>Class:</span><b className="text-[#1E7A46]">Wanderer</b></div>
+            <div className="flex justify-between"><span>Gold:</span><b className="inline-flex items-center gap-1.5">{gold}<span className="inline-block w-3 h-3 rounded-full bg-[#FFC94D] border border-[#8a6d1f]" aria-hidden="true" /></b></div>
+            <div className="flex justify-between"><span>Health:</span><b>{PLAYER_MAX_HP}</b></div>
+            <div className="flex justify-between"><span>Stamina:</span><b>5</b></div>
+            <div className="border-t-2 border-[#241B35]/25 mt-2 pt-2">
+              <div className="flex justify-between items-center"><span>Sekai Power</span><b>{sekaiPower}</b></div>
+              <div className="h-3 mt-1 rounded-full bg-black/25 border border-[#241B35]/40 overflow-hidden">
+                <div className="hp-fill h-full bg-gradient-to-r from-[#FFC94D] to-[#FF7EB6]" style={{ width: ((wins % 5) / 5) * 100 + "%" }} />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {guideDrawer}
+
+        <p className="absolute bottom-6 right-7 z-20 text-xs text-[#FFF1CF]/85 text-right">
+          <span className={`inline-block w-2 h-2 rounded-full mr-1 ${supabaseConfigured ? "bg-[#58D68D]" : "bg-[#9A8FB5]"}`} aria-hidden="true" />{supabaseConfigured ? "Online (Supabase)" : "Offline ghosts"}<br />Version 0.2.0
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="prep-scene h-[100dvh] overflow-hidden flex flex-col">
+      {header}
+
+      <main className="grid grid-cols-1 lg:grid-cols-[280px_minmax(420px,1fr)_minmax(360px,480px)] gap-5 w-full max-w-[1600px] mx-auto px-4 pb-4 flex-1 min-h-0 overflow-y-auto">
+        {/* LEFT: shop column */}
+        <section className="panel-col min-w-0">
+          <div>
+            <div className="shop-head relative z-10 text-center mb-2">
+              <img src="/assets/truck-kun.png" alt="Truck-kun, your travelling shopkeeper" className="block h-12 w-auto object-contain mx-auto mb-1 [image-rendering:pixelated] drop-shadow-[0_4px_0_rgba(0,0,0,0.35)]" />
+              <p className="font-black text-[#FFF1CF] [text-shadow:0_2px_0_#241B35]">Truck-kun's Shop</p>
+              <p className="text-xs text-[#FFF1CF]/85 [text-shadow:0_1px_3px_#17102E]">Welcome, traveller! Honest goods, fair gold.</p>
+              <div className="purse-badge mt-2" title="Your gold">
+                <span className="inline-block w-3.5 h-3.5 rounded-full bg-[#FFC94D] border-2 border-[#8a6d1f]" aria-hidden="true" />
+                <span>{gold} gold</span>
+              </div>
+              <button onClick={reroll} disabled={inBattle || gold < 1 || !shop.some((s) => s.sold)} title="Buy something first, then reroll for fresh stock" className="mt-2 w-full px-3 py-1.5 rounded-lg bg-[#17102E]/85 border border-[#FFC94D] text-[#FFC94D] hover:bg-[#2E2452] disabled:opacity-40 font-semibold text-sm">Reroll sold slots (1g)</button>
+            </div>
+            <div className="shop-list">
+              {shop.map((slot, i) => {
+                const def = defById(slot.defId);
+                return (
+                  <div key={i}
+                    onMouseEnter={() => setHoverDef(def)} onMouseLeave={() => setHoverDef(null)}
+                    className={`shop-card ${slot.sold ? "opacity-40" : ""}`}
+                    style={{ borderColor: ({ common: "#D9D2C3", rare: "#57B8FF", epic: "#A06BFF", legendary: "#FFC94D", godly: "#FF7EB6" })[def.rarity] || "#8B7BB8" }}>
+                    <div className="shop-card-icon"><ItemIcon def={def} /></div>
+                    <div className="font-bold text-sm leading-tight text-[#FFF1CF]">{def.name}</div>
+                    <div className="text-[#FFF1CF]/75 text-[11px] leading-tight">{def.desc}</div>
+                    {def.type === "weapon" && <div className="text-[#FFC94D] text-[11px] font-semibold">{weaponStatLine(def)}</div>}
+                    <span className="shop-info-i" title={`${metaLine(def)} · ${def.w}×${def.h} · ${def.rarity}`}>i</span>
+                    {slot.sold
+                      ? <span className="price-tag-shop sold">Sold</span>
+                      : <button type="button" onClick={() => buy(i)} disabled={inBattle || gold < def.price} className="price-tag-shop" title={`Buy for ${def.price} gold`}>{def.price}g</button>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* MIDDLE: bag */}
+        <section className="panel-col min-w-0">
+          <div className="flex-1 min-w-0 w-full">
+          <h2 className="text-xl font-bold mb-3 text-[#FFF1CF] [text-shadow:0_2px_0_#241B35]">Bag</h2>
+          <div id="backpack-grid" className="bp-grid max-w-[540px] mx-auto">
+            {Array.from({ length: ROWS * COLS }, (_, i) => {
+              const x = i % COLS, y = Math.floor(i / COLS), k = x + "," + y;
+              // Priority: socket target > placement footprint > star pattern.
+              const cellCls = socketCells.has(k) ? " socketing"
+                : preview.has(k) ? (preview.get(k) ? " valid" : " invalid")
+                : starHit.has(k) ? " star-hit"
+                : starMiss.has(k) ? " star-miss" : "";
+              return (
+                <div key={k}
+                  className={"bp-cell" + (occupied.has(k) ? " occupied" : "") + cellCls}
+                  onMouseEnter={() => { if (held && (!hover || hover.x !== x || hover.y !== y)) setHover({ x, y }); }}
+                  onClick={() => tryPlaceAt(x, y)} />
+              );
+            })}
+            {placed.map((item) => {
+              const def = defById(item.defId);
+              const { w, h } = dimsOf(def, item.rot);
+              const stats = def.type === "weapon" ? weaponStats(placed, item) : null;
+              const isFlash = battle && battle.flash?.side === "player" && String(battle.flash.key) === String(item.uid) && Date.now() - battle.flash.at < 300;
+              const chips = (item.sockets || []).map((g, gi) => (
+                <button key={gi} title={`${defById(g)?.name} socketed — click ✕ to unsocket to stash`}
+                  className="socket-chip"
+                  onPointerDown={(ev) => ev.stopPropagation()}
+                  onClick={(ev) => { ev.stopPropagation(); unsocketGem(item.uid, gi); }}>
+                  {defById(g)?.icon}✕
+                </button>
+              ));
+              const handlers = {
+                onMouseEnter: () => setHoverDef(def),
+                onMouseLeave: () => setHoverDef(null),
+                onPointerDown: (ev) => {
+                  ev.stopPropagation();
+                  if (heldIsGem) return; // let the click socket the gem instead
+                  beginDrag(ev, () => pickUpFromBackpack(item.uid));
+                },
+                onClick: (ev) => {
+                  ev.stopPropagation();
+                  if (heldIsGem && def.type === "weapon") { socketHeldInto(item.uid); return; }
+                  if (ev.detail === 0) pickUpFromBackpack(item.uid);
+                },
+              };
+              const body = (withText) => (<>
+                <ItemIcon def={def} />
+                {withText && <span className="pname">{def.name}</span>}
+                {withText && <span className="psize">{w}×{h}{stats ? ` · ${stats.damageMin}–${stats.damageMax}` : ""}</span>}
+                {withText && chips.length > 0 && <span className="socket-chips">{chips}</span>}
+              </>);
+              if (def.mask) {
+                return cellsOf(item).map((c, ci) => (
+                  <div key={item.uid + ":" + ci} title={def.desc}
+                    className={`placed-item rarity-${def.rarity} ${!inBattle ? "clickable touch-none" : ""} ${isFlash ? "attacking" : ""}`}
+                    style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%" }}
+                    {...handlers}>
+                    {body(ci === 0)}
+                  </div>
+                ));
+              }
+              return (
+                <div key={item.uid} title={def.desc}
+                  className={`placed-item rarity-${def.rarity} ${!inBattle ? "clickable touch-none" : ""} ${isFlash ? "attacking" : ""}`}
+                  style={{ left: (item.x * 100) / COLS + "%", top: (item.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%" }}
+                  {...handlers}>
+                  {body(true)}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* character standing under the backpack, like the reference scene */}
+          <div className="mt-3 relative z-10 flex items-end gap-3">
+            <img src="/assets/knight.png" alt="Your knight, the pink-haired Wanderer" className="h-32 w-auto object-contain drop-shadow-[0_5px_6px_rgba(0,0,0,0.5)]" />
+            <div className="plate p-3 text-sm font-semibold space-y-0.5 min-w-[168px]">
+              <p className="font-black text-base leading-tight">{ghostName || "Wanderer"}</p>
+              <p>Class: <b className="text-[#1E7A46]">Wanderer</b></p>
+              <p>Gold: <b>{gold}</b> <span className="inline-block w-3 h-3 rounded-full bg-[#FFC94D] border border-[#8a6d1f] align-[-2px]" aria-hidden="true" /></p>
+              <p>Health: <b>{PLAYER_MAX_HP}</b></p>
+              <p>Stamina: <b>5</b></p>
+              <p>Wins: <b>{wins}</b></p>
+            </div>
+          </div>
+
+          {/* controls live in the Guide drawer (top bar) */}
+
+          {held && (
+            <div className="mt-3 p-3 bg-[#3D3170] border border-dashed border-[#FFC94D] rounded-xl flex gap-2 items-center flex-wrap">
+              <span>Holding: <b>{defById(held.defId).name}</b> (sell {sellPriceOf(defById(held.defId))}g)</span>
+              <button onClick={rotateHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold">Rotate</button>
+              <button onClick={sellHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold">Sell</button>
+              <button onClick={cancelHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold">Put back</button>
+            </div>
+          )}
+
+          {/* Floating ghost following the cursor while dragging */}
+          {dragPos && dragDef && dragDims && (
+            <div className="fixed z-[100] pointer-events-none select-none" style={{ left: dragPos.x, top: dragPos.y, transform: "translate(-50%,-55%) rotate(-3deg)" }}>
+              {dragDef.mask ? (
+                <div className="relative" style={{ width: dragDims.w * 36, height: dragDims.h * 36, opacity: 0.92 }}>
+                  {maskOf(dragDef, held.rot).map(([dx, dy], i) => (
+                    <div key={i} className={`placed-item rarity-${dragDef.rarity}`}
+                      style={{ left: dx * 36, top: dy * 36, width: 36, height: 36 }}>
+                      {i === 0 && <ItemIcon def={dragDef} />}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className={`placed-item rarity-${dragDef.rarity}`}
+                  style={{ position: "relative", width: Math.max(58, dragDims.w * 36), height: Math.max(58, dragDims.h * 36), opacity: 0.92 }}>
+                  <ItemIcon def={dragDef} />
+                  <span className="pname">{dragDef.name}</span>
+                  <span className="psize">{dragDims.w}×{dragDims.h}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          <h3 className="font-bold mt-4 mb-2">Stash (owned, not placed)</h3>
+          {stash.length === 0 ? (
+            <p className="text-[#E4DCF5] italic text-sm">Buy something from the shop → it appears here, then drag it into your backpack.</p>
+          ) : (
+            <div className="stash-chest flex gap-2 flex-wrap">
+              {stash.map((it) => {
+                const def = defById(it.defId);
+                return (
+                  <button key={it.uid}
+                    onPointerDown={(ev) => beginDrag(ev, () => pickUpFromStash(it.uid))}
+                    onClick={(ev) => { if (ev.detail === 0) pickUpFromStash(it.uid); }}
+                    onMouseEnter={() => setHoverDef(def)} onMouseLeave={() => setHoverDef(null)}
+                    className="stash-item w-[96px] p-1.5 text-center touch-none select-none cursor-grab active:cursor-grabbing transition-transform" title="Drag into your backpack (or click, then click a cell)">
+                    <div className="text-2xl"><ItemIcon def={def} /></div>
+                    {(it.sockets || []).length > 0 && <div className="text-[11px] text-[#57B8FF]">Socketed: {it.sockets.map((g) => defById(g)?.name).join(", ")}</div>}
+                    <div className="font-bold text-sm text-[#FFF1CF] [text-shadow:0_1px_2px_#17102E]">{def.name}</div>
+                    <div className="text-[#FFF1CF]/75 text-[11px] leading-tight">{def.desc}</div>
+                    {def.type === "weapon" && <div className="text-[#FFC94D] text-[11px] font-semibold mt-0.5">{weaponStatLine(def)}</div>}
+                    <div className="text-[#FFC94D]/80 text-[11px] mt-0.5">{metaLine(def)}</div>
+                    <div className="text-[#FFF1CF]/60 text-[11px] mt-1">{def.w}×{def.h} · {def.rarity}</div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <h3 className="font-bold mt-4 mb-1">Build synergies</h3>
+          {synergyLines.length === 0 ? (
+            <p className="text-[#9A8FB5] italic text-sm">No synergies yet.</p>
+          ) : (
+            <div className="text-sm leading-6">{synergyLines.map((l) => <div key={l.key}>{l.text}</div>)}</div>
+          )}
+          <div className="mt-3 text-sm text-[#D9D2C3]">
+            Supports placed: Shield ×{countDef(placed, "shield")} · Gem Shield ×{countDef(placed, "gemshield")} · Carrot ×{countDef(placed, "carrot")} · Potion ×{countDef(placed, "potion")}
+          </div>
+          </div>
+        </section>
+
+        {/* floating item tooltip (WWM-style, follows hovered shop/stash/placed item) */}
+        {hoverDef && !held && (
+          <div className="item-tooltip" aria-hidden="true">
+            <div className="flex items-center gap-2">
+              <span className="text-2xl shrink-0"><ItemIcon def={hoverDef} /></span>
+              <div className="min-w-0">
+                <p className="font-black leading-tight text-[#FFF1CF]">{hoverDef.name}</p>
+                <p className="text-[11px] text-[#9A8FB5]">{metaLine(hoverDef)} · {hoverDef.w}×{hoverDef.h} · {hoverDef.rarity}</p>
+              </div>
+            </div>
+            <p className="text-sm mt-1.5 leading-snug">{hoverDef.desc}</p>
+            {hoverDef.type === "weapon" && <p className="text-[#FFC94D] text-xs font-semibold mt-1">{weaponStatLine(hoverDef)}</p>}
+            <p className="text-xs text-[#9A8FB5] mt-1">Buy {hoverDef.price}g · Sell {sellPriceOf(hoverDef)}g{hoverDef.sockets ? ` · ${hoverDef.sockets} socket(s)` : ""}</p>
+          </div>
+        )}
+
+        {/* RIGHT: traveller's kit over the scene (recipes/opponent/ghost/battle) */}
+        <section className="panel-col min-w-0">
+          <div className="flex items-end justify-between gap-3 mb-3">
+            <div>
+              <h2 className="text-xl font-black text-[#FFF1CF] drop-shadow-[0_2px_0_#241B35]">Traveller's Kit</h2>
+            </div>
+            <img src="/assets/truck-kun.png" alt="" aria-hidden="true" className="h-14 w-auto object-contain [image-rendering:pixelated] opacity-90" />
+          </div>
+
+          {/* Recipe Book lives in the top-right drawer (see below), hidden by default */}
+
+          <div className="bg-[#3D3170] rounded-xl p-3 mt-4">
+            <h3 className="font-bold mb-2">Next opponent</h3>
+            <div className="flex gap-2 mb-2 flex-wrap">
+              <button onClick={fightMonster} disabled={inBattle || mode === "monster"} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold">Monster</button>
+              <button onClick={loadGhostOpponent} disabled={inBattle || opponentLoading} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold">
+                {opponentLoading ? "Finding ghost…" : "Random ghost build"}
+              </button>
+            </div>
+            <div className="text-sm flex items-center gap-2">
+              <EnemyAvatar opponent={opponent} size={40} />
+              <span><b>{opponent.name}</b> — {opponent.maxHp} HP
+              {opponent.kind === "ghost" && <> · ★ {opponent.rating} · saved round {opponent.round}</>}</span>
+            </div>
+            <div className="text-[#9A8FB5] text-sm mt-1">
+              Weapons: {opponent.weapons.map((w) => `${w.icon ? w.icon + " " : ""}${w.label} ${weaponStatLine(w)}`).join(", ") || "none"}
+            </div>
+            {opponent.kind === "ghost" && opponent.placed?.length > 0 && (
+              <MiniBackpack placed={opponent.placed} flashKey={enemyFlashKey} style={{ maxWidth: 300, marginTop: 8 }} />
+            )}
+          </div>
+
+          <div className="bg-[#3D3170] rounded-xl p-3 mt-3">
+            <h3 className="font-bold mb-2">Share your build as a ghost</h3>
+            <div className="flex gap-2 flex-wrap items-center">
+              <input value={ghostName} onChange={(e) => setGhostName(e.target.value)}
+                className="bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-1.5 w-40" placeholder="Your name" />
+              <button onClick={saveMyGhost} disabled={inBattle || !weapons.length} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold">
+                Save ghost
+              </button>
+            </div>
+            {notice && <p className="text-[#FFC94D] text-sm mt-2">{notice}</p>}
+          </div>
+
+          {phase !== "result" && (
+            <button onClick={startBattle} disabled={inBattle || !weapons.length || !!held} className="w-full mt-4 py-3.5 rounded-xl btn-primary disabled:opacity-40 disabled:cursor-not-allowed text-lg font-black">
+              ⚔Start Battle
+            </button>
+          )}
+          {phase === "result" && (
+            <button onClick={handleNextRound} className="w-full mt-4 py-3.5 rounded-xl btn-primary text-lg font-black">
+              {lives <= 0 ? " Restart Run" : "Next Round"}
+            </button>
+          )}
+          <p className="text-[#9A8FB5] text-sm mt-2">
+            {held ? "Place or sell the item you're holding first." : inBattle ? "Battle in progress…" : !weapons.length ? "You need at least one weapon in your backpack." : "Tip: weapons next to /hit harder; next to they poison."}
+          </p>
+
+          {battle && (
+            <div className="relative mt-4 bg-[#17102E] border-2 border-[#8B7BB8] rounded-2xl p-3 overflow-hidden">
+              <h3 className="font-bold mb-2">Battle!</h3>
+              <FighterRow label="You" hp={battle.player.hp} maxHp={battle.player.maxHp}
+                fillClass="hp-bar"
+                status={(battle.player.block ? `${battle.player.block} ` : "") + (battle.player.debuffs?.poison ? `☠${battle.player.debuffs.poison}` : "") + ` ⚡${Math.floor(battle.player.stamina ?? 0)}`} />
+              <FighterRow label={`${battle.enemy.icon} ${battle.enemy.name}`} hp={battle.enemy.hp} maxHp={battle.enemy.maxHp}
+                fillClass="hp-bar"
+                status={(battle.enemy.debuffs?.poison ? `☠${battle.enemy.debuffs.poison}` : "") + ` ⚡${Math.floor(battle.enemy.stamina ?? 0)}`} />
+              {battle.floaters.filter((f) => Date.now() - f.createdAt < 1000).map((f) => (
+                <span key={f.id} className={`floater ${f.cls}`} style={{ left: f.left + "%", top: f.top + "%" }}>{f.text}</span>
+              ))}
+              {!battle.over && (
+                <button onClick={() => { battle.speed = battle.speed === 1 ? 2 : 1; setUiTick((t) => t + 1); }}
+                  className="px-3 py-1 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] font-semibold text-sm">
+                  Speed: {battle.speed}x
+                </button>
+              )}
+              <div id="battle-log" className="max-h-[170px] overflow-y-auto bg-black/40 rounded-lg p-2.5 text-sm leading-6 mt-2">
+                {battle.logs.map((l, i) => (
+                  <div key={i} className={l.cls === "good" ? "text-[#58D68D]" : l.cls === "bad" ? "text-[#FF8FA3]" : "text-[#9A8FB5]"}>{l.msg}</div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {phase === "result" && battle && (
+            <div className={`mt-4 p-4 rounded-2xl text-center text-xl font-black border-2 ${battle.result === "win" ? "bg-[#17102E] border-[#58D68D] text-[#FFF1CF]" : "bg-[#17102E] border-[#FF6B81] text-[#FFF1CF]"}`}>
+              {lives <= 0 ? "Game over — out of lives!" : battle.result === "win" ? "Victory! +1 bonus gold next round." : "Defeat! You lost a life."}
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* Recipe Book drawer (top-right, hidden by default) */}
+      {recipesOpen && (
+        <>
+          <div className="fixed inset-0 bg-black/55 z-[65]" onClick={() => setRecipesOpen(false)} aria-hidden="true" />
+          <aside className="recipes-drawer" aria-label="Recipe Book">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-xl font-black text-[#FFF1CF]">Recipe Book</h3>
+              <button type="button" onClick={() => setRecipesOpen(false)} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold text-sm">Close</button>
+            </div>
+            <div className="space-y-2">
+              {RECIPES.map((recipe) => {
+                const rdef = defById(recipe.result);
+                const ok = canMerge(stash, placed, recipe);
+                const ownedCount = (id) => [...stash, ...placed].filter((x) => x.defId === id).length;
+                return (
+                  <div key={recipe.result} className="bg-black/30 border border-[#8B7BB8] rounded-lg p-2 text-sm">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xl"><ItemIcon def={rdef} /></span>
+                      <b className="text-[#FFF1CF]">{rdef.name}</b>
+                      <span className="text-[#9A8FB5] text-xs">{rdef.desc}</span>
+                    </div>
+                    <div className="flex gap-1.5 flex-wrap mt-1.5 items-center">
+                      {recipe.components.map((c, i) => {
+                        const cdef = defById(c);
+                        const have = ownedCount(c) > 0;
+                        return <span key={i} className={`px-1.5 py-0.5 rounded border text-xs ${have ? "border-[#58D68D] text-[#58D68D]" : "border-[#FF6B81]/60 text-[#FF8FA3]"}`}>{have ? "✓" : "✗"} {cdef.name}</span>;
+                      })}
+                      {(recipe.catalysts || []).map((c, i) => {
+                        const cdef = defById(c);
+                        return <span key={"cat" + i} className="px-1.5 py-0.5 rounded border border-[#3EE6D2]/70 text-[#3EE6D2] text-xs" title="Catalyst: shown, not consumed">Catalyst (kept): {cdef.name}</span>;
+                      })}
+                      <span className="text-[#9A8FB5]">→</span>
+                      <span className={`px-1.5 py-0.5 rounded border text-xs ${ok ? "border-[#FFC94D] text-[#FFF1CF]" : "border-[#8B7BB8] text-[#9A8FB5]"}`}>{rdef.name}</span>
+                      <button onClick={() => doMerge(recipe)} disabled={!ok || inBattle || !!held}
+                        className="ml-auto px-2.5 py-1 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-40 font-semibold text-xs">
+                        Merge
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
+        </>
+      )}
+
+      {guideDrawer}
+
+      <footer className="text-center text-[#9A8FB5] text-xs pb-6 px-4">
+        Isekai Inventory — Pocket-Sekai Auto Battles. Inspired by Backpack Battles/Wars-style auto-battlers. Not affiliated with Playsaurus/PlayWithFurcifer. · React + Vite + Tailwind · Supabase-ready ghosts
+      </footer>
+    </div>
+  );
+}
+
+function FighterRow({ label, hp, maxHp, fillClass, status }) {
+  const shown = Math.max(0, Math.ceil(hp));
+  const pct = Math.max(0, Math.min(100, (shown / maxHp) * 100));
+  return (
+    <div className="flex items-center gap-2 my-2 flex-wrap">
+      <span className="w-36 shrink-0">{label}</span>
+      <div className="flex-1 min-w-[130px] h-[18px] bg-black/60 border border-white/20 rounded-full overflow-hidden">
+        <div className={`hp-fill h-full ${fillClass}`} style={{ width: pct + "%" }} />
+      </div>
+      <b>{shown}/{maxHp}</b>
+      <span className="text-[#C77DFF] text-sm">{status}</span>
+    </div>
+  );
+}

@@ -1,0 +1,12 @@
+Truck-kun shopkeeper sprite (public/assets/truck-kun.png)
+===========================================================
+Source : Pixor "Food Truck" free sprite sheet (CC0)
+         https://pixor.art/library/city/food-truck/
+         Download: https://pixor.art/library/files/food-truck/pixor-library-food-truck.zip
+Licence: CC0 1.0 Universal — verified from the LICENSE.txt inside the
+         downloaded zip: copy/modify/distribute, even commercially,
+         without permission or credit.
+Derivation: side-profile cell (row index 3, serving hatch open) of
+         sprites/selout/food-truck-96px-8-sides.png, alpha-cropped and
+         upscaled 3x with nearest-neighbour to preserve pixel edges.
+         Displayed with CSS `image-rendering: pixelated`.
