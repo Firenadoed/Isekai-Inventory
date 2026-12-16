@@ -21,17 +21,47 @@ export function setSoundMuted(v: boolean): void {
   try { localStorage.setItem(MUTE_KEY, muted ? "1" : "0"); } catch { /* ignore */ }
 }
 
-interface PlayOpts { volume?: number; rate?: number; throttleMs?: number }
+// Per-channel volumes (settings-menu sliders), persisted. Effective gain =
+// (muted ? 0 : master * channel). Defaults are 1 (no change vs legacy).
+export type SoundChannel = "ui" | "battle";
+export interface SoundVolumes { master: number; ui: number; battle: number }
+const VOLUME_KEY = "isekai-sound-volumes";
+const clamp01 = (v: unknown, fallback = 1): number => {
+  const n = typeof v === "number" && Number.isFinite(v) ? v : fallback;
+  return Math.max(0, Math.min(1, n));
+};
+function loadVolumes(): SoundVolumes {
+  const fallback: SoundVolumes = { master: 1, ui: 1, battle: 1 };
+  try {
+    const raw = localStorage.getItem(VOLUME_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<SoundVolumes>;
+    return { master: clamp01(parsed.master), ui: clamp01(parsed.ui), battle: clamp01(parsed.battle) };
+  } catch { return fallback; }
+}
+let volumes: SoundVolumes = loadVolumes();
+export const getSoundVolumes = (): SoundVolumes => ({ ...volumes });
+export function setSoundVolumes(patch: Partial<SoundVolumes>): SoundVolumes {
+  volumes = {
+    master: clamp01(patch.master, volumes.master),
+    ui: clamp01(patch.ui, volumes.ui),
+    battle: clamp01(patch.battle, volumes.battle),
+  };
+  try { localStorage.setItem(VOLUME_KEY, JSON.stringify(volumes)); } catch { /* ignore */ }
+  return { ...volumes };
+}
+
+interface PlayOpts { volume?: number; rate?: number; throttleMs?: number; channel?: SoundChannel }
 
 const lastPlayedAt = new Map<string, number>();
-export function playSound(src: string, { volume = 0.5, rate = 1, throttleMs = 45 }: PlayOpts = {}): void {
+export function playSound(src: string, { volume = 0.5, rate = 1, throttleMs = 45, channel = "ui" }: PlayOpts = {}): void {
   if (muted || typeof window === "undefined" || typeof Audio === "undefined" || !src) return;
   const now = performance.now();
   if (now - (lastPlayedAt.get(src) || 0) < throttleMs) return;
   lastPlayedAt.set(src, now);
   try {
     const a = new Audio(src);
-    a.volume = Math.max(0, Math.min(1, volume));
+    a.volume = Math.max(0, Math.min(1, volume * volumes.master * volumes[channel]));
     a.playbackRate = Math.max(0.5, Math.min(2, rate * (0.94 + Math.random() * 0.12)));
     const p = a.play();
     if (p && p.catch) p.catch(() => {}); // autoplay-policy rejections before first gesture are fine
@@ -74,7 +104,8 @@ export interface AttackEventLike {
 export function playSfx(name: SfxName, opts: PlayOpts = {}): void {
   const src = SFX[name];
   if (!src) return;
-  playSound(src, { volume: name === "battleStart" ? 0.35 : 0.5, ...opts });
+  const channel: SoundChannel = name === "battleStart" || name === "death" || name === "win" ? "battle" : "ui";
+  playSound(src, { volume: name === "battleStart" ? 0.35 : 0.5, channel, ...opts });
 }
 
 // Per-weapon attack sounds from an attack event ({wid, tags, effectKind,
@@ -144,21 +175,21 @@ export const CRIT_ANVIL_SOUND = `${MED}/forge/anvil_strike_01.ogg`;
 
 export function playAttackSwing(ev: AttackEventLike): void {
   const { swing } = attackSoundsFor(ev);
-  playSound(pick(swing), { volume: 0.32, throttleMs: 60 });
+  playSound(pick(swing), { volume: 0.32, throttleMs: 60, channel: "battle" });
 }
 export function playAttackImpact(ev: AttackEventLike): void {
   if (!ev || ev.miss) return;
-  if (ev.blocked) { playSound(pick(BLOCK_SOUNDS), { volume: 0.55 }); return; }
+  if (ev.blocked) { playSound(pick(BLOCK_SOUNDS), { volume: 0.55, channel: "battle" }); return; }
   if (ev.crit) {
     // Layered crit: blade clash pitched down + heavy bell clang on top;
     // heavy weapons add a delayed anvil strike for extra weight.
-    playSound(pick(CRIT_SOUNDS), { volume: 0.95, rate: 0.92 });
-    playSound(pick(CRIT_BELL_SOUNDS), { volume: 0.85, rate: 0.88 });
+    playSound(pick(CRIT_SOUNDS), { volume: 0.95, rate: 0.92, channel: "battle" });
+    playSound(pick(CRIT_BELL_SOUNDS), { volume: 0.85, rate: 0.88, channel: "battle" });
     if (ev.tags?.includes("heavy") || ev.effectKind === "slashHeavy") {
-      setTimeout(() => playSound(CRIT_ANVIL_SOUND, { volume: 0.7, rate: 0.8 }), 25);
+      setTimeout(() => playSound(CRIT_ANVIL_SOUND, { volume: 0.7, rate: 0.8, channel: "battle" }), 25);
     }
     return;
   }
   const { impact } = attackSoundsFor(ev);
-  playSound(pick(impact), { volume: 0.5 });
+  playSound(pick(impact), { volume: 0.5, channel: "battle" });
 }

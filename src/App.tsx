@@ -21,7 +21,9 @@ import {
   RECIPES, canMerge, applyRecipe, readyPlacedRecipes, startingBackpack, combatantFromPlaced, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
 } from "./game/items.ts";
 import { createBattle, tickBattle, TICK } from "./game/battle.ts";
-import { playSfx, playAttackSwing, playAttackImpact, isSoundMuted, setSoundMuted } from "./game/sounds.ts";
+import { playSfx, playAttackSwing, playAttackImpact, isSoundMuted, setSoundMuted, getSoundVolumes, setSoundVolumes } from "./game/sounds.ts";
+import type { SoundVolumes } from "./game/sounds.ts";
+import { SettingsPanel } from "./components/SettingsPanel.tsx";
 import { travelMsForSpeed } from "./game/effects.ts";
 import { useWindowPointerTracking } from "./lib/hooks/useWindowPointerTracking.ts";
 import { useDocumentKeydown } from "./lib/hooks/useDocumentKeydown.ts";
@@ -36,7 +38,7 @@ import type { ArenaState } from "./game/liveArena.ts";
 import { LiveArenaPanel } from "./components/LiveArenaPanel.tsx";
 import { mulberry32 } from "./game/rng.ts";
 import { useAuthSession } from "./lib/hooks/useAuthSession.ts";
-import { fetchLeaderboard, recordArenaResult, recordLive1v1Result } from "./game/auth.ts";
+import { fetchLeaderboard, recordArenaResult, recordLive1v1Result, signOut } from "./game/auth.ts";
 import type { Profile } from "./game/auth.ts";
 import { AuthPanel } from "./components/AuthPanel.tsx";
 import { LeaderboardPanel } from "./components/LeaderboardPanel.tsx";
@@ -798,11 +800,25 @@ export default function App() {
   const [battleSpeed, setBattleSpeed] = useState(1);
   const battleRef = useRef<Battle | null>(null);
   const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
+  const [soundVolumes, setSoundVolumesState] = useState<SoundVolumes>(() => getSoundVolumes());
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const toggleSound = () => {
     const next = !soundMuted;
     setSoundMutedState(next); setSoundMuted(next);
     if (!next) playSfx("click");
   };
+  const changeVolume = (key: "master" | "ui" | "battle", value: number): void => {
+    setSoundVolumesState(setSoundVolumes({ [key]: value }));
+  };
+  // ESC opens Settings only on the main menu (per design); the header/menu
+  // gear button works everywhere. Held-item ESC (cancel drag) takes priority.
+  const handleSettingsKey = (ev: KeyboardEvent): void => {
+    if (ev.key !== "Escape" || screen !== "menu" || held) return;
+    const t = ev.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
+    setSettingsOpen((v) => !v);
+  };
+  useDocumentKeydown(true, handleSettingsKey);
   const seenAttacksRef = useRef<Set<number>>(new Set()); // attack ids already given sounds this battle
   const soundBattleRef = useRef<Battle | null>(null); // battle object the seen-set belongs to
   const stageRef = useRef<HTMLDivElement>(null);
@@ -1696,6 +1712,9 @@ export default function App() {
           <span className="font-black text-[#FFF1CF] truncate [text-shadow:0_2px_0_#241B35]">{opponent.boss ? "BOSS · " : ""}{opponent.name}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <button type="button" onClick={() => setSettingsOpen(true)} title="Settings (audio + account)" aria-label="Settings" className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#2E2452] font-bold leading-none">
+            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5M5.2 5.2l2.5 2.5M16.3 16.3l2.5 2.5M18.8 5.2l2.5 2.5M7.7 16.3l-2.5 2.5" /></svg>
+          </button>
           <button type="button" onClick={() => { setLeaderboardOpen(true); void loadLeaderboard(); }} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#FFC94D] text-[#FFC94D] hover:bg-[#4a3d80] font-bold">Leaderboard</button>
           <button type="button" onClick={() => setAuthOpen(true)} title={auth.userId ? "Your account and rating" : "Login required for ranked live play"} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold max-w-[180px] truncate">
             {auth.userId ? `${auth.profile?.display_name ?? "Account"} · ${auth.profile?.rating ?? "—"}` : "Login"}
@@ -1882,6 +1901,17 @@ export default function App() {
         </div>
       </main>
       <footer className="text-center text-[#9A8FB5] text-xs pb-6 px-4">Isekai Inventory — Pocket-Sekai Auto Battles. Inspired by Backpack Battles-style auto-battlers. Not affiliated with Playsaurus/PlayWithFurcifer.</footer>
+      {settingsOpen && (
+        <SettingsPanel volumes={soundVolumes} muted={soundMuted} profile={auth.profile} email={auth.email}
+          onVolume={changeVolume} onToggleMute={toggleSound}
+          onLogin={() => setAuthOpen(true)} onLogout={() => void signOut()}
+          onClose={() => setSettingsOpen(false)} />
+      )}
+      {authOpen && (
+        <AuthPanel profile={auth.profile} email={auth.email}
+          onClose={() => setAuthOpen(false)}
+          onSignedIn={() => { /* session arrives via useAuthSession subscription */ }} />
+      )}
     </div>
     );
   }
@@ -1918,6 +1948,12 @@ export default function App() {
             {auth.userId ? `${auth.profile?.display_name ?? "Account"} · ${auth.profile?.rating ?? "—"}` : "Login"}
           </button>
         </div>
+
+        {/* gear (top right): settings — ESC also opens this on the main menu */}
+        <button type="button" onClick={() => setSettingsOpen(true)} title="Settings" aria-label="Settings"
+          className="absolute top-6 right-20 z-40 leading-none drop-shadow-[0_3px_0_#241B35] hover:rotate-45 transition-transform">
+          <svg className="w-9 h-9" viewBox="0 0 24 24" fill="none" stroke="#FFC94D" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5M5.2 5.2l2.5 2.5M16.3 16.3l2.5 2.5M18.8 5.2l2.5 2.5M7.7 16.3l-2.5 2.5" /></svg>
+        </button>
 
         {/* gear: toggles the how-to-play guide */}
         <button type="button" onClick={() => { setGuideOpen((v) => !v); setRecipesOpen(false); }} title="Guide"
@@ -2043,6 +2079,12 @@ export default function App() {
             onLeave={leaveArena} onClose={() => setArenaPanelOpen(false)} />
         )}
 
+        {settingsOpen && (
+          <SettingsPanel volumes={soundVolumes} muted={soundMuted} profile={auth.profile} email={auth.email}
+            onVolume={changeVolume} onToggleMute={toggleSound}
+            onLogin={() => setAuthOpen(true)} onLogout={() => void signOut()}
+            onClose={() => setSettingsOpen(false)} />
+        )}
         {authOpen && (
           <AuthPanel profile={auth.profile} email={auth.email}
             onClose={() => setAuthOpen(false)}
@@ -2576,6 +2618,12 @@ export default function App() {
           onLeave={leaveArena} onClose={() => setArenaPanelOpen(false)} />
       )}
 
+      {settingsOpen && (
+        <SettingsPanel volumes={soundVolumes} muted={soundMuted} profile={auth.profile} email={auth.email}
+          onVolume={changeVolume} onToggleMute={toggleSound}
+          onLogin={() => setAuthOpen(true)} onLogout={() => void signOut()}
+          onClose={() => setSettingsOpen(false)} />
+      )}
       {authOpen && (
         <AuthPanel profile={auth.profile} email={auth.email}
           onClose={() => setAuthOpen(false)}
