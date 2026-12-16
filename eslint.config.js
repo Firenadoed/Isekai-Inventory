@@ -29,6 +29,12 @@ export default tseslint.config(
           message:
             "useLayoutEffect is banned in product code. Use CSS, ref callbacks, or move logic into an approved framework primitive.",
         },
+        {
+          selector:
+            "Literal[value=/[\\u{1F000}-\\u{1FAFF}\\u2694]/u], TemplateElement[value.cooked=/[\\u{1F000}-\\u{1FAFF}\\u2694]/u], JSXText[value=/[\\u{1F000}-\\u{1FAFF}\\u2694]/u]",
+          message:
+            "Emojis are banned in product code. Use an inline SVG icon or a downloaded/proper asset instead (see AGENTS.md).",
+        },
       ],
     },
   },

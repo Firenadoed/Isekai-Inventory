@@ -10,8 +10,8 @@
 // offline-playable. The anon key is safe in browser code; never ship service_role.
 import { sanitizeLayout, combatantFromPlaced, PLAYER_MAX_HP } from "./items.ts";
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
+export const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
+export const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
 export const supabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
 const LOCAL_KEY = "backpack-wars:ghosts:v1";
@@ -69,7 +69,7 @@ const SEEDED_BUILDS = [
     ],
   },
   {
-    ownerName: "Glass Cannon ⚔", round: 5, rating: 1210,
+    ownerName: "Glass Cannon", round: 5, rating: 1210,
     layout: [
       p("greatsword", 0, 0), p("banana", 1, 0), p("gemshield", 2, 0),
       p("whetstone", 1, 2), p("potion", 5, 3), p("dagger", 4, 0),

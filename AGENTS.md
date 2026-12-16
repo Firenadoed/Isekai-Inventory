@@ -7,6 +7,12 @@
 - One logical change per commit where practical; write an imperative subject line summarizing the change (e.g. `Update game: …`, `Convert game engine to TypeScript`).
 - Never commit secrets: `.env.local` / Supabase `service_role` keys stay out of git (see `.gitignore` / `.env.example`). Public sound/image assets must keep their license notes (e.g. `public/assets/sounds/README-license.txt`).
 
+## No emojis
+
+- **Emojis are banned** in product code, UI text, and game text (enforced by ESLint `no-restricted-syntax` for pictograph characters — see `eslint.config.js`).
+- For visuals, use **inline SVG icons**, **existing repo assets**, or **download proper assets** instead: record the licence in the asset folder's `README-license.txt`, keep source archives uncommitted (gitignored `*.zip`), and follow the item-icon spec in `FALLBACK_ITEMS.md` (128px longest side, real transparency, pixel-art style) for item art.
+- Typographic symbols are fine (`★ ✓ ✕ → × ·`); pre-existing monochrome dingbats in battle logs (`⚡ ☠ ❄ ✨`) are grandfathered shorthand — do not add new ones, and never add color emojis.
+
 ## Codebase conventions
 
 - **TypeScript everywhere in `src/`** (strict, `tsc --noEmit` in `npm run build`): no `.js`/`.jsx` files. Import specifiers use explicit `.ts`/`.tsx` extensions. Engine types live in `src/game/items.ts` (`ItemDef`, `PlacedItem`, `CombatantDef`, …), `src/game/battle.ts` (`Battle`, `AttackEvent`, …), `src/game/liveMatch.ts` (`MatchState`, …).

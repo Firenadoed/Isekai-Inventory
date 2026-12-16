@@ -78,7 +78,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.m
 // Weaker than the cheapest real weapon (Rule Breaker dagger: 2–3 dmg/0.6s),
 // melee (blunt: triggers Spikes, can be shield-blocked), no crit/sockets.
 export const DEFAULT_ATTACK = {
-  id: "bare-hands", label: "Bare Hands", icon: "👊", asset: null,
+  id: "bare-hands", label: "Bare Hands", icon: "", asset: "/assets/items/brass-knuckles.png",
   tags: ["weapon", "blunt"],
   damage: 1, damageMin: 1, damageMax: 2,
   accuracy: 90, staminaCost: 1, sockets: 0, socketedGems: [],
@@ -347,7 +347,7 @@ function damage(b: Battle, atkSide: SideKey, amount: number, weapon: BattleWeapo
   }
   const atk = b[atkSide];
   const who = atkSide === "player" ? "You" : atk.name;
-  log(b, `${weapon ? weapon.icon + " " : ""}${who} hit ${d.name} for ${amount}.`, atkSide === "player" ? "good" : "bad");
+  log(b, `${weapon?.icon ? weapon.icon + " " : ""}${who} hit ${d.name} for ${amount}.`, atkSide === "player" ? "good" : "bad");
   if (weapon && weapon.poison > 0) {
     d.debuffs.poison += weapon.poison;
     log(b, `Poison +${weapon.poison} on ${d.name}.`, atkSide === "player" ? "good" : "bad");
