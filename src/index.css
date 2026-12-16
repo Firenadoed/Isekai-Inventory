@@ -344,6 +344,11 @@ body {
 .price-tag-shop:hover:not(:disabled) { transform: rotate(-4deg) scale(1.08); }
 .price-tag-shop:disabled { opacity: .75; cursor: not-allowed; }
 .price-tag-shop.sold { background: #9A8FB5; cursor: default; }
+.shop-card.cant-afford { opacity: .55; filter: saturate(.15); }
+.shop-card.cant-afford:hover { border-color: #8B7BB8; }
+.price-tag-shop.cant-afford {
+  background: linear-gradient(180deg, #8a4a5a, #6e3747); color: #FFD7DE; opacity: .9;
+}
 .shop-info-i {
   position: absolute; right: 8px; bottom: 8px; width: 20px; height: 20px;
   border: 1.5px solid #CFC6EC; border-radius: 999px; color: #CFC6EC;
@@ -385,6 +390,11 @@ body {
 .price-tag-shop:hover:not(:disabled) { transform: rotate(-4deg) scale(1.08); }
 .price-tag-shop:disabled { opacity: .75; cursor: not-allowed; }
 .price-tag-shop.sold { background: #9A8FB5; cursor: default; }
+.shop-card.cant-afford { opacity: .55; filter: saturate(.15); }
+.shop-card.cant-afford:hover { border-color: #8B7BB8; }
+.price-tag-shop.cant-afford {
+  background: linear-gradient(180deg, #8a4a5a, #6e3747); color: #FFD7DE; opacity: .9;
+}
 .shop-info-i {
   position: absolute; right: 8px; bottom: 8px; width: 20px; height: 20px;
   border: 1.5px solid #CFC6EC; border-radius: 999px; color: #CFC6EC;

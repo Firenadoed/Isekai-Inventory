@@ -2167,11 +2167,12 @@ export default function App() {
               {shop.map((slot, i) => {
                 const def = defById(slot.defId);
                 const effPrice = freeFirstBuyAvailable ? 0 : priceForSlot(slot);
+                const cantAfford = !slot.sold && gold < effPrice;
                 const inEquippedDeck = equippedDeckIds.has(def.id);
                 return (
                   <div key={i}
                     onMouseEnter={(ev) => showTip(def, ev, slot.sold ? null : effPrice)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}
-                    className={`shop-card ${slot.sold ? "opacity-40" : ""} ${slot.reserved && !slot.sold ? "ring-2 ring-[#FFC94D]" : ""} ${inEquippedDeck && !slot.sold ? "shadow-[0_0_0_2px_#FFC94D66]" : ""}`}
+                    className={`shop-card ${slot.sold ? "opacity-40" : ""} ${cantAfford ? "cant-afford" : ""} ${slot.reserved && !slot.sold ? "ring-2 ring-[#FFC94D]" : ""} ${inEquippedDeck && !slot.sold ? "shadow-[0_0_0_2px_#FFC94D66]" : ""}`}
                     style={{ borderColor: ({ common: "#D9D2C3", rare: "#57B8FF", epic: "#A06BFF", legendary: "#FFC94D", godly: "#FF7EB6" })[def.rarity] || "#8B7BB8" }}>
                     <div className="shop-card-icon"><ItemIcon def={def} /></div>
                     <div className="font-bold text-sm leading-tight text-[#FFF1CF]">{def.name}</div>
@@ -2186,10 +2187,10 @@ export default function App() {
                     )}
                     {slot.sold
                       ? <span className="price-tag-shop sold">Sold</span>
-                      : <button type="button" onClick={() => buy(i)} disabled={inBattle || gold < effPrice} className="price-tag-shop" title={`Buy for ${effPrice} gold`}>
+                      : <button type="button" onClick={() => buy(i)} disabled={inBattle || gold < effPrice} className={`price-tag-shop ${cantAfford ? "cant-afford" : ""}`} title={cantAfford ? `Not enough gold — costs ${effPrice}g, you have ${gold}g` : `Buy for ${effPrice} gold`}>
                           {slot.sale && effPrice > 0
-                            ? <span><s>{def.price}g</s> {effPrice}g</span>
-                            : effPrice === 0 ? "Free" : `${effPrice}g`}
+                            ? <span>{cantAfford ? "✕ " : ""}<s>{def.price}g</s> {effPrice}g</span>
+                            : effPrice === 0 ? "Free" : cantAfford ? `✕ ${effPrice}g` : `${effPrice}g`}
                         </button>}
                   </div>
                 );
