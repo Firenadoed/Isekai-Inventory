@@ -2280,9 +2280,9 @@ export default function App() {
           <div className="flex gap-3 items-start">
             {/* character portrait + stats beside the bag grid */}
             <div className="relative z-10 flex flex-col items-center gap-2 shrink-0 select-none">
-              <button type="button" onClick={() => setCharSelectOpen(true)} title={`Hero: ${selectedChar.name} — click to change`} aria-label="Change character" className="leading-none hover:scale-105 transition-transform drop-shadow-[0_5px_6px_rgba(0,0,0,0.5)]">
+              <div title={`Hero: ${selectedChar.name}`} className="leading-none drop-shadow-[0_5px_6px_rgba(0,0,0,0.5)]">
                 <CharSprite char={selectedChar} height={112} />
-              </button>
+              </div>
               <div className="plate p-3 text-sm font-semibold space-y-0.5 w-[168px]">
                 <p className="font-black text-base leading-tight">{ghostName || "Wanderer"}</p>
                 <p>Class: <b className="text-[#1E7A46]">Wanderer</b></p>
@@ -2741,9 +2741,6 @@ export default function App() {
           onVolume={changeVolume} onToggleMute={toggleSound}
           onLogin={() => setAuthOpen(true)} onLogout={() => void signOut()}
           onClose={() => setSettingsOpen(false)} />
-      )}
-      {charSelectOpen && (
-        <CharacterSelectPanel selectedId={selectedCharId} onSelect={chooseCharacter} onClose={() => setCharSelectOpen(false)} />
       )}
       {authOpen && (
         <AuthPanel profile={auth.profile} email={auth.email}
