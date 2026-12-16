@@ -9,10 +9,9 @@
 // (see .env.example and supabase/schema.sql). Without them the game is fully
 // offline-playable. The anon key is safe in browser code; never ship service_role.
 import { sanitizeLayout, combatantFromPlaced, PLAYER_MAX_HP } from "./items.ts";
+import { SUPABASE_URL, SUPABASE_ANON_KEY, supabaseConfigured } from "./supabaseClient.ts";
 
-export const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
-export const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
-export const supabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+export { SUPABASE_URL, SUPABASE_ANON_KEY, supabaseConfigured };
 
 const LOCAL_KEY = "backpack-wars:ghosts:v1";
 const OWNER_KEY = "backpack-wars:owner-id:v1";

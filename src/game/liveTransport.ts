@@ -4,7 +4,7 @@
 // - BroadcastChannelTransport: same-browser tabs/windows, no server needed —
 //   the fallback that makes live rooms work locally out of the box.
 // Both deliver the same plain-object protocol messages as liveMatch.ts.
-import { supabaseConfigured, SUPABASE_URL, SUPABASE_ANON_KEY } from "./ghosts.ts";
+import { supabaseClient, supabaseConfigured } from "./supabaseClient.ts";
 
 export interface LiveTransport {
   kind: "supabase" | "broadcast";
@@ -52,8 +52,8 @@ class BroadcastTransport implements LiveTransport {
 }
 
 async function createSupabaseTransport(code: string, playerId: string): Promise<LiveTransport> {
-  const { createClient } = await import("@supabase/supabase-js");
-  const client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+  const client = supabaseClient;
+  if (!client) throw new Error("Supabase client unavailable");
   const channel = client.channel(`live-room-${code}`, { config: { presence: { key: playerId } } });
   let msgCb: ((msg: any) => void) | null = null;
   let leaveCb: ((playerId: string) => void) | null = null;

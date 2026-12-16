@@ -34,6 +34,11 @@ import { LiveArenaSession, pairingsForRound, seedForArenaPvP, seedForArenaMonste
 import type { ArenaState } from "./game/liveArena.ts";
 import { LiveArenaPanel } from "./components/LiveArenaPanel.tsx";
 import { mulberry32 } from "./game/rng.ts";
+import { useAuthSession } from "./lib/hooks/useAuthSession.ts";
+import { fetchLeaderboard, recordArenaResult, recordLive1v1Result } from "./game/auth.ts";
+import type { Profile } from "./game/auth.ts";
+import { AuthPanel } from "./components/AuthPanel.tsx";
+import { LeaderboardPanel } from "./components/LeaderboardPanel.tsx";
 import { createLiveTransport } from "./game/liveTransport.ts";
 import type { LiveTransport } from "./game/liveTransport.ts";
 
@@ -701,6 +706,38 @@ export default function App() {
   const [opponent, setOpponent] = useState<CombatantDef>(() => makeMonster(1));
   const [opponentLoading, setOpponentLoading] = useState(false);
   const [ghostName, setGhostName] = useState("You");
+  // Account session (Supabase Auth): login gates ranked Live 1v1 / Arena
+  // when online is configured; solo modes stay guest-friendly.
+  const [authOpen, setAuthOpen] = useState(false);
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const [leaderboardRows, setLeaderboardRows] = useState<Profile[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+  const auth = useAuthSession((p) => { if (p?.display_name) setGhostName(p.display_name); });
+  const liveDisplayName = auth.profile?.display_name || ghostName || "You";
+  const requireLogin = (): boolean => {
+    if (!supabaseConfigured || auth.userId) return true;
+    setLivePanelOpen(false);
+    setArenaPanelOpen(false);
+    setAuthOpen(true);
+    setNotice("Login is required for ranked live play. Solo monster and ghost modes stay open to guests.");
+    playSfx("denied", { volume: 0.3 });
+    return false;
+  };
+  const loadLeaderboard = async (): Promise<void> => {
+    setLeaderboardLoading(true);
+    setLeaderboardError(null);
+    try {
+      const rows = await fetchLeaderboard(100);
+      setLeaderboardRows(rows);
+      if (!supabaseConfigured) setLeaderboardError("Online backend is not configured on this server.");
+    } catch {
+      setLeaderboardError("Could not load the leaderboard (is supabase/schema.sql applied?)");
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  };
+  const myLeaderboardPlace = auth.userId ? leaderboardRows.findIndex((r) => r.id === auth.userId) + 1 : 0;
   const [notice, setNotice] = useState("");
   const [screen, setScreen] = useState(() => (typeof window !== "undefined" && window.location.hash === "#game" ? "game" : "menu")); // menu | game (#game deep-link for screenshots/dev)
   const [recipesOpen, setRecipesOpen] = useState(false); // top-right recipe drawer
@@ -719,6 +756,7 @@ export default function App() {
   const liveBattleKindRef = useRef<string>("monster");
   const appliedLiveRoundRef = useRef(1);
   const resultSentAtRef = useRef<number | null>(null);
+  const liveRatingRecordedRef = useRef(false);
   const [arenaPanelOpen, setArenaPanelOpen] = useState(false);
   const [arenaUi, setArenaUi] = useState<ArenaState | null>(null);
   const [arenaTransportKind, setArenaTransportKind] = useState("");
@@ -729,6 +767,7 @@ export default function App() {
   const arenaAppliedRoundRef = useRef(1);
   const arenaBattleInfoRef = useRef<{ kind: string; partnerId: string | null; canonicalIsMe: boolean; ghostOf: string | null }>({ kind: "monster", partnerId: null, canonicalIsMe: true, ghostOf: null });
   const arenaResultSentAtRef = useRef<number | null>(null);
+  const arenaRatingRecordedRef = useRef(false);
   const updateDeckSlot = (i: number, slot: DeckSlot | null): void => {
     const slots = [...deckData.slots]; slots[i] = slot;
     setDeckData({ slots, equipped: deckData.equipped }); saveDecks(slots, deckData.equipped);
@@ -1057,12 +1096,22 @@ export default function App() {
     if (state.phase === "match-end" && prevPhase !== "match-end") {
       setPhase("result");
       playSfx(state.winnerId === state.localId ? "win" : "death");
+      if (auth.userId && !arenaRatingRecordedRef.current) {
+        arenaRatingRecordedRef.current = true;
+        const myId = auth.userId;
+        void recordArenaResult({
+          myId,
+          myName: liveDisplayName,
+          participants: arenaStandings(state).map((p) => ({ id: p.id, place: p.place })),
+        }).then((p) => { if (p) auth.setProfile(p); });
+      }
     }
     arenaPhaseRef.current = state.phase;
   };
   const syncArenaRef = useRef(syncArenaState);
   syncArenaRef.current = syncArenaState;
   const startArenaRoom = async (codeRaw: string, role: "host" | "guest", name: string): Promise<void> => {
+    if (!requireLogin()) return;
     const code = normalizeRoomCode(codeRaw);
     if (!isValidRoomCode(code)) { setNotice("Invalid room code — use 4-6 letters/digits from the shared alphabet."); return; }
     arenaTransportRef.current?.close();
@@ -1071,8 +1120,8 @@ export default function App() {
     setMatchUi(null);
     resetRunState();
     setMode("arena"); setArenaChest(null);
-    const playerId = livePlayerIdRef.current;
-    const session = new LiveArenaSession({ code, playerId, name: name || ghostName || "You", hostId: role === "host" ? playerId : undefined });
+    const playerId = auth.userId ?? livePlayerIdRef.current;
+    const session = new LiveArenaSession({ code, playerId, name: auth.profile?.display_name || name || ghostName || "You", hostId: role === "host" ? playerId : undefined });
     arenaSessionRef.current = session;
     arenaAppliedRoundRef.current = 1;
     arenaBattleRoundRef.current = 0;
@@ -1092,7 +1141,7 @@ export default function App() {
       session.dispatch(msg);
       setArenaUi({ ...session.state });
       if (isNewHello) {
-        const reply = session.hello(name || ghostName || "You");
+        const reply = session.hello(auth.profile?.display_name || name || ghostName || "You");
         if (reply) transport.send(reply);
       }
       syncArenaRef.current(session.state);
@@ -1104,8 +1153,9 @@ export default function App() {
         syncArenaRef.current(session.state);
       }
     });
-    const hello = session.hello(name || ghostName || "You");
+    const hello = session.hello(auth.profile?.display_name || name || ghostName || "You");
     if (hello) transport.send(hello);
+    arenaRatingRecordedRef.current = false;
     playSfx("confirm");
   };
   const leaveArena = (): void => {
@@ -1397,19 +1447,31 @@ export default function App() {
       battleRef.current = null;
       setPhase("result");
       playSfx(state.winnerId === state.localId ? "win" : "death");
+      if (auth.userId && !liveRatingRecordedRef.current) {
+        liveRatingRecordedRef.current = true;
+        const outcome = state.draw ? "draw" : state.winnerId === state.localId ? "win" : "loss";
+        void recordLive1v1Result({
+          myId: auth.userId,
+          oppId: state.peerId && state.peerId !== state.localId ? state.peerId : null,
+          myName: liveDisplayName,
+          oppName: state.peerName || "Opponent",
+          outcome,
+        }).then((p) => { if (p) auth.setProfile(p); });
+      }
     }
     livePhaseRef.current = state.phase;
   };
   const syncLiveRef = useRef(syncLiveState);
   syncLiveRef.current = syncLiveState;
   const startLiveRoom = async (codeRaw: string, role: "host" | "guest"): Promise<void> => {
+    if (!requireLogin()) return;
     const code = normalizeRoomCode(codeRaw);
     if (!isValidRoomCode(code)) { setNotice("Invalid room code — use 4-6 letters/digits from the shared alphabet."); return; }
     liveTransportRef.current?.close();
     resetRunState();
     battleRef.current = null; setPhase("shop");
     setMode("live"); setArenaChest(null);
-    const playerId = livePlayerIdRef.current;
+    const playerId = auth.userId ?? livePlayerIdRef.current;
     const session = new LiveMatchSession({ code, role, playerId });
     liveSessionRef.current = session;
     appliedLiveRoundRef.current = 1;
@@ -1424,7 +1486,8 @@ export default function App() {
     const transport = await createLiveTransport(code, playerId);
     liveTransportRef.current = transport;
     setLiveTransportKind(transport.kind);
-    const hello = { type: "hello", from: playerId, name: ghostName || "You" };
+    const hello = { type: "hello", from: playerId, name: liveDisplayName };
+    liveRatingRecordedRef.current = false;
     transport.onMessage((msg: any) => {
       if (msg?.type === "hello" && session.state.role === "host") transport.send(hello);
       session.dispatch(msg);
@@ -1533,7 +1596,8 @@ export default function App() {
           <li><b>Recipes:</b> When all pieces of a recipe are on your board, the game asks if you want to combine — answer Combine now, or Later and merge anytime from the Recipe Book (top bar; its badge shows how many recipes you can merge). Result goes to stash.</li>
           <li><b>Decks:</b> In the menu's Build Builder, fill 3 deck slots (your own build or a recommended deck) and equip one. Shop items that are part of your equipped deck get a ★ RECOMMENDED tag — including the components of combined items in your deck, until you've made them.</li>
           <li><b>Arena:</b> Live last-man-standing for 2-4 players (menu Arena banner → create/join a room, host starts). Synchronized rounds: monster rounds, PvP pairings every 5th round. Losing costs pool damage (round base + winner's remaining HP, like TFT); at 0 pool you're out and spectate — last alive wins. Monster-round wins open a Magic Chest in the next prep.</li>
-          <li><b>Live 1v1:</b> From the menu's Live 1v1 banner, create or join a room by code (second tab in this browser works locally; online via Supabase when configured). 15 synchronized rounds — build simultaneously, then Lock Build within 60s.</li>
+          <li><b>Live 1v1:</b> From the menu's Live 1v1 banner, create or join a room by code (second tab in this browser works locally; online via Supabase when configured). Login is required for ranked live rooms when online play is configured — solo modes stay open to guests. 15 synchronized rounds — build simultaneously, then Lock Build within 60s.</li>
+          <li><b>Leaderboard:</b> Ranked by Elo rating from live matches (header/menu button). Wins and losses count toward your account rating; arena placement is scored against the field average.</li>
           <li><b>Battle:</b> Pick a monster or ghost, then Start Battle. Stamina gates attacks; fatigue begins at 17s. No weapon placed? You fight bare-handed (1–2 dmg every 1.4s, 90% acc, 1 stamina) — weaker than any real weapon.</li>
           <li><b>Ghosts:</b> Save Ghost shares your backpack. Ctrl+1–3 saves a loadout, 1–3 restores it.</li>
         </ul>
@@ -1563,6 +1627,10 @@ export default function App() {
           <span className="font-black text-[#FFF1CF] truncate [text-shadow:0_2px_0_#241B35]">{opponent.boss ? "BOSS · " : ""}{opponent.name}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <button type="button" onClick={() => { setLeaderboardOpen(true); void loadLeaderboard(); }} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#FFC94D] text-[#FFC94D] hover:bg-[#4a3d80] font-bold">Leaderboard</button>
+          <button type="button" onClick={() => setAuthOpen(true)} title={auth.userId ? "Your account and rating" : "Login required for ranked live play"} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold max-w-[180px] truncate">
+            {auth.userId ? `${auth.profile?.display_name ?? "Account"} · ${auth.profile?.rating ?? "—"}` : "Login"}
+          </button>
           <button type="button" onClick={toggleSound} title={soundMuted ? "Unmute sounds" : "Mute sounds"} aria-label={soundMuted ? "Unmute sounds" : "Mute sounds"} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#2E2452] font-bold">{soundMuted ? (<svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16 9 6 6M22 9l-6 6"/></svg>) : (<svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.6 5.4a9 9 0 0 1 0 13.2"/></svg>)}</button>
           {screen === "game" && phase === "shop" && (
             <>
@@ -1774,6 +1842,14 @@ export default function App() {
         <div className="absolute inset-3 border-[6px] border-[#241B35]/90 rounded-lg pointer-events-none z-30" />
         <div className="absolute inset-5 border-2 border-[#FFC94D]/35 rounded-md pointer-events-none z-30" />
 
+        {/* account + leaderboard (login gates ranked live rooms when online) */}
+        <div className="absolute top-6 left-7 z-40 flex gap-2">
+          <button type="button" onClick={() => { setLeaderboardOpen(true); void loadLeaderboard(); }} className="text-sm px-3 py-1.5 rounded-lg bg-[#17102E]/85 border border-[#FFC94D] text-[#FFC94D] hover:bg-[#2E2452] font-bold">Leaderboard</button>
+          <button type="button" onClick={() => setAuthOpen(true)} title={auth.userId ? "Your account and rating" : "Login required for ranked live play"} className="text-sm px-3 py-1.5 rounded-lg bg-[#17102E]/85 border border-[#8B7BB8] hover:bg-[#2E2452] font-bold max-w-[200px] truncate">
+            {auth.userId ? `${auth.profile?.display_name ?? "Account"} · ${auth.profile?.rating ?? "—"}` : "Login"}
+          </button>
+        </div>
+
         {/* gear: toggles the how-to-play guide */}
         <button type="button" onClick={() => { setGuideOpen((v) => !v); setRecipesOpen(false); }} title="Guide"
           className="absolute top-6 right-7 z-40 leading-none drop-shadow-[0_3px_0_#241B35] hover:rotate-45 transition-transform" aria-label="How to Play">
@@ -1894,6 +1970,17 @@ export default function App() {
             onStart={startArenaMatch} onLock={lockArenaBuild}
             onRematch={() => { const s = arenaSessionRef.current; if (!s) return; const m = s.requestRematch(); if (m) arenaTransportRef.current?.send(m); setArenaUi({ ...s.state }); syncArenaRef.current(s.state); }}
             onLeave={leaveArena} onClose={() => setArenaPanelOpen(false)} />
+        )}
+
+        {authOpen && (
+          <AuthPanel profile={auth.profile} email={auth.email}
+            onClose={() => setAuthOpen(false)}
+            onSignedIn={() => { /* session arrives via useAuthSession subscription */ }} />
+        )}
+        {leaderboardOpen && (
+          <LeaderboardPanel rows={leaderboardRows} loading={leaderboardLoading} myId={auth.userId}
+            myPlace={myLeaderboardPlace > 0 ? myLeaderboardPlace : null} error={leaderboardError}
+            onRefresh={() => void loadLeaderboard()} onClose={() => setLeaderboardOpen(false)} />
         )}
 
         {guideDrawer}
@@ -2414,6 +2501,17 @@ export default function App() {
           onStart={startArenaMatch} onLock={lockArenaBuild}
           onRematch={() => { const s = arenaSessionRef.current; if (!s) return; const m = s.requestRematch(); if (m) arenaTransportRef.current?.send(m); setArenaUi({ ...s.state }); syncArenaRef.current(s.state); }}
           onLeave={leaveArena} onClose={() => setArenaPanelOpen(false)} />
+      )}
+
+      {authOpen && (
+        <AuthPanel profile={auth.profile} email={auth.email}
+          onClose={() => setAuthOpen(false)}
+          onSignedIn={() => { /* session arrives via useAuthSession subscription */ }} />
+      )}
+      {leaderboardOpen && (
+        <LeaderboardPanel rows={leaderboardRows} loading={leaderboardLoading} myId={auth.userId}
+          myPlace={myLeaderboardPlace > 0 ? myLeaderboardPlace : null} error={leaderboardError}
+          onRefresh={() => void loadLeaderboard()} onClose={() => setLeaderboardOpen(false)} />
       )}
 
       {mode === "arena" && arenaUi?.phase === "match-end" && (
