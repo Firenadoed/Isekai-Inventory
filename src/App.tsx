@@ -289,7 +289,10 @@ function HeartIcon({ filled = true, className = "w-5 h-5" }: { filled?: boolean;
   );
 }
 
-function StatPlate({ side, name, icon, buffChips = [] }: { side: { hp: number; maxHp: number; buffs?: Record<string, number>; status?: { damageReduction?: number; critResist?: number }; debuffs?: Record<string, number>; fatigue?: number; stamina?: number; maxStamina?: number; block?: number }; name: string; icon: ReactNode; buffChips?: string[] }) {
+function StatPlate({ side, name, icon, buffChips = [], speed = 1, paused = false }: { side: { hp: number; maxHp: number; buffs?: Record<string, number>; status?: { damageReduction?: number; critResist?: number }; debuffs?: Record<string, number>; fatigue?: number; stamina?: number; maxStamina?: number; block?: number }; name: string; icon: ReactNode; buffChips?: string[]; speed?: number; paused?: boolean }) {
+  const spd = Math.max(1, speed || 1);
+  const fillMs = paused ? 0 : Math.round(450 / spd);
+  const ghostMs = paused ? 0 : Math.round(1200 / spd);
   const shown = Math.max(0, Math.ceil(side.hp));
   const pct = (v: number, m: number): number => Math.max(0, Math.min(100, (v / (m || 1)) * 100));
   const buffs = [
@@ -309,15 +312,16 @@ function StatPlate({ side, name, icon, buffChips = [] }: { side: { hp: number; m
       <div className="p-2 space-y-1 text-[12px] font-semibold">
         <div className="flex items-center gap-1.5">
           <span className="w-12 shrink-0">Health</span>
-          <div className="flex-1 h-3.5 bg-black/35 rounded-full overflow-hidden border border-[#241B35]">
-            <div className="hp-fill h-full hp-bar" style={{ width: pct(shown, side.maxHp) + "%" }} />
+          <div className="flex-1 h-3.5 bg-black/35 rounded-full overflow-hidden border border-[#241B35] relative">
+            <div className="hp-ghost absolute inset-y-0 left-0 h-full" style={{ width: pct(shown, side.maxHp) + "%", transitionDuration: ghostMs + "ms" }} aria-hidden="true" />
+            <div className="hp-fill hp-bar absolute inset-y-0 left-0 h-full" style={{ width: pct(shown, side.maxHp) + "%", transitionDuration: fillMs + "ms" }} />
           </div>
           <b className="w-14 text-right">{shown}/{side.maxHp}</b>
         </div>
         <div className="flex items-center gap-1.5">
           <span className="w-12 shrink-0">Stamina</span>
           <div className="flex-1 h-3.5 bg-black/35 rounded-full overflow-hidden border border-[#241B35]">
-            <div className="hp-fill h-full stamina-bar" style={{ width: pct(stam, maxStam) + "%" }} />
+            <div className="hp-fill h-full stamina-bar" style={{ width: pct(stam, maxStam) + "%", transitionDuration: fillMs + "ms" }} />
           </div>
           <b className="w-14 text-right">⚡ {Math.floor(stam)}/{maxStam}</b>
         </div>
@@ -1759,8 +1763,8 @@ export default function App() {
   };
   const attackTarget = (ev: AttackEvent): { x: number; y: number } =>
     ev.side === "player"
-      ? relCenter(enemyCharRef, { x: 89, y: 68 })
-      : relCenter(playerCharRef, { x: 11, y: 68 });
+      ? relCenter(enemyCharRef, { x: 86, y: 68 })
+      : relCenter(playerCharRef, { x: 14, y: 68 });
   const buffsOf = (side: BattleSide): string[] => {
     const s = side.supports || {};
     const out: string[] = [];
@@ -1792,6 +1796,23 @@ export default function App() {
     const liveGuestName = matchUi?.role === "guest" ? (ghostName || "You") : (matchUi?.peerName || "Opponent");
     const playerBoardPlaced = isLivePvp && battle.player.placed?.length ? battle.player.placed : placed;
     const enemyBoardPlaced = isLivePvp && battle.enemy.placed?.length ? battle.enemy.placed : opponent.placed;
+    // Presentation-only fighter actions from existing events: hit flash/shake
+    // keyed by the latest damage floater, attacker lunge keyed by the latest
+    // attack. Remounting on the id restarts the CSS animation per event.
+    const lastAttackOf = (side: SideKey) => {
+      for (let i = battle.attacks.length - 1; i >= 0; i--) if (battle.attacks[i].side === side) return battle.attacks[i];
+      return null;
+    };
+    const fighterAction = (side: SideKey): { key: string; cls: string } => {
+      const hurt = recentHurt(side);
+      if (hurt) return { key: `h${hurt.id}`, cls: side === "player" ? "chara-hurt-p" : "chara-hurt-e" };
+      const atk = lastAttackOf(side);
+      if (atk && now - atk.createdAt < 600) return { key: `a${atk.id}`, cls: side === "player" ? "chara-lunge-p" : "chara-lunge-e" };
+      return { key: "idle", cls: "" };
+    };
+    const playerAction = fighterAction("player");
+    const enemyAction = fighterAction("enemy");
+    const animPlayState = battlePaused || battle.over ? "paused" : "running";
     return (
     <div className="min-h-screen">
       {header}
@@ -1836,13 +1857,22 @@ export default function App() {
             )}
           </div>
 
-          {/* Characters in the bottom corners */}
-          <div ref={playerCharRef} className="absolute z-20 text-center" style={{ left: "3%", bottom: "23%", width: 110 }}>
-            <span key={recentHurt("player")?.id ?? "idle-p"} className={`block leading-none chara-bob ${recentHurt("player") ? "chara-hurt" : ""}`}><img src="/assets/knight.png" alt="Your knight" className="h-28 w-28 object-contain mx-auto drop-shadow-[0_5px_6px_rgba(0,0,0,0.45)]" /></span>
+          {/* Characters: larger and closer to centre. Outer span idles (bob),
+              inner span plays the event-driven lunge/hurt animation. */}
+          <div ref={playerCharRef} className="absolute z-20 text-center" style={{ left: "7%", bottom: "23%", width: 158 }}>
+            <span className="block leading-none chara-bob" style={{ animationDuration: `${2.2 / battleSpeed}s`, animationPlayState: animPlayState }}>
+              <span key={playerAction.key} className={`block ${playerAction.cls}`} style={playerAction.cls ? { animationDuration: `${0.45 / battleSpeed}s`, animationPlayState: animPlayState } : undefined}>
+                <img src="/assets/knight.png" alt="Your knight" className="h-40 w-40 object-contain mx-auto drop-shadow-[0_5px_6px_rgba(0,0,0,0.45)]" />
+              </span>
+            </span>
             <div className="text-xl leading-none mt-1">{battle.player.weapons.slice(0, 3).map((w) => w.icon).join(" ")}</div>
           </div>
-          <div ref={enemyCharRef} className="absolute z-20 text-center" style={{ right: "3%", bottom: "23%", width: 110 }}>
-            <span key={recentHurt("enemy")?.id ?? "idle-e"} className={`block leading-none chara-bob ${recentHurt("enemy") ? "chara-hurt" : ""}`}><EnemyAvatar opponent={opponent} size={96} /></span>
+          <div ref={enemyCharRef} className="absolute z-20 text-center" style={{ right: "7%", bottom: "23%", width: 158 }}>
+            <span className="block leading-none chara-bob" style={{ animationDuration: `${2.2 / battleSpeed}s`, animationPlayState: animPlayState }}>
+              <span key={enemyAction.key} className={`block ${enemyAction.cls}`} style={enemyAction.cls ? { animationDuration: `${0.45 / battleSpeed}s`, animationPlayState: animPlayState } : undefined}>
+                <EnemyAvatar opponent={opponent} size={136} />
+              </span>
+            </span>
             <div className="text-xl leading-none mt-1">{battle.enemy.weapons.slice(0, 3).map((w) => w.icon).filter(Boolean).join(" ")}</div>
           </div>
 
@@ -1859,13 +1889,13 @@ export default function App() {
 
           {/* Floating damage / heal numbers near characters (damage numbers appear on impact) */}
           {battle.floaters.filter((f) => (f.cls === "dmg" ? now - f.createdAt > 380 && now - f.createdAt < 1400 : now - f.createdAt < 1000)).map((f) => (
-            <span key={f.id} className={`floater ${f.cls}`} style={{ left: f.left + "%", top: f.top + "%" }}>{f.text}</span>
+            <span key={f.id} className={`floater ${f.cls}`} style={{ left: f.left + "%", top: f.top + "%", animationDuration: `${1 / battleSpeed}s`, animationPlayState: animPlayState }}>{f.text}</span>
           ))}
 
           {/* Center stat plates */}
           <div className="absolute z-30 left-1/2 -translate-x-1/2 bottom-[2%] w-[min(640px,95%)] grid grid-cols-2 gap-2">
-            <StatPlate side={battle.player} name={isLivePvp ? liveHostName : `You${ghostName && ghostName !== "You" ? " · " + ghostName : ""}`} icon="" buffChips={buffsOf(battle.player)} />
-            <StatPlate side={battle.enemy} name={isLivePvp ? liveGuestName : battle.enemy.name} icon={battle.enemy.icon} buffChips={buffsOf(battle.enemy)} />
+            <StatPlate side={battle.player} name={isLivePvp ? liveHostName : `You${ghostName && ghostName !== "You" ? " · " + ghostName : ""}`} icon="" buffChips={buffsOf(battle.player)} speed={battleSpeed} paused={battlePaused || battle.over} />
+            <StatPlate side={battle.enemy} name={isLivePvp ? liveGuestName : battle.enemy.name} icon={battle.enemy.icon} buffChips={buffsOf(battle.enemy)} speed={battleSpeed} paused={battlePaused || battle.over} />
           </div>
 
           {phase === "result" && (

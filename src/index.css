@@ -137,7 +137,12 @@ body {
 .placed-item .icon.icon-mono { font-size: clamp(.55rem, 1.8vw, .95rem); }
 .placed-item .pname { font-size: clamp(.5rem, 1.6vw, .68rem); line-height: 1.05; }
 .placed-item .psize { font-size: clamp(.48rem, 1.4vw, .6rem); opacity: .75; font-weight: 600; }
-.placed-item.attacking { filter: brightness(1.55); transform: scale(1.06); z-index: 5; }
+.placed-item.attacking { filter: brightness(1.55); transform: scale(1.06); z-index: 5; animation: itemPulse .3s ease-out; }
+@keyframes itemPulse {
+  0% { transform: scale(1); filter: brightness(1); }
+  40% { transform: scale(1.18); filter: brightness(1.85); }
+  100% { transform: scale(1.06); filter: brightness(1.55); }
+}
 
 /* Battle floaters + hp bars (semantic colours stay stable — COLOR_SCHEME.md §6) */
 .floater {
@@ -149,10 +154,12 @@ body {
 .floater.poison { color: #C77DFF; }
 .floater.fatigue { color: #B3A1E6; }
 @keyframes floatUp {
-  from { opacity: 1; transform: translateY(0); }
-  to { opacity: 0; transform: translateY(-44px); }
+  from { opacity: 1; transform: translateY(6px) scale(1.35); }
+  25% { transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-44px) scale(1); }
 }
 .hp-fill { transition: width .15s ease; }
+.hp-ghost { background: #FFE39A; opacity: .5; transition: width 1.2s ease-out; }
 .hp-bar { background: linear-gradient(90deg, #FF5277, #FF7EB6); }
 .stamina-bar { background: linear-gradient(90deg, #3EE6D2, #4DE8D8); }
 .progress-bar { background: linear-gradient(90deg, #FFC94D, #FF7EB6); }
@@ -196,8 +203,27 @@ body {
 }
 .chara-bob { animation: charaBob 2.2s ease-in-out infinite; filter: drop-shadow(0 6px 6px #0007); }
 @keyframes charaBob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
-.chara-hurt { animation: charaHurt .3s ease-out; }
-@keyframes charaHurt { 0% { transform: translateX(0); } 30% { transform: translateX(-7px); } 100% { transform: translateX(0); } }
+/* Attacker lunge (toward the opponent) + target hit flash/shake, driven by
+   remounting on the latest attack/floater id in App.tsx. Transforms/opacity
+   only; duration + play-state are set inline from battle speed/pause. */
+.chara-lunge-p { animation: charaLungeP .45s ease-out; }
+.chara-lunge-e { animation: charaLungeE .45s ease-out; }
+@keyframes charaLungeP { 0% { transform: translateX(0); } 35% { transform: translateX(28px); } 100% { transform: translateX(0); } }
+@keyframes charaLungeE { 0% { transform: translateX(0); } 35% { transform: translateX(-28px); } 100% { transform: translateX(0); } }
+.chara-hurt-p { animation: charaHurtP .35s ease-out; }
+.chara-hurt-e { animation: charaHurtE .35s ease-out; }
+@keyframes charaHurtP {
+  0% { transform: translateX(0); filter: brightness(1); }
+  25% { transform: translateX(-12px); filter: brightness(2.2); }
+  60% { transform: translateX(4px); filter: brightness(1.4); }
+  100% { transform: translateX(0); filter: brightness(1); }
+}
+@keyframes charaHurtE {
+  0% { transform: translateX(0); filter: brightness(1); }
+  25% { transform: translateX(12px); filter: brightness(2.2); }
+  60% { transform: translateX(-4px); filter: brightness(1.4); }
+  100% { transform: translateX(0); filter: brightness(1); }
+}
 
 /* Flying weapon + slash impact (positions set inline as % of the stage) */
 .attack-projectile {
@@ -240,6 +266,9 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .fx-sprite, .attack-trail { animation: none !important; }
+  .chara-bob, .chara-lunge-p, .chara-lunge-e, .chara-hurt-p, .chara-hurt-e,
+  .floater, .placed-item.attacking, .attack-projectile, .impact-slash { animation: none !important; }
+  .hp-fill, .hp-ghost { transition: none !important; }
 }
 
 .shake { animation: shake .3s; }
