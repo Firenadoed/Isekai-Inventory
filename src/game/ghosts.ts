@@ -52,7 +52,7 @@ function supabaseFetch(path: string, options: SupabaseOptions = {}): Promise<Res
 }
 
 // ---------- Seeded local ghosts (always available, no backend needed) ----------
-const p = (defId: string, x: number, y: number, rot = false): { defId: string; x: number; y: number; rot: boolean } => ({ defId, x, y, rot });
+const p = (defId: string, x: number, y: number, rot = 0): { defId: string; x: number; y: number; rot: number } => ({ defId, x, y, rot });
 const SEEDED_BUILDS = [
   {
     ownerName: "Goblin King ", round: 3, rating: 1080,

@@ -28,7 +28,7 @@
 // (see CONTEXT.md section 9); the seeded engine here is designed so that a
 // server can replay any battle byte-identically.
 
-import { sanitizeLayout, placedWeapons, makeMonster } from "./items.ts";
+import { sanitizeLayout, placedWeapons, makeMonster, normalizeRot } from "./items.ts";
 import { mulberry32, seedFromString } from "./rng.ts";
 
 export interface PlayerRec { id: string; score: number; lives: number; hpFrac15: number }
@@ -132,7 +132,7 @@ export function monsterForLiveRound(code: unknown, round: number, playerId: stri
 export function buildSnapshotFromPlaced(placed: import("./items.ts").PlacedItem[]): any[] | null {
   if (!Array.isArray(placed)) return null;
   return placed.map((p) => ({
-    defId: p.defId, x: p.x | 0, y: p.y | 0, rot: !!p.rot,
+    defId: p.defId, x: p.x | 0, y: p.y | 0, rot: normalizeRot(p.rot),
     ...(((p.sockets || []).length) ? { sockets: [...(p.sockets || [])] } : {}),
   }));
 }

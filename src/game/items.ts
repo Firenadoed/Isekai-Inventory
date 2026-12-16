@@ -45,8 +45,8 @@ export interface ItemDef {
   scaling?: { tag: string; per?: number }; economy?: EconomyDef;
   [key: string]: any;
 }
-export interface PlacedItem { uid?: any; defId: string; x: number; y: number; rot: boolean; sockets?: string[] }
-export interface StashItem { uid?: any; defId: string; rot: boolean; sockets?: string[] }
+export interface PlacedItem { uid?: any; defId: string; x: number; y: number; rot: number; sockets?: string[] }
+export interface StashItem { uid?: any; defId: string; rot: number; sockets?: string[] }
 export interface ShopSlot { defId: string; sold: boolean; reserved: boolean; sale: boolean }
 export interface Recipe { result: string; components: string[]; catalysts?: string[]; note?: string }
 export interface MonsterEntry {
@@ -567,26 +567,37 @@ export const isGemDef = (def?: ItemDef | null): boolean => !!def?.gem;
 // Footprint mask: list of [dx,dy] cell offsets. Defs may carry an explicit
 // `mask` (L/T shapes); absent = the full w×h rectangle (back-compat, so every
 // pre-mask def and every old saved ghost keeps its exact footprint). Rotation
-// (boolean `rot`) rotates the offsets 90°: [dx,dy] -> [maxY-dy, dx]. For a
-// filled rectangle this reduces exactly to today's w/h swap.
-export function maskOf(def?: ItemDef | null, rot = false): Array<[number, number]> {
-  if (!def) return [];
-  const base = def.mask || (() => {
-    const cells: Array<[number, number]> = [];
-    for (let y = 0; y < def.h; y++) for (let x = 0; x < def.w; x++) cells.push([x, y]);
-    return cells;
-  })();
-  if (!rot) return base.map(([x, y]) => [x, y]);
-  const maxY = Math.max(...base.map((o) => o[1]));
-  return base.map(([x, y]) => [maxY - y, x]);
+// is in 90° steps (`rot` 0-3, applied repeatedly: [dx,dy] -> [maxY-dy, dx]);
+// legacy boolean rot (true = one step) is accepted via normalizeRot. For a
+// filled rectangle odd steps reduce exactly to the w/h swap.
+export function normalizeRot(rot: unknown): number {
+  if (rot === true) return 1;
+  if (typeof rot !== "number" || !Number.isFinite(rot)) return 0;
+  return ((Math.round(rot) % 4) + 4) % 4;
 }
 
-export const dimsOf = (def: ItemDef, rot: boolean): { w: number; h: number } => {
+export function maskOf(def?: ItemDef | null, rot: number | boolean = 0): Array<[number, number]> {
+  if (!def) return [];
+  let cells: Array<[number, number]> = def.mask || (() => {
+    const rect: Array<[number, number]> = [];
+    for (let y = 0; y < def.h; y++) for (let x = 0; x < def.w; x++) rect.push([x, y]);
+    return rect;
+  })();
+  cells = cells.map(([x, y]): [number, number] => [x, y]);
+  const steps = normalizeRot(rot);
+  for (let s = 0; s < steps; s++) {
+    const maxY = Math.max(...cells.map((o) => o[1]));
+    cells = cells.map(([x, y]): [number, number] => [maxY - y, x]);
+  }
+  return cells;
+}
+
+export const dimsOf = (def: ItemDef, rot: number | boolean): { w: number; h: number } => {
   if (def?.mask) {
     const cells = maskOf(def, rot);
     return { w: Math.max(...cells.map((c) => c[0])) + 1, h: Math.max(...cells.map((c) => c[1])) + 1 };
   }
-  return rot ? { w: def.h, h: def.w } : { w: def.w, h: def.h };
+  return normalizeRot(rot) % 2 === 1 ? { w: def.h, h: def.w } : { w: def.w, h: def.h };
 };
 // --- Gold / shop economy (Backpack Battles wiki; see CONTEXT §5) ----------
 // Gold received on entering the shop, rounds 1-18 (Game Mechanics + Gold
@@ -644,7 +655,7 @@ export function cellsOf(item: PlacedItem): Array<{ x: number; y: number }> {
   return maskOf(def, item.rot).map(([dx, dy]) => ({ x: item.x + dx, y: item.y + dy }));
 }
 
-export function canPlace(placed: PlacedItem[], defId: string, rot: boolean, x: number, y: number, ignoreUid: any = null): boolean {
+export function canPlace(placed: PlacedItem[], defId: string, rot: number | boolean, x: number, y: number, ignoreUid: any = null): boolean {
   const wanted = new Set();
   for (const [dx, dy] of maskOf(defById(defId), rot)) {
     const cx = x + dx, cy = y + dy;
@@ -677,7 +688,7 @@ export function sanitizeLayout(layout: any): PlacedItem[] | null {
     if (!raw || !defById(raw.defId)) return null;
     const sockets = sanitizeSockets(raw);
     if (!sockets) return null;
-    const item: PlacedItem = { uid: "g" + i, defId: raw.defId, x: raw.x | 0, y: raw.y | 0, rot: !!raw.rot };
+    const item: PlacedItem = { uid: "g" + i, defId: raw.defId, x: raw.x | 0, y: raw.y | 0, rot: normalizeRot(raw.rot) };
     if (sockets.length) item.sockets = sockets;
     if (!canPlace(placed, item.defId, item.rot, item.x, item.y)) return null;
     placed.push(item);
@@ -982,10 +993,10 @@ export function applyRecipe(stash: StashItem[], placed: PlacedItem[], recipe: Re
     const pi = newPlaced.findIndex((p) => p.defId === comp);
     if (pi < 0) return null;
     const [item] = newPlaced.splice(pi, 1);
-    for (const gemId of item.sockets || []) newStash.push({ uid: uidOf(), defId: gemId, rot: false });
+    for (const gemId of item.sockets || []) newStash.push({ uid: uidOf(), defId: gemId, rot: 0 });
   }
   const resultUid = uidOf();
-  newStash.push({ uid: resultUid, defId: recipe.result, rot: false });
+  newStash.push({ uid: resultUid, defId: recipe.result, rot: 0 });
   return { stash: newStash, placed: newPlaced, resultUid, resultDefId: recipe.result };
 }
 

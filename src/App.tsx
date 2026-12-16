@@ -4,9 +4,9 @@ import type { ItemDef, PlacedItem, StashItem, ShopSlot, CombatantDef, WeaponStat
 import type { Battle, BattleSide, AttackEvent, SideKey } from "./game/battle.ts";
 
 export interface HeldItem {
-  uid?: any; defId: string; rot: boolean; sockets?: string[];
+  uid?: any; defId: string; rot: number; sockets?: string[];
   source: "stash" | "backpack";
-  from: { x: number; y: number; rot: boolean; sockets?: string[] } | null;
+  from: { x: number; y: number; rot: number; sockets?: string[] } | null;
 }
 export interface AvatarOpponent {
   asset?: string | null; name?: string; monogram?: string | null; pixelArt?: boolean;
@@ -469,7 +469,7 @@ export default function App() {
     if (!target?.sockets?.[idx]) return;
     const gemId = target.sockets[idx];
     setPlaced(placed.map((p) => (p.uid === weaponUid ? { ...p, sockets: (p.sockets || []).filter((_: string, i: number) => i !== idx) } : p)));
-    setStash([...stash, { uid: uidRef.current++, defId: gemId, rot: false }]);
+    setStash([...stash, { uid: uidRef.current++, defId: gemId, rot: 0 }]);
     playSfx("unsocket", { volume: 0.35 });
   };
   const sellHeld = () => {
@@ -478,7 +478,7 @@ export default function App() {
     playSfx("sell");
     setHeld(null); setHover(null);
   };
-  const rotateHeld = () => { if (held && !inBattle) setHeld({ ...held, rot: !held.rot }); };
+  const rotateHeld = (dir = 1): void => { if (held && !inBattle) setHeld({ ...held, rot: (((held.rot + dir) % 4) + 4) % 4 }); };
   const tryPlaceAt = (x: number, y: number): void => {
     if (!held || inBattle) return;
     // A held gem placed onto a friendly weapon with a free socket sockets in.
@@ -540,7 +540,8 @@ export default function App() {
 
   const handleHeldKey = (ev: KeyboardEvent): void => {
     if (!held || inBattle) return;
-    if (ev.key === "r" || ev.key === "R") rotateHeld();
+    if (ev.key === "r" || ev.key === "R") rotateHeld(ev.shiftKey ? -1 : 1);
+    else if (ev.key === "q" || ev.key === "Q") rotateHeld(-1);
     if (ev.key === "Escape") cancelHeld();
   };
   useDocumentKeydown(!!held && !inBattle, handleHeldKey);
@@ -595,7 +596,7 @@ export default function App() {
     playSfx("buy");
     // Buying clears any reserve on the slot; the slot stays sold until rerolled.
     setShop(shop.map((s, i) => (i === idx ? { ...s, sold: true, reserved: false } : s)));
-    setStash([...stash, { uid: uidRef.current++, defId: def.id, rot: false }]);
+    setStash([...stash, { uid: uidRef.current++, defId: def.id, rot: 0 }]);
   };
   const toggleReserve = (idx: number): void => {
     if (inBattle) return;
@@ -712,7 +713,7 @@ export default function App() {
     setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
     setRound(next);
     setGold(gold + goldForRound(next) + entered.gold);
-    if (entered.gems.length) setStash([...stash, ...entered.gems.map((defId) => ({ uid: uidRef.current++, defId, rot: false }))]);
+    if (entered.gems.length) setStash([...stash, ...entered.gems.map((defId) => ({ uid: uidRef.current++, defId, rot: 0 }))]);
     if (mode === "ghost") loadGhostOpponent(); else setOpponent(makeMonster(next));
   };
 
@@ -777,7 +778,7 @@ export default function App() {
         </div>
         <ul className="space-y-2.5 text-sm leading-snug text-[#FFF1CF]">
           <li><b>Shop:</b> 3 items. Reroll replaces every non-reserved item — unwanted items and sold slots both refresh (1g x4, then 2g). Reserve an item to keep it through rerolls and into next round. Sales are half price (rounded up).</li>
-          <li><b>Bag:</b> Drag or click-place. R rotate, Esc put back. Drag a placed item onto the Stash to un-place it back into your inventory.</li>
+          <li><b>Bag:</b> Drag or click-place. Rotate a held item any way you like: R clockwise, Shift+R/Q counter-clockwise, right-click (Alt+right-click back), or the ↺/↻ buttons — L-shaped items have all 4 orientations. Esc puts back. Drag a placed item onto the Stash to un-place it back into your inventory.</li>
           <li><b>Synergies:</b> Neighbours matter. Hold a gem over a weapon to socket it; click its chip to unsocket.</li>
           <li><b>Star patterns:</b> Teal = affected, purple = in range only, blue = socket target.</li>
           <li><b>Recipes:</b> When all pieces of a recipe are on your board, the game asks if you want to combine — answer Combine now, or Later and merge anytime from the Recipe Book (top bar; its badge shows how many recipes you can merge). Result goes to stash.</li>
@@ -1091,7 +1092,7 @@ export default function App() {
   }
 
   return (
-    <div className={(dragPos ? "dragging " : "") + "prep-scene h-[100dvh] overflow-hidden flex flex-col"} onDragStart={(ev) => ev.preventDefault()}>
+    <div className={(dragPos ? "dragging " : "") + "prep-scene h-[100dvh] overflow-hidden flex flex-col"} onDragStart={(ev) => ev.preventDefault()} onContextMenu={(ev) => { if (held && !inBattle) { ev.preventDefault(); rotateHeld(ev.altKey ? -1 : 1); } }}>
       {header}
 
       <main className="grid grid-cols-1 lg:grid-cols-[280px_minmax(420px,1fr)_minmax(360px,480px)] lg:[grid-template-rows:minmax(0,1fr)] gap-5 w-full max-w-[1600px] mx-auto px-4 pb-4 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
@@ -1249,9 +1250,11 @@ export default function App() {
           {held && (
             <div className="mt-3 p-3 bg-[#3D3170] border border-dashed border-[#FFC94D] rounded-xl flex gap-2 items-center flex-wrap">
               <span>Holding: <b>{defById(held.defId).name}</b> (sell {sellPriceOf(defById(held.defId))}g)</span>
-              <button onClick={rotateHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Rotate</button>
+              <button onClick={() => rotateHeld(-1)} disabled={inBattle} title="Rotate counter-clockwise (Shift+R / Q / Alt+right-click)" className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">↺</button>
+              <button onClick={() => rotateHeld(1)} disabled={inBattle} title="Rotate clockwise (R / right-click)" className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Rotate ↻</button>
               <button onClick={sellHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Sell</button>
               <button onClick={cancelHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Put back</button>
+              <span className="text-xs text-[#CFC6EC]">R rotate · Shift+R / Q back · right-click rotate</span>
             </div>
           )}
 
