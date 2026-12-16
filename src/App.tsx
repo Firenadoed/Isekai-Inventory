@@ -72,11 +72,16 @@ function ItemIcon({ def, className = "icon" }: { def: ItemDef; className?: strin
 // Enemy avatar: licence-verified PNG when the combatant carries an `asset`
 // path, otherwise a plain-text monogram badge (no emoji fallback for
 // enemies). See public/assets/enemies/README-license.txt.
-function EnemyAvatar({ opponent, size = 96 }: { opponent?: AvatarOpponent | null; size?: number }) {
+// Only these side-view monster assets face right in their source art.
+// Flip their battle fighter image toward the player; leave portraits and
+// front-facing/already-left-facing enemies untouched.
+const RIGHT_FACING_ENEMY_ART = /\/(?:beetle-crimson|cave-beetle|cave-snake|cave-spider|goblin-rogue|ogre-crimson|oni(?:-jade|-umber|-violet)?|orc-brute|serpent-(?:azure|lime|rose|venom)|skeleton-toxic|snake-toxic|wild-boar|wolf-(?:azure|crimson|ember|venom)|zombie)\.png$/;
+function EnemyAvatar({ opponent, size = 96, facePlayer = false }: { opponent?: AvatarOpponent | null; size?: number; facePlayer?: boolean }) {
   if (opponent?.asset) {
     return <img src={opponent.asset} alt={opponent.name || "Enemy"} draggable={false}
       className="object-contain drop-shadow-lg inline-block"
-      style={{ width: size, height: size, ...(opponent.pixelArt ? { imageRendering: "pixelated" } : {}) }} />;
+      style={{ width: size, height: size, ...(opponent.pixelArt ? { imageRendering: "pixelated" } : {}),
+        ...(facePlayer && RIGHT_FACING_ENEMY_ART.test(opponent.asset) ? { transform: "scaleX(-1)" } : {}) }} />;
   }
   const mono = opponent?.monogram
     || (opponent?.name || "Enemy").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
@@ -1899,7 +1904,7 @@ export default function App() {
               <span key={enemyAction.key} className={`block ${enemyAction.cls}`} style={enemyAction.cls ? { animationDuration: `${0.45 / battleSpeed}s`, animationPlayState: animPlayState } : undefined}>
                 {battleEnemyChar
                   ? <CharSprite char={battleEnemyChar} height={136} speed={battleSpeed} paused={battlePaused || battle.over} flip className="mx-auto drop-shadow-[0_5px_6px_rgba(0,0,0,0.45)]" />
-                  : <EnemyAvatar opponent={opponent} size={136} />}
+                  : <EnemyAvatar opponent={opponent} size={136} facePlayer />}
               </span>
             </span>
             <div className="text-xl leading-none mt-1">{battle.enemy.weapons.slice(0, 3).map((w, i) => w.asset ? <img key={i} src={w.asset} alt={w.label} title={w.label} draggable={false} className="inline-block h-6 w-6 object-contain mx-0.5" /> : w.icon ? <span key={i} className="icon-mono mx-0.5">{w.icon}</span> : null)}</div>
