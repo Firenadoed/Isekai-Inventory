@@ -347,7 +347,7 @@ function damage(b: Battle, atkSide: SideKey, amount: number, weapon: BattleWeapo
   }
   const atk = b[atkSide];
   const who = atkSide === "player" ? "You" : atk.name;
-  log(b, `${weapon?.icon ? weapon.icon + " " : ""}${who} hit ${d.name} for ${amount}.`, atkSide === "player" ? "good" : "bad");
+  log(b, `${who} hit ${d.name} for ${amount}.`, atkSide === "player" ? "good" : "bad");
   if (weapon && weapon.poison > 0) {
     d.debuffs.poison += weapon.poison;
     log(b, `Poison +${weapon.poison} on ${d.name}.`, atkSide === "player" ? "good" : "bad");

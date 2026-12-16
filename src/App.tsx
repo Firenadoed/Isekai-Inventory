@@ -1874,7 +1874,7 @@ export default function App() {
                 <img src="/assets/knight.png" alt="Your knight" className="h-40 w-40 object-contain mx-auto drop-shadow-[0_5px_6px_rgba(0,0,0,0.45)]" />
               </span>
             </span>
-            <div className="text-xl leading-none mt-1">{battle.player.weapons.slice(0, 3).map((w) => w.icon).join(" ")}</div>
+            <div className="text-xl leading-none mt-1">{battle.player.weapons.slice(0, 3).map((w, i) => w.asset ? <img key={i} src={w.asset} alt={w.label} title={w.label} draggable={false} className="inline-block h-6 w-6 object-contain mx-0.5" /> : w.icon ? <span key={i} className="icon-mono mx-0.5">{w.icon}</span> : null)}</div>
           </div>
           <div ref={enemyCharRef} className="absolute z-20 text-center" style={{ right: "7%", bottom: "23%", width: 158 }}>
             <span className="block leading-none chara-bob" style={{ animationDuration: `${2.2 / battleSpeed}s`, animationPlayState: animPlayState }}>
@@ -1882,7 +1882,7 @@ export default function App() {
                 <EnemyAvatar opponent={opponent} size={136} />
               </span>
             </span>
-            <div className="text-xl leading-none mt-1">{battle.enemy.weapons.slice(0, 3).map((w) => w.icon).filter(Boolean).join(" ")}</div>
+            <div className="text-xl leading-none mt-1">{battle.enemy.weapons.slice(0, 3).map((w, i) => w.asset ? <img key={i} src={w.asset} alt={w.label} title={w.label} draggable={false} className="inline-block h-6 w-6 object-contain mx-0.5" /> : w.icon ? <span key={i} className="icon-mono mx-0.5">{w.icon}</span> : null)}</div>
           </div>
 
           {/* Flying attacks: weapon icon / effect sprite travels item -> opposing character, then impact burst */}
