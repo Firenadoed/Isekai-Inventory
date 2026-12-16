@@ -14,7 +14,7 @@ export function CharacterSelectPanel({ selectedId, onSelect, onClose }: Characte
   return (
     <div className="fixed inset-0 z-[85] flex items-center justify-center px-4">
       <div className="absolute inset-0 bg-black/65" onClick={onClose} aria-hidden="true" />
-      <div className="panel relative pointer-events-auto w-full max-w-2xl p-5 max-h-[88dvh] overflow-y-auto" role="dialog" aria-label="Choose your character">
+      <div className="relative pointer-events-auto w-full max-w-2xl p-5 max-h-[88dvh] overflow-y-auto rounded-2xl bg-[#11152B]/95 backdrop-blur-md border-2 border-[#C8A65E]/55 shadow-[0_24px_64px_rgba(0,0,0,0.85)]" role="dialog" aria-label="Choose your character">
         <div className="flex items-center justify-between gap-2 mb-1">
           <h3 className="font-black text-xl text-[#FFF1CF]">Choose your character</h3>
           <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm">Close</button>

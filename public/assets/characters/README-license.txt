@@ -51,3 +51,9 @@ blank flickering frames, uniform visual scale):
 - witch.png: rebuilt from standing-still right-facing frame 4 + 4-frame idle bob (removes horizontal stride wobble)
 - dragon.png, mahou-shoujo.png, samurai.png: flipped horizontally to face right and tightly cropped
 - knight.png, golem.png: tightly cropped and bottom-aligned to match uniform height
+
+Right-facing side-view replacements (2026-12-16, all CC0 1.0):
+- samurai.png: https://opengameart.org/content/samurai-sprites (samurai.png, row 3 right-facing standing pose + 4-frame idle bob)
+- ninja.png: https://opengameart.org/content/ninja-animated-0 (ninja-black-32x32.png, right-facing sword stance + 4-frame idle bob)
+- golem.png: https://opengameart.org/content/walking-ice-golem (walking-ice-golem-48px.png, right-facing standing frame + 4-frame idle bob)
+- mahou-shoujo.png: https://opengameart.org/content/mage-sprites-idle-and-walking (player_mage_sheet.png, row 4 right-facing 5-frame standing idle, tinted magenta/violet)

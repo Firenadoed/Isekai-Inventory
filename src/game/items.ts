@@ -640,27 +640,90 @@ const GEM_FAMILY_META: Record<GemFamily, { title: string; code: string; buffFor:
   ruby: {
     title: "Ruby", code: "R",
     buffFor: (t) => ({ damage: t, crit: +(0.08 + t * 0.04).toFixed(2) }),
-    descFor: (t) => `Loose or socketed: +${t} dmg, +${Math.round((0.08 + t * 0.04) * 100)}% Crit`,
+    descFor: (t) => `Weapon: +${t} dmg, ${15 + t * 5}% Lifesteal. Armor: +${10 + t * 5}% Healing. Loose: ${t + 1} dmg/3.5s (100% lifesteal).`,
   },
   topaz: {
     title: "Topaz", code: "T",
     buffFor: (t) => ({ accuracy: 2 + t }),
-    descFor: (t) => `Loose: +${2 + t}% Acc. Socketed: cooldown ×${[1, 0.93, 0.89, 0.85, 0.8, 0.74][t]}, +${2 + t}% Acc`,
+    descFor: (t) => `Weapon: CD ×${[1, 0.93, 0.89, 0.85, 0.8, 0.74][t]}, +${2 + t}% Acc, 25% Stun. Armor: +${15 + t * 10}% Stun Resist. Loose: +1 Luck/4s.`,
   },
   sapphire: {
     title: "Sapphire", code: "S",
     buffFor: (t) => ({ crit: +(t * 0.03).toFixed(2) }),
-    descFor: (t) => `Loose: +${t * 3}% Crit. Socketed: +${t <= 2 ? 1 : t - 1} Cold on hit, +${t * 3}% Crit`,
+    descFor: (t) => `Weapon: +${t <= 2 ? 1 : t - 1} Cold on hit, +${t * 3}% Crit. Armor: +1 Mana, +${t * 2} Block/3s. Loose: +1 Mana/4s.`,
   },
   emerald: {
     title: "Emerald", code: "E",
     buffFor: (t) => ({ poison: t }),
-    descFor: (t) => `Loose or socketed: +${t} Poison on hit`,
+    descFor: (t) => `Weapon: +${t} Poison on hit. Armor: +${t} Resist, +1 Regen/4s. Loose: +${t} Poison adj, +1 Resist.`,
   },
   amethyst: {
     title: "Amethyst", code: "A",
     buffFor: (t) => ({ damage: Math.ceil(t / 2), crit: +(0.05 + t * 0.05).toFixed(2) }),
-    descFor: (t) => `Loose or socketed: +${Math.ceil(t / 2)} dmg, +${(5 + t * 5)}% Crit`,
+    descFor: (t) => `Weapon: +${t >= 4 ? 2 : 1} Nullify & +1 Unhealing on hit. Armor: +${t} Reflect, +10% Crit Resist. Loose: +1 Unhealing/4s.`,
+  },
+};
+
+export interface SpecialGemSpec {
+  weaponDesc: string; armorDesc: string; looseDesc: string;
+  weaponStats?: { damage?: number; crit?: number; accuracy?: number; poison?: number };
+  weaponTrigger?: TriggerDef;
+  armorPassive?: PassiveDef;
+  armorTrigger?: TriggerDef;
+  looseTrigger?: TriggerDef;
+}
+export const SPECIAL_GEM_SPECS: Record<string, SpecialGemSpec> = {
+  "burning-coal": {
+    weaponDesc: "+1 Heat on hit", armorDesc: "+2 Heat & +3 Block/3s", looseDesc: "Adj +1 dmg; +1 Heat/4s",
+    weaponTrigger: { trigger: "onHit", heat: 1, internalCooldown: 1.0 },
+    armorPassive: { heat: 2 }, armorTrigger: { trigger: "onTick", interval: 3, block: 3, internalCooldown: 3 },
+    looseTrigger: { trigger: "onTick", interval: 4, heat: 1, internalCooldown: 4 },
+  },
+  "lump-of-coal": {
+    weaponDesc: "+1 dmg, +1 Heat on hit", armorDesc: "+1 Heat & +15% Stun Resist", looseDesc: "Adj +1 dmg",
+    weaponStats: { damage: 1 }, weaponTrigger: { trigger: "onHit", heat: 1, chance: 0.5, internalCooldown: 1.2 },
+    armorPassive: { heat: 1, stunResist: 0.15 },
+  },
+  "corrupted-crystal": {
+    weaponDesc: "+1 Unhealing & +1 Blind on hit", armorDesc: "+2 Reflect & +10% DR", looseDesc: "+1 Unhealing/4s",
+    weaponTrigger: { trigger: "onHit", unhealing: 1, blind: 1, internalCooldown: 1.5 },
+    armorPassive: { reflect: 2, damageReduction: 0.1 },
+    looseTrigger: { trigger: "onTick", interval: 4, unhealing: 1, internalCooldown: 4 },
+  },
+  "badger-rune": {
+    weaponDesc: "+1 Empower on hit", armorDesc: "+25% Stun Resist, +4 Block/3s", looseDesc: "+1 Empower at start",
+    weaponTrigger: { trigger: "onHit", empower: 1, chance: 0.5, internalCooldown: 1.5 },
+    armorPassive: { stunResist: 0.25 }, armorTrigger: { trigger: "onTick", interval: 3, block: 4, internalCooldown: 3 },
+    looseTrigger: { trigger: "onBattleStart", empower: 1, internalCooldown: 9999 },
+  },
+  "hawk-rune": {
+    weaponDesc: "+1 Luck & +1 Empower on crit", armorDesc: "+2 Dodge at start", looseDesc: "+1 Luck at start",
+    weaponTrigger: { trigger: "onCrit", luck: 1, empower: 1, internalCooldown: 1.5 },
+    armorPassive: { dodge: 2 },
+    looseTrigger: { trigger: "onBattleStart", luck: 1, internalCooldown: 9999 },
+  },
+  "tiger-rune": {
+    weaponDesc: "+10% Crit, +1 Heat on hit", armorDesc: "+2 Spikes at start", looseDesc: "+1 Spikes at start",
+    weaponStats: { crit: 0.1 }, weaponTrigger: { trigger: "onHit", heat: 1, internalCooldown: 1.2 },
+    armorPassive: { spikes: 2 },
+    looseTrigger: { trigger: "onBattleStart", spikes: 1, internalCooldown: 9999 },
+  },
+  "elephant-rune": {
+    weaponDesc: "35% Stun 0.5s on hit", armorDesc: "+20% Healing & +10% DR", looseDesc: "+15% Healing",
+    weaponTrigger: { trigger: "onHit", stun: 0.5, chance: 0.35, internalCooldown: 2.5 },
+    armorPassive: { healAmp: 0.2, damageReduction: 0.1 },
+  },
+  "tim": {
+    weaponDesc: "+1 Luck on crit", armorDesc: "+2 Dodge & +1 Resist", looseDesc: "+1 Dodge at start",
+    weaponTrigger: { trigger: "onCrit", luck: 1, internalCooldown: 1.0 },
+    armorPassive: { dodge: 2, resist: 1 },
+    looseTrigger: { trigger: "onBattleStart", dodge: 1, internalCooldown: 9999 },
+  },
+  "wisp": {
+    weaponDesc: "+1 Mana & +1 Blind on hit", armorDesc: "1s Invulnerable at start", looseDesc: "+1 Mana/3s",
+    weaponTrigger: { trigger: "onHit", mana: 1, blind: 1, chance: 0.5, internalCooldown: 1.5 },
+    armorPassive: { invulnAtStart: 1.0 },
+    looseTrigger: { trigger: "onTick", interval: 3, mana: 1, internalCooldown: 3 },
   },
 };
 
@@ -679,11 +742,12 @@ for (const fam of GEM_FAMILIES) {
     const id = `${tm.prefix}${fam}`;
     const existing = ITEM_DEFS.find((d) => d.id === id);
     if (existing) {
-      // Align existing Regular tier gem with the 5-tier scale.
+      // Align existing Regular tier gem with the 5-tier scale and ensure gem:true.
       existing.rarity = tm.rarity;
       existing.price = tm.price;
       existing.buff = fm.buffFor(tm.tier);
       existing.desc = fm.descFor(tm.tier);
+      existing.gem = true;
       continue;
     }
     ITEM_DEFS.push({
@@ -704,6 +768,76 @@ for (const fam of GEM_FAMILIES) {
       desc: fm.descFor(tm.tier),
     });
   }
+}
+
+// Mark all special gems as socketable and set their Weapon / Armor / Loose descriptions.
+for (const [id, spec] of Object.entries(SPECIAL_GEM_SPECS)) {
+  const def = ITEM_DEFS.find((d) => d.id === id);
+  if (!def) continue;
+  def.gem = true;
+  def.desc = `Weapon: ${spec.weaponDesc}. Armor: ${spec.armorDesc}. Loose: ${spec.looseDesc}.`;
+}
+
+// Give Armor / Shield / Defence items real gem sockets (1 for common, 2 for rare+).
+for (const def of ITEM_DEFS) {
+  if (def.type !== "weapon" && !def.isBag && (def.tags || []).includes("defence") && !def.sockets) {
+    def.sockets = def.rarity === "common" ? 1 : 2;
+  }
+}
+
+// Expand buff/debuff/combat-layer sources across iconic existing weapons, armors, shields & supports.
+const COMBAT_ARCHETYPE_UPDATES: Record<string, Partial<ItemDef>> = {
+  // Empower sources
+  "whetstone":       { passive: { star: "self", affects: ["owner"], empower: 1 }, desc: "Adjacent weapons +2 dmg; +1 Empower at battle start" },
+  "gloves-of-power": { triggers: [{ trigger: "onTick", interval: 3, empower: 1, internalCooldown: 3 }], desc: "Gain 8 Block & +1 Empower every 3s" },
+  "hero-sword":      { triggers: [{ trigger: "onHit", empower: 1, chance: 0.4, internalCooldown: 1.5 }], desc: "2-5 dmg; 40% onHit +1 Empower" },
+  "forging-hammer":  { triggers: [{ trigger: "onAttack", empower: 1, internalCooldown: 2 }], desc: "Heavy hammer; onAttack +1 Empower (2s ICD)" },
+  // Heat sources
+  "burning-sword":   { triggers: [{ trigger: "onHit", heat: 1, internalCooldown: 1.0 }], desc: "Burning blade; onHit +1 Heat" },
+  "burning-torch":   { triggers: [{ trigger: "onAttack", heat: 1, internalCooldown: 1.5 }], desc: "7-14 dmg; onAttack +1 Heat" },
+  "blazing-spear":   { triggers: [{ trigger: "onHit", heat: 2, internalCooldown: 1.2 }], desc: "2-7 dmg every 0.7s, +10% Crit; onHit +2 Heat" },
+  "sun-armor":       { passive: { star: "self", affects: ["owner"], block: 6, interval: 3, heat: 2 }, desc: "+2 Heat at start; +6 Block every 3s" },
+  "sun-shield":      { triggers: [{ trigger: "onTick", interval: 3, heat: 1, block: 5, internalCooldown: 3 }], desc: "+5 Block & +1 Heat every 3s" },
+  "flame":           { passive: { star: "self", affects: ["owner"], heat: 2 }, desc: "+2 Heat at battle start (4% faster)" },
+  // Luck sources
+  "lucky-clover":    { passive: { star: "self", affects: ["owner"], luck: 2 }, desc: "+2 Luck at battle start (+10% Accuracy)" },
+  "lucky-piggy":     { passive: { star: "self", affects: ["owner"], luck: 1 }, desc: "+1g on shop entry; +1 Luck at battle start" },
+  "fortuna-s-hope":  { triggers: [{ trigger: "onHit", luck: 1, internalCooldown: 1.5 }], desc: "Ranged bow; onHit +1 Luck" },
+  "bow":             { triggers: [{ trigger: "onHit", luck: 1, chance: 0.35, internalCooldown: 1.5 }], desc: "4-7 dmg every 1.3s; 35% onHit +1 Luck" },
+  "falcon-blade":    { triggers: [{ trigger: "onCrit", luck: 1, heat: 1, internalCooldown: 1.2 }], desc: "Swift blade; onCrit +1 Luck & +1 Heat" },
+  // Spikes sources
+  "spiked-shield":   { passive: { star: "self", affects: ["owner"], block: 4, interval: 3, blockChance: 0.25, spikes: 3 }, desc: "+3 Spikes at start; +4 Block/3s & 25% Block chance" },
+  "spiked-wall":     { passive: { star: "self", affects: ["owner"], block: 8, interval: 3, spikes: 5 }, desc: "+5 Spikes at start; +8 Block every 3s" },
+  "thorn-whip":      { triggers: [{ trigger: "onHit", spikes: 1, internalCooldown: 1.2 }], desc: "Whip; onHit +1 Spikes" },
+  "pine-protector":  { passive: { star: "self", affects: ["owner"], block: 5, interval: 3, spikes: 2, resist: 1 }, desc: "+2 Spikes & +1 Resist at start; +5 Block/3s" },
+  // Vampirism sources
+  "blood-harvester": { passive: { star: "self", affects: ["owner"], vampirism: 2 }, triggers: [{ trigger: "onHit", vampirism: 1, internalCooldown: 1.5 }], desc: "+2 Vampirism at start; onHit +1 Vampirism" },
+  "vampiric-gloves": { passive: { star: "self", affects: ["owner"], vampirism: 2, healAmp: 0.15 }, desc: "+2 Vampirism & +15% Healing at battle start" },
+  "blood-goobert":   { triggers: [{ trigger: "onTick", interval: 3, vampirism: 1, heal: 3, internalCooldown: 3 }], desc: "Every 3s: +1 Vampirism and heal 3 HP" },
+  "bloody-dagger":   { triggers: [{ trigger: "onHit", vampirism: 1, chance: 0.5, internalCooldown: 1.2 }], desc: "Fast dagger; 50% onHit +1 Vampirism" },
+  // Blind sources
+  "dark-lantern":    { triggers: [{ trigger: "onTick", interval: 3, blind: 1, internalCooldown: 3 }], desc: "Adj weapons +1 dmg; inflict +1 Blind every 3s" },
+  "moon-shield":     { passive: { star: "self", affects: ["owner"], block: 6, interval: 3, blockChance: 0.25 }, triggers: [{ trigger: "onTick", interval: 3.5, blind: 1, internalCooldown: 3.5 }], desc: "+6 Block/3s, 25% Block; inflict +1 Blind/3.5s" },
+  "moon-armor":      { passive: { star: "self", affects: ["owner"], block: 5, interval: 3, dodge: 1 }, triggers: [{ trigger: "onTick", interval: 4, blind: 1, internalCooldown: 4 }], desc: "+1 Dodge at start; +5 Block/3s & +1 Blind/4s" },
+  "jynx-staff":      { triggers: [{ trigger: "onHit", cold: 1, blind: 1, chance: 0.45, internalCooldown: 1.2 }], desc: "5-11 dmg; 45% onHit +1 Cold & +1 Blind" },
+  // Reflect, Resist, Dodge, Stun Resist, Heal Amp, Invulnerability, Stun, Nullify, Unhealing
+  "shiny-mantle":    { passive: { star: "self", affects: ["owner"], reflect: 2, resist: 2 }, desc: "+2 Reflect & +2 Resist stacks at battle start" },
+  "holy-armor":      { passive: { star: "self", affects: ["owner"], block: 6, interval: 3, resist: 2, healAmp: 0.2 }, desc: "+2 Resist, +20% Healing; +6 Block every 3s" },
+  "winged-boots":    { passive: { star: "self", affects: ["owner"], dodge: 2, heat: 1 }, desc: "+2 Dodge & +1 Heat at battle start" },
+  "leather-armor":   { passive: { star: "self", affects: ["owner"], block: 4, interval: 3, dodge: 1, stunResist: 0.2 }, desc: "+1 Dodge, +20% Stun Resist; +4 Block every 3s" },
+  "cap-of-resilience": { passive: { star: "self", affects: ["owner"], block: 8, interval: 3, critResist: 0.15, stunResist: 0.35 }, desc: "+35% Stun Resist, +15% Crit Resist; +8 Block/3s" },
+  "corrupted-armor": { passive: { star: "self", affects: ["owner"], block: 6, interval: 3, reflect: 2 }, triggers: [{ trigger: "onTick", interval: 3.5, unhealing: 1, internalCooldown: 3.5 }], desc: "+2 Reflect; +6 Block/3s & inflict +1 Unhealing/3.5s" },
+  "magitecc-armor":  { passive: { star: "self", affects: ["owner"], block: 8, interval: 3, damageReduction: 0.08, invulnAtStart: 1.5 }, desc: "1.5s Invulnerable at start; +8 Block/3s & +8% DR" },
+  "club":            { triggers: [{ trigger: "onHit", stun: 0.4, chance: 0.25, internalCooldown: 2.5 }], desc: "6-9 dmg every 1.7s; 25% onHit Stun 0.4s" },
+  "thor-s-hammer":   { triggers: [{ trigger: "onHit", stun: 0.7, chance: 0.35, internalCooldown: 2.2 }], desc: "7-14 dmg; 35% onHit Stun 0.7s" },
+  "staff-of-unhealing": { triggers: [{ trigger: "onHit", unhealing: 2, nullify: 1, internalCooldown: 1.5 }], desc: "OnHit: +2 Unhealing (-20% heal) & +1 Nullify" },
+  "null-blade":      { triggers: [{ trigger: "onHit", nullify: 1, internalCooldown: 1.2 }], desc: "OnHit: +1 Nullify (blocks opponent's next buff)" },
+  "rainbow-potion":  { triggers: [{ trigger: "onBattleStart", heal: 8, overhealToBlock: true, invuln: 1.5, reflect: 1, resist: 1, internalCooldown: 9999 }], desc: "Battle start: heal 8 (overheal->Block), 1.5s Invuln, +1 Reflect & +1 Resist" },
+};
+for (const [id, patch] of Object.entries(COMBAT_ARCHETYPE_UPDATES)) {
+  const def = ITEM_DEFS.find((d) => d.id === id);
+  if (!def) continue;
+  Object.assign(def, patch);
 }
 
 // Missing 2-of-a-kind recipe defs (Twine + Twine -> Rope, Magic Ring + Magic Ring -> Superior Ring)
@@ -1264,13 +1398,22 @@ export function weaponStats(placed: PlacedItem[], item: PlacedItem): WeaponStats
   const socketedGems = [...(item.sockets || [])];
   for (const gemId of socketedGems) {
     const info = gemInfo(gemId);
-    if (!info) continue;
-    const { family, tier } = info;
-    if (family === "ruby") { bonusDmg += tier; critRaw += 0.08 + tier * 0.04; }
-    else if (family === "topaz") { cooldownFactor *= [1, 0.93, 0.89, 0.85, 0.8, 0.74][tier]; accBonus += 2 + tier; }
-    else if (family === "sapphire") { coldOnHit += tier <= 2 ? 1 : tier - 1; critRaw += tier * 0.03; }
-    else if (family === "emerald") { poison += tier; }
-    else if (family === "amethyst") { bonusDmg += Math.ceil(tier / 2); critRaw += 0.05 + tier * 0.05; }
+    if (info) {
+      const { family, tier } = info;
+      if (family === "ruby") { bonusDmg += tier; critRaw += 0.08 + tier * 0.04; }
+      else if (family === "topaz") { cooldownFactor *= [1, 0.93, 0.89, 0.85, 0.8, 0.74][tier]; accBonus += 2 + tier; }
+      else if (family === "sapphire") { coldOnHit += tier <= 2 ? 1 : tier - 1; critRaw += tier * 0.03; }
+      else if (family === "emerald") { poison += tier; }
+      else if (family === "amethyst") { bonusDmg += Math.ceil(tier / 2); critRaw += 0.05 + tier * 0.05; }
+      continue;
+    }
+    const spec = SPECIAL_GEM_SPECS[gemId]?.weaponStats;
+    if (spec) {
+      bonusDmg += spec.damage || 0;
+      critRaw += spec.crit || 0;
+      accBonus += spec.accuracy || 0;
+      poison += spec.poison || 0;
+    }
   }
   const min = def.damageMin ?? def.damage ?? 0;
   const max = def.damageMax ?? def.damage ?? 0;
@@ -1292,11 +1435,33 @@ export function weaponStats(placed: PlacedItem[], item: PlacedItem): WeaponStats
   };
 }
 
-// Resolve every placed def's `passive` self-aura + placed bag effects.
+// Resolve every placed def's `passive` self-aura + placed bag effects +
+// armor-socketed & loose gem passives.
 export function resolveSupports(placed: PlacedItem[]): Record<string, any> {
   const supports: Record<string, any> = {
     auras: [], regenStacks: 0, totalDamageReduction: 0, totalCritResist: 0, totalBlockChance: 0,
+    totalStunResist: 0, totalHealAmp: 0, totalHealReduce: 0, invulnAtStart: 0,
+    empowerStacks: 0, heatStacks: 0, luckStacks: 0, spikesStacks: 0, vampirismStacks: 0,
+    reflectStacks: 0, resistStacks: 0, dodgeStacks: 0,
     bagStartBlock: 0, bagStartMana: 0, bagMaxStamina: 0,
+  };
+  const applyPassive = (p: PassiveDef): void => {
+    supports.regenStacks += p.regen || 0;
+    supports.empowerStacks += p.empower || 0;
+    supports.heatStacks += p.heat || 0;
+    supports.luckStacks += p.luck || 0;
+    supports.spikesStacks += p.spikes || 0;
+    supports.vampirismStacks += p.vampirism || 0;
+    supports.reflectStacks += p.reflect || 0;
+    supports.resistStacks += p.resist || 0;
+    supports.dodgeStacks += p.dodge || 0;
+    supports.totalDamageReduction += p.damageReduction || 0;
+    supports.totalCritResist += p.critResist || 0;
+    supports.totalBlockChance += p.blockChance || 0;
+    supports.totalStunResist += p.stunResist || 0;
+    supports.totalHealAmp += p.healAmp || 0;
+    supports.totalHealReduce += p.healReduce || 0;
+    supports.invulnAtStart += p.invulnAtStart || 0;
   };
   for (const item of placed) {
     const def = defById(item.defId);
@@ -1314,6 +1479,29 @@ export function resolveSupports(placed: PlacedItem[]): Record<string, any> {
       }
       continue;
     }
+    // Armor/defence-socketed gem passives (distinct from weapon-socketed effects).
+    if (def.type !== "weapon" && (item.sockets || []).length) {
+      for (const gemId of item.sockets || []) {
+        const info = gemInfo(gemId);
+        if (info) {
+          const { family, tier } = info;
+          if (family === "ruby") supports.totalHealAmp += 0.1 + tier * 0.05;
+          else if (family === "topaz") supports.totalStunResist += 0.15 + tier * 0.1;
+          else if (family === "sapphire") supports.bagStartMana += 1;
+          else if (family === "emerald") supports.resistStacks += tier;
+          else if (family === "amethyst") { supports.reflectStacks += tier; supports.totalCritResist += 0.1; }
+          continue;
+        }
+        const ap = SPECIAL_GEM_SPECS[gemId]?.armorPassive;
+        if (ap) applyPassive(ap);
+      }
+    }
+    // Loose gem passive bonuses (in backpack, not socketed).
+    if (def.gem) {
+      const info = gemInfo(def.id);
+      if (info?.family === "emerald") supports.resistStacks += 1;
+      if (def.id === "elephant-rune") supports.totalHealAmp += 0.15;
+    }
     if (!def.passive) continue;
     const passive = def.passive;
     supports[item.defId] = (supports[item.defId] || 0) + 1;
@@ -1322,10 +1510,7 @@ export function resolveSupports(placed: PlacedItem[]): Record<string, any> {
       star: passive.star ?? def.star, affects: passive.affects ?? def.affects,
       passive,
     });
-    supports.regenStacks += passive.regen || 0;
-    supports.totalDamageReduction += passive.damageReduction || 0;
-    supports.totalCritResist += passive.critResist || 0;
-    supports.totalBlockChance += passive.blockChance || 0;
+    applyPassive(passive);
     for (const [key, value] of Object.entries(passive)) {
       if (typeof value !== "number") continue;
       const cap = key[0].toUpperCase() + key.slice(1);
@@ -1353,6 +1538,20 @@ export function triggerInstancesForPlaced(placed: PlacedItem[]): TriggerInstance
       if (typeof p.heal === "number" && p.atStart)
         templates.push({ trigger: "onBattleStart", heal: p.heal, overhealToBlock: true, internalCooldown: 9999 });
     }
+    // Loose gem periodic triggers (Backpack Battles rule: loose gems trigger on their own).
+    if (def.gem) {
+      const info = gemInfo(def.id);
+      if (info) {
+        const { family, tier } = info;
+        if (family === "ruby") templates.push({ trigger: "onTick", interval: 3.5, damage: tier + 1, directLifesteal: 1, internalCooldown: 3.5 });
+        else if (family === "topaz") templates.push({ trigger: "onTick", interval: 4, luck: 1, internalCooldown: 4 });
+        else if (family === "sapphire") templates.push({ trigger: "onTick", interval: 4, mana: 1, internalCooldown: 4 });
+        else if (family === "amethyst") templates.push({ trigger: "onTick", interval: 4, unhealing: 1, internalCooldown: 4 });
+      } else {
+        const lt = SPECIAL_GEM_SPECS[def.id]?.looseTrigger;
+        if (lt) templates.push(lt);
+      }
+    }
     for (const t of templates) {
       const inst = { ...t, uid: item.uid, defId: def.id, label: def.name, icon: def.icon };
       if (speedDiv > 1 && inst.trigger === "onTick" && typeof inst.interval === "number") {
@@ -1370,12 +1569,39 @@ export function triggerInstancesForPlaced(placed: PlacedItem[]): TriggerInstance
       }
       push(inst);
     }
+    // Slot-aware socketed gem triggers (Weapon vs Armor/Defence).
+    const isWeaponHost = def.type === "weapon";
     for (const gemId of item.sockets || []) {
-      const info = gemInfo(gemId);
-      if (!info || info.family !== "sapphire") continue;
       const gdef = defById(gemId);
-      const cold = info.tier <= 2 ? 1 : info.tier - 1;
-      push({ trigger: "onHit", cold, internalCooldown: 0.5, uid: item.uid, defId: gemId, label: `${gdef.name} (socketed)`, icon: gdef.icon });
+      if (!gdef) continue;
+      const info = gemInfo(gemId);
+      if (info) {
+        const { family, tier } = info;
+        if (isWeaponHost) {
+          if (family === "ruby") {
+            push({ trigger: "onHit", lifestealPct: +(0.15 + tier * 0.05).toFixed(2), internalCooldown: 0.4, uid: item.uid, defId: gemId, label: `${gdef.name} (weapon)`, icon: gdef.icon });
+          } else if (family === "topaz") {
+            push({ trigger: "onHit", stun: +(0.3 + tier * 0.1).toFixed(2), chance: 0.25, internalCooldown: 2.5, uid: item.uid, defId: gemId, label: `${gdef.name} (weapon)`, icon: gdef.icon });
+          } else if (family === "sapphire") {
+            const cold = tier <= 2 ? 1 : tier - 1;
+            push({ trigger: "onHit", cold, internalCooldown: 0.5, uid: item.uid, defId: gemId, label: `${gdef.name} (weapon)`, icon: gdef.icon });
+          } else if (family === "amethyst") {
+            push({ trigger: "onHit", nullify: tier >= 4 ? 2 : 1, unhealing: 1, internalCooldown: 1.5, uid: item.uid, defId: gemId, label: `${gdef.name} (weapon)`, icon: gdef.icon });
+          }
+        } else {
+          if (family === "sapphire") {
+            push({ trigger: "onTick", interval: 3, block: tier * 2, internalCooldown: 3, uid: item.uid, defId: gemId, label: `${gdef.name} (armor)`, icon: gdef.icon });
+          } else if (family === "emerald") {
+            push({ trigger: "onTick", interval: 4, regen: 1, internalCooldown: 4, uid: item.uid, defId: gemId, label: `${gdef.name} (armor)`, icon: gdef.icon });
+          }
+        }
+        continue;
+      }
+      const spec = SPECIAL_GEM_SPECS[gemId];
+      const trig = isWeaponHost ? spec?.weaponTrigger : spec?.armorTrigger;
+      if (trig) {
+        push({ ...trig, uid: item.uid, defId: gemId, label: `${gdef.name} (${isWeaponHost ? "weapon" : "armor"})`, icon: gdef.icon });
+      }
     }
   }
   return instances;

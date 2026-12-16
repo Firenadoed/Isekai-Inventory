@@ -469,8 +469,8 @@ Wooden Sword, Ranger, Mage). Key facts agents should design against:
 | Weapon stats | range + accuracy + stamina + sockets | ✅ range/accuracy/stamina/real socketing landed §8+§8b |
 | Crit | 0% base, external sources, cap 100% | Ruby adjacency/socket +20%, def crit (Kusanagi/Cleaver), loose Sapphire +10% (cap 60%) + Crit Resist layer (Gem Aegis) |
 | Poison | 1/stack/2s, no decay | ✅ aligned (2s, no decay, bypasses Block/DR) |
-| Defense | block stacks + shield chance + DR% last + resists | ✅ Block stacks + shield Block-chance + DR%/CritResist + Fullness→Block; reflect/resist/dodge stacks not yet |
-| Buffs/debuffs | full stack system | ✅ containers + pipeline + trigger-engine sources (Mana/Fullness/Cold live; Empower/Heat/Luck/Spikes/Vampirism/Blind wired, few item sources yet) |
+| Defense | block stacks + shield chance + DR% last + resists | Block stacks + shield Block-chance + DR%/CritResist + Fullness→Block + Reflect/Resist/Dodge stacks + Stun/Stun Resist + Invulnerability + Nullify + Heal Amp/Reduce/Unhealing all landed 2026-12-16 |
+| Buffs/debuffs | full stack system | Full stack pipeline + rich item sources across ~38 items (Empower, Heat, Luck, Regen, Spikes, Vampirism, Mana, Fullness, Reflect, Resist, Dodge, Blind, Cold, Poison, Stun, Invulnerability, Nullify, Unhealing, Heal Amp) + slot-aware gem effects (Weapon / Armor / Loose) across all 34 gems (25 tiered + 9 special) and armor/shield socketing |
 | Economy | per-round gold/HP tables, reserve, sales | round-only gold table, carry-over, progressive reroll, reserve/lock, 10% sales + ceil-half sell, per-round rarity odds (Common 90%→20%, Epic r2, Legendary r4, Godly r6), Legendary/Godly tiers, Customer Card / Platinum Customer Card rarity upgrades, and Truck-kun Trade Offers (with Scale & Li'l Chestnut) all landed; still ours: 3 shop slots (wiki 5), flat 30 HP |
 | Recipes/sockets/classes | central systems | ✅ recipes (9, `RECIPES` + pure helpers + book UI) and real socketing landed §8b, +4 expansion recipes §8e; classes/bags not built |
 | Enemies/art | monster roster + sprites | ✅ tiered Slime→Demon Lord roster + boss rounds + 15 licensed PNGs landed §8d; wild-boar sprite landed §8j (Pixel Farm Animals, reodesuxz); roster expanded 17→85 entries with 70 new licence-verified variant/new-type sprites §8n (TrulyMalicious Set #2 CC-BY + Pixemith CC0 + Malvasol commercial), orc-brute/oni gaps filled — no monogram-only enemies remain. ✅ Item art complete §8f: all 434 defs have a PNG `asset` (46 Antahonist + 138 CC0 + 185 licence-verified pack icons §8g + 40 fallback-bundle pack icons §8j + 25 generated), zero emoji icons |
@@ -1444,6 +1444,16 @@ not finished — go back and do it before reporting.
 ```
 
 ### Changelog (newest first)
+
+### 2026-12-16 — Combat Layers (Reflect/Resist/Dodge/Stun/Invuln/Nullify/Heal), Slot-Aware Gems & Buff/Debuff Sources
+- Session/agent: main session.
+- Files: `src/game/battle.ts`, `src/game/items.ts`, `src/components/BattleStatPlate.tsx`, `src/App.tsx`, `CONTEXT.md`.
+- Behaviour:
+  - **Combat layers (`battle.ts`):** added `reflect` (bounces incoming debuffs/stuns back to attacker before Resist), `resist` (negates incoming debuff/stun), `dodge` (evades incoming hit after Accuracy), `stunTimer` (pauses weapon cooldowns & `onTick` schedules) + `stunResist` %, `invulnTimer` (prevents all damage from hits, spikes, poison, fatigue), `nullify` (blocks incoming buff gains), and the healing formula `amount × max(0, 1 + healAmp − healReduce − unhealing × 10%)` across Regen, potions, triggers, Vampirism, and Ruby lifesteal. Fixed Blind check to read attacker's `debuffs.blind`. All randomness remains seeded via `battleRng(b)`.
+  - **Slot-aware gems & armor socketing (`items.ts`, `App.tsx`):** gave armor/shield/defence items 1–2 gem sockets and enabled socketing into any item with `sockets > 0`. Marked all 25 tiered gems (5 families × 5 quality tiers, combining upward via recipes) and all 9 special gems (`burning-coal`, `lump-of-coal`, `corrupted-crystal`, `badger-rune`, `hawk-rune`, `tiger-rune`, `elephant-rune`, `tim`, `wisp`) as `gem: true` with distinct **Weapon / Armor / Loose** effects (e.g. Ruby = weapon lifesteal / armor +healing % / loose periodic dmg+lifesteal; Topaz = weapon speed+stun / armor stun resist / loose Luck; Amethyst = weapon Nullify+Unhealing / armor Reflect / loose Unhealing).
+  - **Expanded item sources & UI (`items.ts`, `BattleStatPlate.tsx`):** wired ~38 iconic weapons, armors, shields, potions, and accessories to grant Empower, Heat, Luck, Spikes, Vampirism, Blind, Reflect, Resist, Dodge, Stun, Stun Resist, Invulnerability, Nullify, Unhealing, and Heal Amp, and added inline-SVG status chips for every new status on battle stat plates.
+- Verification: `npm.cmd run lint` (0 errors), `npm.cmd run build` (`tsc --noEmit && vite build`) ✓, headless combat & gem verification suite (incl. seeded replay determinism) ✓.
+- Known issues / next: classes/subclasses and skills remain separate future systems.
 
 ### 2026-12-16 — 9×7 Bag Containers, Legendary/Godly Tiers + Round Odds, and Trade Offers
 - Session/agent: main session.

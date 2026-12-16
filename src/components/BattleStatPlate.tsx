@@ -94,6 +94,51 @@ function StatusSvg({ type }: { type: string }) {
           <path d="M10.8 2.2A5.6 5.6 0 1 0 13.8 10a4.6 4.6 0 0 1-3-7.8Z" />
         </svg>
       );
+    case "reflect":
+      return (
+        <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12.5 5.5H4.5L7 3M3.5 10.5h8L9 13" />
+        </svg>
+      );
+    case "resist":
+      return (
+        <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M8 1.8L13 4v4c0 2.9-2 5-5 6.2C5 13 3 10.9 3 8V4l5-2.2Z" />
+          <path d="M6 8l1.5 1.5L10.5 6.5" />
+        </svg>
+      );
+    case "dodge":
+      return (
+        <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+          <path d="M2.5 5h6.5M4.5 8h8M2.5 11h6.5" />
+        </svg>
+      );
+    case "invuln":
+      return (
+        <svg className={cls} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 1.5l2.2 4.5 5 .7-3.6 3.5.8 5L8 12.8 3.6 15.2l.8-5L.8 6.7l5-.7L8 1.5Z" />
+        </svg>
+      );
+    case "stun":
+      return (
+        <svg className={cls} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M9.2 1.2L3.5 9h4.1l-1 5.8L12.5 7H8.4l.8-5.8Z" />
+        </svg>
+      );
+    case "nullify":
+      return (
+        <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+          <circle cx="8" cy="8" r="5.5" />
+          <path d="M4.2 4.2l7.6 7.6" />
+        </svg>
+      );
+    case "unhealing":
+      return (
+        <svg className={cls} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+          <path d="M8 13.2S3 9.8 3 6.2a2.8 2.8 0 0 1 5-1.7A2.8 2.8 0 0 1 13 6.2c0 3.6-5 7-5 7Z" />
+          <path d="M3 13L13 3" />
+        </svg>
+      );
     default:
       return (
         <svg className={cls} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -104,7 +149,10 @@ function StatusSvg({ type }: { type: string }) {
 }
 
 export interface BattleStatPlateProps {
-  side: Pick<BattleSide, "hp" | "maxHp" | "buffs" | "status" | "debuffs" | "fatigue" | "stamina" | "maxStamina" | "block" | "blockChance">;
+  side: Pick<BattleSide, "hp" | "maxHp" | "buffs" | "status" | "debuffs" | "fatigue" | "stamina" | "maxStamina" | "block" | "blockChance"> & {
+    stunTimer?: number;
+    invulnTimer?: number;
+  };
   name: string;
   isEnemy?: boolean;
   speed?: number;
@@ -138,6 +186,9 @@ export function BattleStatPlate({ side, name, isEnemy = false, speed = 1, paused
     ["vampirism", "Vampirism", "#FF5277", "#2E2452"],
     ["mana", "Mana", "#4DE8D8", "#2E2452"],
     ["fullness", "Fullness", "#FFF1CF", "#2E2452"],
+    ["reflect", "Reflect", "#C4A0FF", "#2E2452"],
+    ["resist", "Resist", "#6EC6FF", "#2E2452"],
+    ["dodge", "Dodge", "#7EE2A8", "#2E2452"],
   ];
 
   for (const [k, label, color, bg] of buffMeta) {
@@ -145,6 +196,10 @@ export function BattleStatPlate({ side, name, isEnemy = false, speed = 1, paused
     if (v > 0) {
       chips.push({ key: `b-${k}`, label: `${label} ${v}`, value: String(v), kind: "buff", color, bg, icon: <StatusSvg type={k} /> });
     }
+  }
+  if ((side.invulnTimer || 0) > 0) {
+    const sec = (side.invulnTimer || 0).toFixed(1);
+    chips.push({ key: "b-invuln", label: `Invulnerable ${sec}s`, value: `${sec}s`, kind: "buff", color: "#FFE39A", bg: "#3A2C63", icon: <StatusSvg type="invuln" /> });
   }
   const dr = side.status?.damageReduction || 0;
   if (dr > 0) {
@@ -161,11 +216,27 @@ export function BattleStatPlate({ side, name, isEnemy = false, speed = 1, paused
     const pct = Math.round(bc * 100);
     chips.push({ key: "b-bc", label: `Block Chance ${pct}%`, value: `${pct}%`, kind: "buff", color: "#6EC6FF", bg: "#2E2452", icon: <StatusSvg type="shield" /> });
   }
+  const sr = side.status?.stunResist || 0;
+  if (sr > 0) {
+    const pct = Math.round(sr * 100);
+    chips.push({ key: "b-sr", label: `Stun Resist ${pct}%`, value: `${pct}%`, kind: "buff", color: "#FFE39A", bg: "#2E2452", icon: <StatusSvg type="resist" /> });
+  }
+  const ha = (side.status?.healAmp || 0) - (side.status?.healReduce || 0);
+  if (ha !== 0) {
+    const pct = Math.round(ha * 100);
+    chips.push({ key: "b-ha", label: `Healing ${pct > 0 ? "+" : ""}${pct}%`, value: `${pct > 0 ? "+" : ""}${pct}%`, kind: pct > 0 ? "buff" : "debuff", color: pct > 0 ? "#58D68D" : "#FF6B81", bg: "#2E2452", icon: <StatusSvg type="regen" /> });
+  }
 
+  if ((side.stunTimer || 0) > 0) {
+    const sec = (side.stunTimer || 0).toFixed(1);
+    chips.push({ key: "d-stun", label: `Stunned ${sec}s`, value: `${sec}s`, kind: "debuff", color: "#FFC94D", bg: "#5A2438", icon: <StatusSvg type="stun" /> });
+  }
   const debuffMeta: Array<[string, string, number, string, string]> = [
     ["blind", "Blind", side.debuffs?.blind || 0, "#FFF1CF", "#5B4B8A"],
     ["cold", "Cold", side.debuffs?.cold || 0, "#6EC6FF", "#1E3A5F"],
     ["poison", "Poison", side.debuffs?.poison || 0, "#E3B8FF", "#4E2375"],
+    ["nullify", "Nullify", side.debuffs?.nullify || 0, "#FF99C8", "#5A2448"],
+    ["unhealing", "Unhealing", side.debuffs?.unhealing || 0, "#FF6B81", "#5A2438"],
     ["fatigue", "Fatigue", side.fatigue || 0, "#D8CFF2", "#3A2C63"],
   ];
 

@@ -37,6 +37,8 @@ import { useInterval } from "./lib/hooks/useInterval.ts";
 import { useTimeout } from "./lib/hooks/useTimeout.ts";
 import { BattleStatPlate } from "./components/BattleStatPlate.tsx";
 import { BattleResultCard } from "./components/BattleResultCard.tsx";
+import { GameIcon } from "./components/GameIcons.tsx";
+import { PrepBuildSummary } from "./components/PrepBuildSummary.tsx";
 import AttackEffects from "./components/AttackEffects.tsx";
 import { fetchRandomGhost, saveGhost, saveMatchResult, supabaseConfigured } from "./game/ghosts.ts";
 import { LiveMatchSession, generateRoomCode, normalizeRoomCode, isValidRoomCode, roundKind, seedForPvP, seedForMonsterBattle, monsterForLiveRound, PREP_SECONDS, SOLO_PREP_SECONDS, normalizePrepSeconds, RESULT_TIMEOUT_MS } from "./game/liveMatch.ts";
@@ -917,7 +919,9 @@ export default function App() {
   const uidRef = useRef(1);
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null); // {x,y} client coords while dragging an item
   const [dragOverStash, setDragOverStash] = useState(false); // dragging over the stash drop target
+  const [dragOverSell, setDragOverSell] = useState(false); // dragging over the sell drop target
   const [dragOverTrade, setDragOverTrade] = useState(false); // dragging over Truck-kun's Trade Offer box
+  const [hoveredBoardUid, setHoveredBoardUid] = useState<string | null>(null); // hovered placed item uid for synergy highlights
   const stashDropAtRef = useRef(0); // timestamp of a drag-drop onto the stash (guards the trailing click)
   const dragRef = useRef<{ pointerId: number | null; startX: number; startY: number; moved: boolean }>({ pointerId: null, startX: 0, startY: 0, moved: false });
   const inBattle = phase === "battle";
@@ -968,7 +972,7 @@ export default function App() {
     if (!held) return;
     const h = held;
     const hdef = defById(h.defId);
-    setHeld(null); setHover(null); setDragOverStash(false); setDragOverTrade(false);
+    setHeld(null); setHover(null); setDragOverStash(false); setDragOverSell(false); setDragOverTrade(false);
     if (isBagDef(hdef)) {
       const carriedOrig = h.from?.carried ?? h.carried ?? [];
       if (h.from && canPlaceBagWithCarried(placed, h.defId, h.from.rot, h.from.x, h.from.y, carriedOrig)) {
@@ -1005,7 +1009,7 @@ export default function App() {
     }
     const sockets = h.sockets || h.from?.sockets;
     const carried = h.carried || [];
-    setHeld(null); setHover(null); setDragOverStash(false); setDragOverTrade(false);
+    setHeld(null); setHover(null); setDragOverStash(false); setDragOverSell(false); setDragOverTrade(false);
     setStash([
       ...stash,
       { uid: h.uid, defId: h.defId, rot: h.from ? h.from.rot : h.rot, ...(sockets?.length ? { sockets: [...sockets] } : {}) },
@@ -1016,6 +1020,8 @@ export default function App() {
   };
   const isOverStash = (clientX: number, clientY: number): boolean =>
     document.elementFromPoint(clientX, clientY)?.closest?.("[data-stash-drop]") != null;
+  const isOverSell = (clientX: number, clientY: number): boolean =>
+    document.elementFromPoint(clientX, clientY)?.closest?.("[data-sell-drop]") != null;
   const isOverTrade = (clientX: number, clientY: number): boolean =>
     document.elementFromPoint(clientX, clientY)?.closest?.("[data-trade-drop]") != null;
   const acceptTradeWithHeld = (): void => {
@@ -1033,7 +1039,7 @@ export default function App() {
       uid: c.item.uid, defId: c.item.defId, rot: c.item.rot,
       ...(c.item.sockets?.length ? { sockets: [...c.item.sockets] } : {}),
     }));
-    setHeld(null); setHover(null); setDragOverStash(false); setDragOverTrade(false);
+    setHeld(null); setHover(null); setDragOverStash(false); setDragOverSell(false); setDragOverTrade(false);
     setStash([
       ...stash,
       ...returnedGems,
@@ -1044,10 +1050,10 @@ export default function App() {
     playSfx("buy");
     setNotice(`Traded ${wantDef.name} for ${giveDef.name}! Check your stash.`);
   };
-  // ---------- Socketing ----------
+  // ---------- Socketing (weapons AND armor/shields with sockets > 0) ----------
   const heldIsGem = held ? isGemDef(defById(held.defId)) : false;
   const weaponAtCell = (x: number, y: number): PlacedItem | undefined =>
-    placed.find((p) => defById(p.defId).type === "weapon" && cellsOf(p).some((c) => c.x === x && c.y === y));
+    placed.find((p) => (defById(p.defId).sockets ?? 0) > 0 && cellsOf(p).some((c) => c.x === x && c.y === y));
   const canSocketInto = (item?: PlacedItem | null): boolean =>
     !!item && heldIsGem && (item.sockets || []).length < (defById(item.defId).sockets ?? 0);
   // Socket the held gem into a placed weapon (instead of placing it).
@@ -1085,7 +1091,7 @@ export default function App() {
     if (extraToStash.length) setStash((prev) => [...prev, ...extraToStash]);
     setGold(gold + sellPriceOf(hdef));
     playSfx("sell");
-    setHeld(null); setHover(null); setDragOverStash(false); setDragOverTrade(false);
+    setHeld(null); setHover(null); setDragOverStash(false); setDragOverSell(false); setDragOverTrade(false);
   };
   const rotateHeld = (dir = 1): void => {
     if (!held || inBattle) return;
@@ -1153,6 +1159,7 @@ export default function App() {
       setDragPos({ x: ev.clientX, y: ev.clientY });
       setHover(cellFromClient(ev.clientX, ev.clientY));
       setDragOverStash(isOverStash(ev.clientX, ev.clientY));
+      setDragOverSell(isOverSell(ev.clientX, ev.clientY));
       setDragOverTrade(!!tradeOffer && isOverTrade(ev.clientX, ev.clientY));
     }
   };
@@ -1160,11 +1167,16 @@ export default function App() {
     const d = dragRef.current;
     if (ev.pointerId !== d.pointerId) return;
     const wasDrag = d.moved;
-    d.moved = false; d.pointerId = null; setDragPos(null); setDragOverStash(false); setDragOverTrade(false);
+    d.moved = false; d.pointerId = null; setDragPos(null); setDragOverStash(false); setDragOverSell(false); setDragOverTrade(false);
     if (!wasDrag) return; // plain click: item stays held for click-to-place
     if (tradeOffer && isOverTrade(ev.clientX, ev.clientY)) {
       stashDropAtRef.current = Date.now();
       acceptTradeWithHeld();
+      return;
+    }
+    if (isOverSell(ev.clientX, ev.clientY)) {
+      stashDropAtRef.current = Date.now();
+      sellHeld();
       return;
     }
     if (isOverStash(ev.clientX, ev.clientY)) {
@@ -1851,48 +1863,100 @@ export default function App() {
   const socketTarget = held && hover && heldIsGem ? weaponAtCell(hover.x, hover.y) : null;
   const socketOk = socketTarget && canSocketInto(socketTarget) ? socketTarget : null;
   const socketCells = new Set(socketOk ? cellsOf(socketOk).map((c) => c.x + "," + c.y) : []);
-  // Star-pattern preview (Step 6): squares the held item's pattern would reach
-  // at the hovered position — teal = contains a valid target (affects match),
-  // purple = in range but not a valid target. Distinct from placement colours:
-  // placement validity (green/red) only paints the footprint cells themselves.
-  const starHit = new Set(), starMiss = new Set();
-  if (held && hover && !socketCells.size) {
-    const hypo = { uid: held.uid, defId: held.defId, x: hover.x, y: hover.y, rot: held.rot };
-    const hdef = defById(held.defId);
-    for (const c of starCellsOf(hypo)) {
+  // Star-pattern & synergy preview: highlights cells and connected items both
+  // while dragging/holding an item over the grid AND when hovering a placed item.
+  const bagsOnBoard = placedBags(placed);
+  const itemsOnBoard = placedItems(placed);
+  const bagCells = bagCellsOf(placed);
+  const occupied = new Set(itemsOnBoard.flatMap((p) => cellsOf(p).map((c) => c.x + "," + c.y)));
+  const starHit = new Set<string>(), starMiss = new Set<string>();
+  const synergyLinkedUids = new Set<string>();
+  const synergyLinks: Array<{ x1: number; y1: number; x2: number; y2: number; key: string }> = [];
+  const itemCenterPct = (item: { defId: string; x: number; y: number; rot: number }): { x: number; y: number } => {
+    const cs = cellsOf({ uid: 0, ...item });
+    const avgX = cs.reduce((s, c) => s + c.x + 0.5, 0) / Math.max(1, cs.length);
+    const avgY = cs.reduce((s, c) => s + c.y + 0.5, 0) / Math.max(1, cs.length);
+    return { x: (avgX / COLS) * 100, y: (avgY / ROWS) * 100 };
+  };
+  const hoveredBoardItem = !held && hoveredBoardUid != null
+    ? itemsOnBoard.find((p) => String(p.uid) === hoveredBoardUid) ?? null
+    : null;
+  const focusItem: { uid: any; defId: string; x: number; y: number; rot: number } | null =
+    held && hover && !socketCells.size
+      ? { uid: held.uid, defId: held.defId, x: hover.x, y: hover.y, rot: held.rot }
+      : hoveredBoardItem;
+  if (focusItem) {
+    const fdef = defById(focusItem.defId);
+    const fCenter = itemCenterPct(focusItem);
+    const fCells = new Set(cellsOf(focusItem).map((c) => c.x + "," + c.y));
+    // 1. Outgoing synergy: cells/items affected by focusItem's star pattern.
+    const seenOut = new Set<string>();
+    for (const c of starCellsOf(focusItem)) {
       if (c.x < 0 || c.y < 0 || c.x >= COLS || c.y >= ROWS) continue;
-      const occupant = placedItems(placed).find((p) => cellsOf(p).some((o) => o.x === c.x && o.y === c.y));
-      if (occupant && matchesAffects(defById(occupant.defId), hdef.affects)) starHit.add(c.x + "," + c.y);
-      else starMiss.add(c.x + "," + c.y);
+      const occupant = itemsOnBoard.find(
+        (p) => String(p.uid) !== String(focusItem.uid) && cellsOf(p).some((o) => o.x === c.x && o.y === c.y),
+      );
+      if (occupant && matchesAffects(defById(occupant.defId), fdef.affects)) {
+        starHit.add(c.x + "," + c.y);
+        const oKey = String(occupant.uid);
+        synergyLinkedUids.add(oKey);
+        if (!seenOut.has(oKey)) {
+          seenOut.add(oKey);
+          const oCenter = itemCenterPct(occupant);
+          synergyLinks.push({ x1: fCenter.x, y1: fCenter.y, x2: oCenter.x, y2: oCenter.y, key: `out-${oKey}` });
+        }
+      } else {
+        starMiss.add(c.x + "," + c.y);
+      }
+    }
+    // 2. Incoming synergy: placed support/modifier items whose star hits focusItem.
+    for (const other of itemsOnBoard) {
+      if (String(other.uid) === String(focusItem.uid)) continue;
+      const odef = defById(other.defId);
+      if (!odef.affects?.length || !matchesAffects(fdef, odef.affects)) continue;
+      const hitsFocus = starCellsOf(other).some((sc) => fCells.has(sc.x + "," + sc.y));
+      if (hitsFocus) {
+        const oKey = String(other.uid);
+        synergyLinkedUids.add(oKey);
+        for (const oc of cellsOf(other)) starHit.add(oc.x + "," + oc.y);
+        if (!seenOut.has(oKey)) {
+          seenOut.add(oKey);
+          const oCenter = itemCenterPct(other);
+          synergyLinks.push({ x1: oCenter.x, y1: oCenter.y, x2: fCenter.x, y2: fCenter.y, key: `in-${oKey}` });
+        }
+      }
     }
   }
+  let snapGhostValid = false;
   if (held && hover && !socketOk) {
     const hdef = defById(held.defId);
     const ok = isBagDef(hdef)
       ? canPlaceBagWithCarried(placed, held.defId, held.rot, hover.x, hover.y, held.carried || [])
       : canPlace(placed, held.defId, held.rot, hover.x, hover.y);
+    snapGhostValid = ok;
     for (const [dx, dy] of maskOf(hdef, held.rot)) {
       const x = hover.x + dx, y = hover.y + dy;
       if (x >= 0 && y >= 0 && x < COLS && y < ROWS) preview.set(x + "," + y, ok);
     }
   }
-  const bagsOnBoard = placedBags(placed);
-  const itemsOnBoard = placedItems(placed);
-  const bagCells = bagCellsOf(placed);
-  const occupied = new Set(itemsOnBoard.flatMap((p) => cellsOf(p).map((c) => c.x + "," + c.y)));
+  // Empty / nearly-empty bag pulse hint on the first unlocked free cell.
+  let firstFreeCellKey: string | null = null;
+  if (!held && !inBattle && itemsOnBoard.length <= 1) {
+    for (let y = 0; y < ROWS && !firstFreeCellKey; y++) {
+      for (let x = 0; x < COLS; x++) {
+        const k = `${x},${y}`;
+        if (bagCells.has(k) && !occupied.has(k)) {
+          firstFreeCellKey = k;
+          break;
+        }
+      }
+    }
+  }
   const currentRoundOdds = shopOddsForRound(round);
   const currentTradeChancePct = Math.round(tradeChanceForPlaced(placed) * 100);
   const enemyFlashKey = battle && !battle.over && battle.flash?.side === "enemy" && Date.now() - battle.flash.at < 300
     ? battle.flash.key : null;
 
-  const synergyLines = weapons.map((w) => {
-    const def = defById(w.defId), s = weaponStats(placed, w);
-    const bits = [];
-    if (s.bonusDmg) bits.push(`+${s.bonusDmg} dmg`);
-    if (s.poison) bits.push(`${s.poison} poison/hit`);
-    if (s.crit) bits.push(`${Math.round(s.crit * 100)}% crit`);
-    return { key: w.uid, text: `${def.icon} ${def.name}: ${weaponStatLine(s)} / ${s.cooldown}s${bits.length ? " — " + bits.join(", ") : ""}` };
-  });
   const dragDef = dragPos && held ? defById(held.defId) : null;
   const dragDims = dragDef && held ? dimsOf(dragDef, held.rot) : null;
 
@@ -2887,7 +2951,7 @@ export default function App() {
                 },
                 onClick: (ev: ReactMouseEvent) => {
                   ev.stopPropagation();
-                  if (heldIsGem && def.type === "weapon") { socketHeldInto(item.uid); return; }
+                  if (heldIsGem && (def.sockets ?? 0) > 0) { socketHeldInto(item.uid); return; }
                   if (ev.detail === 0) pickUpFromBackpack(item.uid);
                 },
               };
@@ -3051,6 +3115,9 @@ export default function App() {
               );
             })()}
             <p className="text-sm mt-1.5 leading-snug">{hoverDef.desc}</p>
+            {hoverDef.type !== "weapon" && (hoverDef.sockets ?? 0) > 0 && (
+              <p className="text-[11px] text-[#57B8FF] font-semibold mt-1">Gem sockets: {hoverDef.sockets} (armor/defence slot effects)</p>
+            )}
             {hoverDef.type === "weapon" && <p className="text-[#FFC94D] text-xs font-semibold mt-1">{weaponStatLine(hoverStats ?? hoverDef)}</p>}
             {!hoverNoPrices && <p className="text-xs text-[#D8CFF2] mt-1">Buy {hoverBuyPrice ?? hoverDef.price}g · Sell {sellPriceOf(hoverDef)}g{hoverDef.sockets ? ` · ${hoverDef.sockets} socket(s)` : ""}</p>}
           </div>

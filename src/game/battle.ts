@@ -44,6 +44,7 @@ export interface BattleSide {
   name: string; icon: string | undefined; hp: number; maxHp: number; block: number;
   stamina: number; maxStamina: number; staminaRegen: number;
   buffs: Record<string, number>; debuffs: Record<string, number>; status: Record<string, number>;
+  stunTimer: number; invulnTimer: number;
   fatigue: number; blockChance: number; weapons: BattleWeapon[];
   supports: Record<string, any>; triggers: BattleTrigger[];
   supportTimers: Record<string, number>; regenTimer: number; placed: any[]; hasFood: boolean;
@@ -134,20 +135,33 @@ function makeSide(def: CombatantDef, isPlayer: boolean): BattleSide {
   // Initial stacks come from resolved supports data (generic totals first,
   // legacy per-def keys as fallback) plus explicit def overrides.
   const buffs = {
-    empower: 0, heat: 0, luck: 0,
+    empower: s.empowerStacks || 0,
+    heat: s.heatStacks || 0,
+    luck: s.luckStacks || 0,
     regen: s.regenStacks ?? s.carrotRegen ?? (s.carrot ? s.carrot * 1 : 0),
-    spikes: 0, vampirism: 0, mana: 0, fullness: 0,
+    spikes: s.spikesStacks || 0,
+    vampirism: s.vampirismStacks || 0,
+    mana: s.bagStartMana || 0,
+    fullness: 0,
+    reflect: s.reflectStacks || 0,
+    resist: s.resistStacks || 0,
+    dodge: s.dodgeStacks || 0,
     ...(def.buffs || {}),
   };
   const debuffs = {
     blind: 0, cold: 0,
     poison: def.poison ?? 0,
+    nullify: 0,
+    unhealing: 0,
     ...(def.debuffs || {}),
   };
   const status = {
     damageReduction: s.totalDamageReduction ?? s.gemshieldDamageReduction ?? 0,
     critResist: s.totalCritResist ?? s.gemshieldCritResist ?? 0,
     blockChance: s.totalBlockChance ?? s.shieldBlockChance ?? (s.shield ? s.shield * 0.3 : 0),
+    stunResist: s.totalStunResist || 0,
+    healAmp: s.totalHealAmp || 0,
+    healReduce: s.totalHealReduce || 0,
     ...(def.status || {}),
   };
   if (typeof def.blockChance === "number") status.blockChance = def.blockChance;
@@ -167,6 +181,8 @@ function makeSide(def: CombatantDef, isPlayer: boolean): BattleSide {
     maxStamina,
     staminaRegen: def.staminaRegen ?? 1,
     buffs, debuffs, status,
+    stunTimer: 0,
+    invulnTimer: s.invulnAtStart || 0,
     fatigue: def.fatigue ?? 0,
     blockChance: status.blockChance,
     weapons,
@@ -207,11 +223,21 @@ function floater(b: Battle, side: SideKey, text: string, cls: string, meta?: { c
 }
 const otherSide = (side: SideKey): SideKey => (side === "player" ? "enemy" : "player");
 
+// Effective healing formula: amount * max(0, 1 + healAmp - healReduce - unhealing*0.10),
+// floored at 0. Applies to Regen, potions, triggers, Vampirism, and Ruby lifesteal.
+function effectiveHealAmount(s: BattleSide, rawAmount: number): number {
+  if (rawAmount <= 0) return 0;
+  const mult = Math.max(0, 1 + (s.status?.healAmp || 0) - (s.status?.healReduce || 0) - (s.debuffs?.unhealing || 0) * 0.1);
+  return Math.max(0, Math.floor(rawAmount * mult));
+}
+
 // Heal without dispatching onHeal (trigger effects use this so a heal proc
 // cannot recursively re-fire onHeal chains; ICDs cap the rest). With
 // overhealToBlock, any excess over max HP becomes Block (potion rule).
-function healInternal(b: Battle, sideKey: SideKey, amount: number, { silent = false, overhealToBlock = false }: { silent?: boolean; overhealToBlock?: boolean } = {}): { healed: number; excess: number } {
+function healInternal(b: Battle, sideKey: SideKey, rawAmount: number, { silent = false, overhealToBlock = false }: { silent?: boolean; overhealToBlock?: boolean } = {}): { healed: number; excess: number } {
   const s = b[sideKey];
+  const amount = effectiveHealAmount(s, rawAmount);
+  if (amount <= 0) return { healed: 0, excess: 0 };
   const healed = Math.min(amount, Math.max(0, s.maxHp - s.hp));
   const excess = overhealToBlock ? Math.max(0, amount - healed) : 0;
   if (healed <= 0 && excess <= 0) return { healed: 0, excess: 0 };
@@ -226,6 +252,66 @@ function heal(b: Battle, sideKey: SideKey, amount: number, silent = false): numb
   const { healed } = healInternal(b, sideKey, amount, { silent });
   if (healed > 0) fireTriggers(b, sideKey, "onHeal", { healed });
   return healed;
+}
+
+// Apply a positive buff stack; Nullify consumes 1 stack to negate incoming buff gains.
+function applyBuff(b: Battle, sideKey: SideKey, buffKey: string, amount: number): boolean {
+  if (amount <= 0) return false;
+  const s = b[sideKey];
+  if ((s.debuffs.nullify || 0) > 0) {
+    s.debuffs.nullify -= 1;
+    log(b, `Nullify blocks +${amount} ${buffKey} on ${s.name}.`, "info");
+    return false;
+  }
+  s.buffs[buffKey] = (s.buffs[buffKey] || 0) + amount;
+  return true;
+}
+
+// Apply a debuff stack; Reflect bounces it back to the source (before Resist),
+// Resist negates it (consuming 1 stack each).
+function applyDebuff(b: Battle, targetSide: SideKey, sourceSide: SideKey, debuffKey: string, amount: number): "applied" | "reflected" | "resisted" {
+  if (amount <= 0) return "resisted";
+  const target = b[targetSide];
+  const source = b[sourceSide];
+  if (targetSide !== sourceSide && (target.buffs.reflect || 0) > 0) {
+    target.buffs.reflect -= 1;
+    source.debuffs[debuffKey] = (source.debuffs[debuffKey] || 0) + amount;
+    log(b, `${target.name} reflects +${amount} ${debuffKey} back to ${source.name}!`, "info");
+    return "reflected";
+  }
+  if ((target.buffs.resist || 0) > 0) {
+    target.buffs.resist -= 1;
+    log(b, `${target.name} resists +${amount} ${debuffKey}.`, "info");
+    return "resisted";
+  }
+  target.debuffs[debuffKey] = (target.debuffs[debuffKey] || 0) + amount;
+  return "applied";
+}
+
+// Apply a timed Stun (pauses cooldowns & ticks); checks Reflect -> Resist -> Stun Resistance %.
+function applyStun(b: Battle, targetSide: SideKey, sourceSide: SideKey, duration: number): "applied" | "reflected" | "resisted" {
+  if (duration <= 0) return "resisted";
+  const target = b[targetSide];
+  const source = b[sourceSide];
+  if (targetSide !== sourceSide && (target.buffs.reflect || 0) > 0) {
+    target.buffs.reflect -= 1;
+    source.stunTimer = +(source.stunTimer + duration).toFixed(2);
+    log(b, `${target.name} reflects ${duration}s Stun back to ${source.name}!`, "info");
+    return "reflected";
+  }
+  if ((target.buffs.resist || 0) > 0) {
+    target.buffs.resist -= 1;
+    log(b, `${target.name} resists Stun.`, "info");
+    return "resisted";
+  }
+  const sr = clamp(target.status?.stunResist || 0, 0, 0.95);
+  if (sr > 0 && battleRng(b)() < sr) {
+    log(b, `${target.name}'s Stun Resistance shrugs off the stun!`, "info");
+    return "resisted";
+  }
+  target.stunTimer = +(target.stunTimer + duration).toFixed(2);
+  log(b, `${target.name} is Stunned for ${duration}s!`, targetSide === "enemy" ? "good" : "bad");
+  return "applied";
 }
 
 // Fullness: +1 per Food-effect firing (cap FULLNESS_MAX), and each new stack
@@ -261,8 +347,7 @@ function applyTriggerEffect(b: Battle, sideKey: SideKey, inst: BattleTrigger, ct
     parts.push(`spend ${inst.manaCost} Mana, +${bonus} bonus damage`);
   }
   if (inst.mana) {
-    s.buffs.mana = (s.buffs.mana || 0) + inst.mana;
-    parts.push(`+${inst.mana} Mana (now ${s.buffs.mana})`);
+    if (applyBuff(b, sideKey, "mana", inst.mana)) parts.push(`+${inst.mana} Mana (now ${s.buffs.mana})`);
   }
   if (inst.block) {
     s.block += inst.block;
@@ -272,22 +357,55 @@ function applyTriggerEffect(b: Battle, sideKey: SideKey, inst: BattleTrigger, ct
     const { healed, excess } = healInternal(b, sideKey, inst.heal, { silent: true, overhealToBlock: !!inst.overhealToBlock });
     if (healed > 0) parts.push(`heal ${healed} HP`);
     if (excess > 0) parts.push(`overheal +${excess} Block`);
-    if (healed <= 0 && excess <= 0 && !inst.overhealToBlock) return parts.length ? parts.join("; ") : null;
+    if (healed <= 0 && excess <= 0 && !inst.overhealToBlock && !inst.invuln && !inst.reflect && !inst.resist && !inst.dodge) {
+      return parts.length ? parts.join("; ") : null;
+    }
+  }
+  if (inst.lifestealPct && (ctx.dealt || 0) > 0) {
+    const raw = Math.max(1, Math.round((ctx.dealt || 0) * inst.lifestealPct));
+    const { healed } = healInternal(b, sideKey, raw, { silent: true });
+    if (healed > 0) {
+      parts.push(`lifesteal +${healed} HP`);
+      fireTriggers(b, sideKey, "onHeal", { healed });
+    }
   }
   if (inst.poison) {
-    d.debuffs.poison = (d.debuffs.poison || 0) + inst.poison;
-    parts.push(`+${inst.poison} Poison on ${d.name}`);
+    const res = applyDebuff(b, otherSide(sideKey), sideKey, "poison", inst.poison);
+    if (res === "applied") parts.push(`+${inst.poison} Poison on ${d.name}`);
   }
   if (inst.cold) {
-    d.debuffs.cold = (d.debuffs.cold || 0) + inst.cold;
-    parts.push(`+${inst.cold} Cold on ${d.name}`);
+    const res = applyDebuff(b, otherSide(sideKey), sideKey, "cold", inst.cold);
+    if (res === "applied") parts.push(`+${inst.cold} Cold on ${d.name}`);
   }
-  if (inst.regen) { s.buffs.regen = (s.buffs.regen || 0) + inst.regen; parts.push(`+${inst.regen} Regen`); }
-  if (inst.empower) { s.buffs.empower = (s.buffs.empower || 0) + inst.empower; parts.push(`+${inst.empower} Empower`); }
-  if (inst.heat) { s.buffs.heat = (s.buffs.heat || 0) + inst.heat; parts.push(`+${inst.heat} Heat`); }
-  if (inst.luck) { s.buffs.luck = (s.buffs.luck || 0) + inst.luck; parts.push(`+${inst.luck} Luck`); }
-  if (inst.vampirism) { s.buffs.vampirism = (s.buffs.vampirism || 0) + inst.vampirism; parts.push(`+${inst.vampirism} Vampirism`); }
-  if (inst.spikes) { s.buffs.spikes = (s.buffs.spikes || 0) + inst.spikes; parts.push(`+${inst.spikes} Spikes`); }
+  if (inst.blind) {
+    const res = applyDebuff(b, otherSide(sideKey), sideKey, "blind", inst.blind);
+    if (res === "applied") parts.push(`+${inst.blind} Blind on ${d.name}`);
+  }
+  if (inst.nullify) {
+    const res = applyDebuff(b, otherSide(sideKey), sideKey, "nullify", inst.nullify);
+    if (res === "applied") parts.push(`+${inst.nullify} Nullify on ${d.name}`);
+  }
+  if (inst.unhealing) {
+    const res = applyDebuff(b, otherSide(sideKey), sideKey, "unhealing", inst.unhealing);
+    if (res === "applied") parts.push(`+${inst.unhealing} Unhealing on ${d.name}`);
+  }
+  if (inst.stun) {
+    const res = applyStun(b, otherSide(sideKey), sideKey, inst.stun);
+    if (res === "applied") parts.push(`Stun ${inst.stun}s on ${d.name}`);
+  }
+  if (inst.invuln) {
+    s.invulnTimer = +(s.invulnTimer + inst.invuln).toFixed(2);
+    parts.push(`Invulnerable ${inst.invuln}s`);
+  }
+  if (inst.regen && applyBuff(b, sideKey, "regen", inst.regen)) parts.push(`+${inst.regen} Regen`);
+  if (inst.empower && applyBuff(b, sideKey, "empower", inst.empower)) parts.push(`+${inst.empower} Empower`);
+  if (inst.heat && applyBuff(b, sideKey, "heat", inst.heat)) parts.push(`+${inst.heat} Heat`);
+  if (inst.luck && applyBuff(b, sideKey, "luck", inst.luck)) parts.push(`+${inst.luck} Luck`);
+  if (inst.vampirism && applyBuff(b, sideKey, "vampirism", inst.vampirism)) parts.push(`+${inst.vampirism} Vampirism`);
+  if (inst.spikes && applyBuff(b, sideKey, "spikes", inst.spikes)) parts.push(`+${inst.spikes} Spikes`);
+  if (inst.reflect && applyBuff(b, sideKey, "reflect", inst.reflect)) parts.push(`+${inst.reflect} Reflect`);
+  if (inst.resist && applyBuff(b, sideKey, "resist", inst.resist)) parts.push(`+${inst.resist} Resist`);
+  if (inst.dodge && applyBuff(b, sideKey, "dodge", inst.dodge)) parts.push(`+${inst.dodge} Dodge`);
   if (inst.damage) {
     // Direct effect damage follows the normal pipeline against the opponent.
     parts.push(`effect damage ${inst.damage}`);
@@ -317,16 +435,23 @@ export function fireTriggers(b: Battle, sideKey: SideKey, triggerName: string, c
     inst.fired += 1;
     log(b, `✨ ${inst.label} procs (${triggerName}): ${desc}.`, sideKey === "player" ? "good" : "bad");
     if (typeof applied === "object" && applied.directDamage) {
-      damage(b, sideKey, applied.directDamage, null);
+      const dealt = damage(b, sideKey, applied.directDamage, null);
+      if (dealt > 0 && inst.directLifesteal) {
+        heal(b, sideKey, Math.max(1, Math.round(dealt * inst.directLifesteal)), true);
+      }
     }
   }
   return ctx;
 }
 
-// Returns actual HP damage dealt (after Block + Damage Reduction).
+// Returns actual HP damage dealt (after Invulnerability + Block + Damage Reduction).
 function damage(b: Battle, atkSide: SideKey, amount: number, weapon: BattleWeapon | null, isCrit = false): number {
   const defSide = otherSide(atkSide);
   const d = b[defSide];
+  if (d.invulnTimer > 0) {
+    log(b, `${d.name} is Invulnerable — takes 0 damage!`, "info");
+    return 0;
+  }
   let remaining = amount;
   if (d.block > 0 && remaining > 0) {
     const blocked = Math.min(d.block, remaining);
@@ -352,8 +477,10 @@ function damage(b: Battle, atkSide: SideKey, amount: number, weapon: BattleWeapo
   const who = atkSide === "player" ? "You" : atk.name;
   log(b, `${who} hit ${d.name} for ${amount}.`, atkSide === "player" ? "good" : "bad");
   if (weapon && weapon.poison > 0) {
-    d.debuffs.poison += weapon.poison;
-    log(b, `Poison +${weapon.poison} on ${d.name}.`, atkSide === "player" ? "good" : "bad");
+    const res = applyDebuff(b, defSide, atkSide, "poison", weapon.poison);
+    if (res === "applied") {
+      log(b, `Poison +${weapon.poison} on ${d.name}.`, atkSide === "player" ? "good" : "bad");
+    }
     // Banana/platter poison is a Food effect firing -> Fullness + onEat.
     registerFoodEffect(b, atkSide, `${weapon.label}'s poison`);
   }
@@ -373,14 +500,23 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
   if (def.hp <= 0) return;
 
   atk.stamina = Math.min(atk.maxStamina, atk.stamina + atk.staminaRegen * dt);
-
-  // Scheduled self-aura ticks (shield/gem Block, crystal/spellbook Mana):
-  // each onTick instance fires when its own schedule comes due.
-  for (const inst of atk.triggers || []) {
-    if (inst.trigger !== "onTick") continue;
-    if (b.elapsed >= inst.nextAt - 1e-9) {
-      fireTriggers(b, atkSide, "onTick", { uid: inst.uid });
-      inst.nextAt = b.elapsed + (inst.interval || 1);
+  if (atk.invulnTimer > 0) atk.invulnTimer = Math.max(0, +(atk.invulnTimer - dt).toFixed(3));
+  const isStunned = atk.stunTimer > 0;
+  if (isStunned) {
+    atk.stunTimer = Math.max(0, +(atk.stunTimer - dt).toFixed(3));
+    // Stun pauses all weapon cooldowns and scheduled onTick item activations.
+    for (const inst of atk.triggers || []) {
+      if (inst.trigger === "onTick") inst.nextAt += dt;
+    }
+  } else {
+    // Scheduled self-aura ticks (shield/gem Block, crystal/spellbook Mana):
+    // each onTick instance fires when its own schedule comes due.
+    for (const inst of atk.triggers || []) {
+      if (inst.trigger !== "onTick") continue;
+      if (b.elapsed >= inst.nextAt - 1e-9) {
+        fireTriggers(b, atkSide, "onTick", { uid: inst.uid });
+        inst.nextAt = b.elapsed + (inst.interval || 1);
+      }
     }
   }
 
@@ -396,6 +532,8 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
       if (healed > 0) fireTriggers(b, atkSide, "onHeal", { healed });
     }
   }
+
+  if (isStunned) return;
 
   for (const w of atk.weapons) {
     w.timer -= dt;
@@ -422,8 +560,8 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
     const eff = effectForWeapon(w);
     const effectKind = eff.kind, effectElement = eff.element;
 
-    // Accuracy roll. A miss procs no onHit/onCrit.
-    const hitChance = clamp((w.accuracy ?? 100) + (atk.buffs.luck || 0) * 5 - (def.debuffs.blind || 0) * 5, 0, 100);
+    // Accuracy roll (attacker's Luck raises, attacker's Blind lowers). A miss procs no onHit/onCrit.
+    const hitChance = clamp((w.accuracy ?? 100) + (atk.buffs.luck || 0) * 5 - (atk.debuffs.blind || 0) * 5, 0, 100);
     const isHit = battleRng(b)() * 100 < hitChance;
     if (!isHit) {
       b.attacks.push({
@@ -432,6 +570,18 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
         dmg: 0, crit: false, miss: true, effectKind, effectElement, createdAt: Date.now(),
       });
       log(b, `${atk.name}'s ${w.label} misses ${def.name}.`, atkSide === "player" ? "good" : "bad");
+      continue;
+    }
+
+    // Dodge stacks: consume 1 stack on defender to completely evade the hit.
+    if ((def.buffs.dodge || 0) > 0) {
+      def.buffs.dodge -= 1;
+      b.attacks.push({
+        id: b.nextFloaterId++, side: atkSide, key: w.key, icon: w.icon, label: w.label, asset: w.asset || null,
+        wid: w.id || null, tags: w.tags || [],
+        dmg: 0, crit: false, miss: true, effectKind, effectElement, createdAt: Date.now(),
+      });
+      log(b, `${def.name} dodges ${atk.name}'s ${w.label}!`, "info");
       continue;
     }
 
@@ -475,8 +625,8 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
     // Cold from its synthetic instance; a hand-built weapon.cold with no
     // sapphire instance still applies Cold here).
     if ((w.cold || 0) > 0 && !(atk.triggers || []).some((t) => t.trigger === "onHit" && t.cold && String(t.uid) === String(w.key))) {
-      def.debuffs.cold = (def.debuffs.cold || 0) + w.cold;
-      log(b, `❄Cold +${w.cold} on ${def.name}.`, atkSide === "player" ? "good" : "bad");
+      const res = applyDebuff(b, defSide, atkSide, "cold", w.cold);
+      if (res === "applied") log(b, `❄Cold +${w.cold} on ${def.name}.`, atkSide === "player" ? "good" : "bad");
     }
     fireTriggers(b, atkSide, "onHit", { weaponKey: w.key, weapon: w, dealt });
 
@@ -484,7 +634,7 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
       if ((atk.buffs.vampirism || 0) > 0) {
         heal(b, atkSide, Math.min(atk.buffs.vampirism, dealt), true);
       }
-      if ((def.buffs.spikes || 0) > 0 && !w.ranged) {
+      if ((def.buffs.spikes || 0) > 0 && !w.ranged && atk.invulnTimer <= 0) {
         const spike = Math.min(def.buffs.spikes, dealt);
         atk.hp -= spike;
         floater(b, atkSide, "-" + spike, "dmg", { amount: spike });
@@ -550,7 +700,7 @@ export function tickBattle(b?: Battle | null): string | null {
       for (const side of ["enemy", "player"] as SideKey[]) {
         const c = b[side];
         const d = c.debuffs.poison || 0;
-        if (d > 0 && c.hp > 0) {
+        if (d > 0 && c.hp > 0 && c.invulnTimer <= 0) {
           c.hp -= d;
           floater(b, side, "-" + d, "poison");
           log(b, `☠Poison deals ${d} to ${c.name}.`, side === "enemy" ? "good" : "bad");
@@ -571,9 +721,11 @@ export function tickBattle(b?: Battle | null): string | null {
           const c = b[side];
           if (c.hp <= 0) continue;
           c.fatigue = c.fatigue + Math.floor(c.fatigue / divisor) + 1;
-          c.hp -= c.fatigue;
-          floater(b, side, "-" + c.fatigue, "fatigue");
-          log(b, `Fatigue deals ${c.fatigue} to ${c.name}.`, side === "enemy" ? "good" : "bad");
+          if (c.invulnTimer <= 0) {
+            c.hp -= c.fatigue;
+            floater(b, side, "-" + c.fatigue, "fatigue");
+            log(b, `Fatigue deals ${c.fatigue} to ${c.name}.`, side === "enemy" ? "good" : "bad");
+          }
         }
       }
     }
