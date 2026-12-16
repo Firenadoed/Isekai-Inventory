@@ -33,7 +33,11 @@ star-cream parchment UI. Full palette in `COLOR_SCHEME.md`; tokens live in
    slots refill, unwanted unsold items are replaced — Reserve is how you keep
    a liked item): 1g for the first four rerolls of a round, then 2g.
 2. **Backpack** — click a stash item to pick it up, click a highlighted cell to
-   place it on the 6×4 grid. `R` rotates, `Esc` puts it back. Click a placed
+   place it on the 6×4 grid. Items come in varied footprints — 1×1 dominoes,
+   1×3 lines, solid 2×2 blocks (shields/heavy weapons), L-trominoes and a few
+   big 2×3/3×2 pieces — so shapes interlock creatively. Hold an item and
+   rotate it into any of its 4 orientations (`R` clockwise, `Shift+R`/`Q`
+   counter-clockwise, right-click also rotates; `Esc` puts it back). Click a placed
    item to move it; sell the held item for half its price rounded up
    (e.g. a 5g item sells for 3g). Bunch of Coins is the exception: it always
    sells for a flat 5g.

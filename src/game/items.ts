@@ -544,6 +544,48 @@ export const ITEM_DEFS: ItemDef[] = [
     {"id":"winged-helm","name":"Winged Helm","icon":"WH","w":1,"h":2,"price":6,"rarity":"rare","type":"support","tags":["defence","support"],"star":"self","affects":["owner"],"desc":"Gain 5 Block every 2.5s","asset":"/assets/items/winged-helm.png","passive":{"star":"self","affects":["owner"],"block":5,"interval":2.5}},
 ];
 
+// --- Footprint variety pass ---------------------------------------------------
+// Most 2x2 rects become L-trominoes (4 orientations, hash-assigned per def)
+// so bags can interlock shapes creatively; masks are subsets of the original
+// footprint, so pre-existing saved layouts stay valid. Shields and heavy
+// weapons keep their solid 2x2 block. A curated set of big weapons grows to
+// 2x3/3x2/3x1/1x3 (sanitizeLayout now skips items that no longer fit instead
+// of rejecting whole builds, so old ghosts degrade gracefully).
+const L_TROMINO_MASKS: Array<Array<[number, number]>> = [
+  [[0, 0], [0, 1], [1, 1]],
+  [[0, 0], [1, 0], [0, 1]],
+  [[0, 0], [1, 0], [1, 1]],
+  [[0, 1], [1, 0], [1, 1]],
+];
+const FULL_2X2_KEEP = new Set(["shield", "gemshield"]);
+function hashDefId(id: string): number {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h;
+}
+for (const def of ITEM_DEFS) {
+  if (!def.mask && def.w === 2 && def.h === 2 && !FULL_2X2_KEEP.has(def.id) && !def.tags?.includes("heavy")) {
+    def.mask = L_TROMINO_MASKS[hashDefId(def.id) % 4];
+  }
+}
+const SIZE_OVERRIDES: Record<string, { w: number; h: number; mask?: Array<[number, number]> }> = {
+  greatsword: { w: 2, h: 3 },
+  "impractically-large-greatsword": { w: 3, h: 2 },
+  "dragon-knight": { w: 1, h: 3 },
+  "death-scythe": { w: 1, h: 3 },
+  longbow: { w: 3, h: 1 },
+  "obsidian-dragon": { w: 2, h: 2 },
+  "thor-s-hammer": { w: 2, h: 2 },
+  crossbow: { w: 3, h: 2, mask: [[0, 0], [1, 0], [2, 0], [1, 1]] },
+};
+for (const [id, size] of Object.entries(SIZE_OVERRIDES)) {
+  const def = ITEM_DEFS.find((d) => d.id === id);
+  if (!def) continue;
+  def.w = size.w; def.h = size.h;
+  if (size.mask) def.mask = size.mask;
+  else delete def.mask;
+}
+
 export const defById = (id: string): ItemDef => ITEM_DEFS.find((d) => d.id === id) as ItemDef;
 // Shop weighting (parity-expansion balance pass, §8e): with 425 shop-pool
 // defs (278 common / 101 rare / 46 epic incl. the legendary-mapped epics; no
@@ -675,22 +717,26 @@ export function sanitizeSockets(raw: any): string[] | null {
   if (raw.sockets === undefined) return [];
   if (!Array.isArray(raw.sockets)) return null;
   const def = defById(raw.defId);
+  if (!def) return null;
   if (raw.sockets.length > (def.sockets ?? 0)) return null;
   for (const g of raw.sockets) if (!isGemDef(defById(g))) return null;
   return [...raw.sockets];
 }
 
 // Validate a layout coming from the database / localStorage before trusting it.
+// Invalid entries are SKIPPED (unknown defs, items that no longer fit after
+// footprint changes, overlaps) rather than rejecting the whole build, so
+// legacy saves/ghosts degrade gracefully; returns null only if nothing valid
+// remains. Bad socket lists are dropped (item kept, unsocketed).
 export function sanitizeLayout(layout: any): PlacedItem[] | null {
   if (!Array.isArray(layout)) return null;
   const placed: PlacedItem[] = [];
   for (const [i, raw] of layout.entries()) {
-    if (!raw || !defById(raw.defId)) return null;
-    const sockets = sanitizeSockets(raw);
-    if (!sockets) return null;
+    if (!raw || !ITEM_DEFS.some((d) => d.id === raw.defId)) continue;
+    const sockets = sanitizeSockets(raw) ?? [];
     const item: PlacedItem = { uid: "g" + i, defId: raw.defId, x: raw.x | 0, y: raw.y | 0, rot: normalizeRot(raw.rot) };
     if (sockets.length) item.sockets = sockets;
-    if (!canPlace(placed, item.defId, item.rot, item.x, item.y)) return null;
+    if (!canPlace(placed, item.defId, item.rot, item.x, item.y)) continue;
     placed.push(item);
   }
   return placed.length ? placed : null;
