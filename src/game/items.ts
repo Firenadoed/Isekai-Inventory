@@ -7,15 +7,28 @@ export const COLS = 6;
 export const ROWS = 4;
 export const PLAYER_MAX_HP = 30;
 
-/** Run lives pool (replaces the old 5 hearts): a lost battle deals
- *  round-scaled damage to this pool — light early (8 at round 1) so an
- *  unlucky start doesn't end the run instantly, heavier late (25 by
- *  round 18). Winning a battle restores a little. Game over at 0. */
+/** Run lives pool (replaces the old 5 hearts): losing a battle deals
+ *  TFT-style player damage to this pool — a round base amount plus a bonus
+ *  for how much HP the winner had left (like +1 per surviving unit, adapted
+ *  to HP: +1 per 3 HP remaining, capped +10). Light early so an unlucky
+ *  start doesn't end the run instantly, heavier late. Winning restores a
+ *  little. Game over at 0. */
 export const RUN_MAX_HP = 100;
 export const RUN_WIN_HEAL = 3;
+/** Base stage damage by round (TFT stage table adapted to 18 rounds). */
+export function runBaseDamageForRound(round: number): number {
+  const r = Math.max(1, Math.round(round) || 1);
+  if (r <= 3) return [0, 2, 4, 6][r];
+  return Math.min(30, 8 + (r - 4) * 2);
+}
+/** Total pool damage for a loss: round base + winner's remaining-HP bonus (max +10). */
+export function runLossDamage(round: number, winnerRemainingHp: number): number {
+  const bonus = Math.min(10, Math.floor(Math.max(0, winnerRemainingHp) / 3));
+  return runBaseDamageForRound(round) + bonus;
+}
+/** Base-only damage (remaining-HP bonus unknown/zero). */
 export function runDamageForRound(round: number): number {
-  const r = Math.min(18, Math.max(1, Math.round(round) || 1));
-  return Math.min(25, 8 + (r - 1));
+  return runBaseDamageForRound(round);
 }
 export const TICK = 0.1;
 // Fullness (food build): one stack per Food-effect firing, capped at 20, and

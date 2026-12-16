@@ -17,7 +17,7 @@ export interface AvatarOpponent {
 import {
   COLS, ROWS, ITEM_DEFS, defById, dimsOf, cellsOf, canPlace, maskOf,
   weaponStats, placedWeapons, countDef, makeShop, makeMonster, sellPriceOf, PLAYER_MAX_HP,
-  goldForRound, rerollCostForCount, rerollShopSlots, shopHasRerollableSlot, carryReservedShop, priceForSlot, resolveBuyPrice, hasFirstBuyFree, shopEnteredEffects, RUN_MAX_HP, RUN_WIN_HEAL, runDamageForRound,
+  goldForRound, rerollCostForCount, rerollShopSlots, shopHasRerollableSlot, carryReservedShop, priceForSlot, resolveBuyPrice, hasFirstBuyFree, shopEnteredEffects, RUN_MAX_HP, RUN_WIN_HEAL, runLossDamage,
   RECIPES, canMerge, applyRecipe, readyPlacedRecipes, startingBackpack, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
 } from "./game/items.ts";
 import { createBattle, tickBattle, TICK } from "./game/battle.ts";
@@ -936,7 +936,7 @@ export default function App() {
     playSfx("death");
     if (outcome === "win") setTimeout(() => playSfx("win"), 350);
     if (outcome === "win") { setWins((w) => w + 1); setLives((l) => Math.min(RUN_MAX_HP, l + RUN_WIN_HEAL)); }
-    else setLives((l) => Math.max(0, l - runDamageForRound(round)));
+    else setLives((l) => Math.max(0, l - runLossDamage(round, b.enemy.hp)));
     setPhase("result");
     saveMatchResult({ playerName: ghostName.trim() || "You", opponent, result: outcome, mode });
   };
@@ -1229,7 +1229,7 @@ export default function App() {
                     {lives <= 0 ? "Game over" : battle.result === "win" ? "Victory!" : "Defeat"}
                   </div>
                   <p className="font-bold text-sm">
-                    {lives <= 0 ? "Run health depleted - start a new run." : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : "Defeat — you took run damage."}
+                    {lives <= 0 ? "Run health depleted - start a new run." : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : `Defeat - you took ${runLossDamage(round, battle.enemy.hp)} run damage.`}
                   </p>
                 </div>
                 <button onClick={handleNextRound} className="mt-3 px-6 py-3 rounded-xl btn-primary text-lg font-black shadow-xl">
@@ -1741,7 +1741,7 @@ export default function App() {
             </p>
             {phase === "result" && battle && (
               <div className={`mt-3 p-4 rounded-2xl text-center text-xl font-black border-2 ${battle.result === "win" ? "bg-[#17102E] border-[#58D68D] text-[#FFF1CF]" : "bg-[#17102E] border-[#FF6B81] text-[#FFF1CF]"}`}>
-                {lives <= 0 ? "Game over - run health depleted!" : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : "Defeat! You took run damage."}
+                {lives <= 0 ? "Game over - run health depleted!" : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : `Defeat! You took ${runLossDamage(round, battle.enemy.hp)} run damage.`}
               </div>
             )}
           </div>
