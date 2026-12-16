@@ -283,38 +283,14 @@ File -> def mapping (output file is <defId>.png in this folder):
   icons_sheet.png cell col=6 row=6 (16px cell at x=96,y=96) -> shiny-shell.png  (green spiral shell cell)
 
 ------------------------------------------------------------------------
-GENERATED FALLBACK ICONS  [25 files remaining after the 2026-12-16 replacement passes; the other 185 GENERATED rows were replaced by licence-verified pack art listed in the section appended at the end of this file, and a further 40 rows were replaced by the fallback-assets bundle section appended below it]
+GENERATED FALLBACK ICONS  [0 files remaining: the last 25 were replaced by AI-generated replacement art on 2026-12-16 (see final section below); earlier passes replaced 185 rows with licence-verified pack art and a further 40 with the fallback-assets bundle, both appended below]
 Generated in-repo, no third-party licence.
 Generator: tools/generate-fallback-icons.py (PIL only; rarity-coloured
 rounded squircle tile, geometric motif from PIL primitives, def
 monogram in PIL's default font). Regenerate with:
   python tools/generate-fallback-icons.py
 File -> def mapping (motif used; accent colour chosen by def theme):
-  GENERATED (gear, stone) -> automanaton.png
-  GENERATED (broom, wood) -> broom.png
-  GENERATED (saw, red) -> chainsaw.png
-  GENERATED (board, wood) -> chess-board.png
-  GENERATED (claw, pale) -> claws-of-attack.png
-  GENERATED (gear, purple) -> con-trap-tron.png
-  GENERATED (cube, orange) -> cubert.png
-  GENERATED (armor, blue) -> employee-uniform.png
-  GENERATED (hat, brown) -> fedora.png
-  GENERATED (cube, rainbow) -> hypercube.png
-  GENERATED (star, red) -> mr-struggles.png
-  GENERATED (star, pink) -> mrs-struggles.png
-  GENERATED (bird, brown) -> owl-spirit-companion.png
-  GENERATED (panda, black) -> pandamonium.png
-  GENERATED (blob, white) -> rat-chef.png
-  GENERATED (resistor, red) -> resistor.png
-  GENERATED (scale, gold) -> scale.png
-  GENERATED (gear, stone) -> shovel-b01-3000.png
-  GENERATED (paw, brown) -> sloth.png
-  GENERATED (snake, poison) -> snake.png
-  GENERATED (shield, stone) -> spiked-wall.png
-  GENERATED (gear, stone) -> spring-loader.png
-  GENERATED (paw, orange) -> squirrel.png
-  GENERATED (basket, nature) -> vineweave-basket.png
-  GENERATED (bird, brown) -> wolpertinger.png
+  (all 25 rows replaced 2026-12-16 by AI-generated replacements — see final section)
 
 End of additions. The Antahonist sections above are unchanged and
 remain the licence record for the 46 pre-existing mapped files.
@@ -776,3 +752,34 @@ File -> def mapping (output file is <defId>.png in this folder):
   sprites/frog_walk_1.png -> frog-prince.png
   sprites/turtle_walk_1.png -> turtle.png
   sprites/turtle_walk_1.png recolour mono #2fa8a0 -> turbo-shelly.png
+
+
+========================================================================
+AI-GENERATED REPLACEMENT ART (2026-12-16, replacement_item_assets.zip)
+========================================================================
+The final 25 GENERATED fallback PNGs were replaced with AI-generated
+pixel-art adaptations supplied in replacement_item_assets.zip (project
+root, gitignored via *.zip, NOT committed). Exported as RGBA PNGs with
+binary alpha and 128px longest side. These are NOT sourced from the
+CC0/CC BY packs above and must not be relabelled as CC0 or licensed
+pack art. Per the zip's README: anime/game-inspired designs may involve
+third-party intellectual property and no commercial license is claimed;
+obtain appropriate permissions or replace protected designs before
+commercial distribution. Items marked REFERENCE below are the ones the
+supplier flagged rights-not-cleared; the rest are original
+interpretations of the item descriptions with no external pack source.
+File -> def mapping (output file is <defId>.png in this folder):
+  REFERENCE (third-party character/weapon reference; rights not cleared):
+    automanaton.png (Doraemon), chainsaw.png (Mystletainn / pink chainsaw),
+    claws-of-attack.png (Goraishi), mr-struggles.png, mrs-struggles.png,
+    pandamonium.png (Monokuma), rat-chef.png (Ratatouille-inspired)
+  ORIGINAL INTERPRETATION (no external pack source):
+    broom.png, chess-board.png, con-trap-tron.png, cubert.png,
+    employee-uniform.png, fedora.png, hypercube.png,
+    owl-spirit-companion.png, resistor.png, scale.png, shovel-b01-3000.png,
+    sloth.png, snake.png, spiked-wall.png, spring-loader.png, squirrel.png,
+    vineweave-basket.png, wolpertinger.png
+Source references (per supplier README): Doraemon (shin-ei-animation.jp),
+Kore wa Zombie Desu ka / kitadenshi.co.jp (Mystletainn), Inuyasha wiki
+(Goraishi), Danganronpa (Monokuma), Backpack Battles wiki (Mr./Mrs.
+Struggles), Ratatouille (Rat Chef).
