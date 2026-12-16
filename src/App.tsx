@@ -94,6 +94,31 @@ function EnemyAvatar({ opponent, size = 96, facePlayer = false }: { opponent?: A
   );
 }
 
+// Clip a spanning masked-item sprite strictly to its occupied grid cells so it
+// never bleeds over unoccupied corner boxes (or items sitting inside them).
+function footprintMaskStyle(
+  cells: Array<{ x: number; y: number }>,
+  minX: number,
+  minY: number,
+  bw: number,
+  bh: number,
+): CSSProperties {
+  const rects = cells
+    .map((c) => `<rect x='${c.x - minX}' y='${c.y - minY}' width='1' height='1' rx='0.08' fill='white'/>`)
+    .join("");
+  const uri = `url("data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${bw} ${bh}' preserveAspectRatio='none'>${rects}</svg>`,
+  )}")`;
+  return {
+    WebkitMaskImage: uri,
+    maskImage: uri,
+    WebkitMaskSize: "100% 100%",
+    maskSize: "100% 100%",
+    WebkitMaskRepeat: "no-repeat",
+    maskRepeat: "no-repeat",
+  };
+}
+
 function MiniBackpack({ placed, flashKey, style, onItemEnter, onItemMove, onItemLeave }: { placed: PlacedItem[]; flashKey?: any; style?: CSSProperties; onItemEnter?: (item: PlacedItem, def: ItemDef, ev: ReactMouseEvent) => void; onItemMove?: (ev: ReactMouseEvent) => void; onItemLeave?: () => void }) {
   const occupied = new Set(placed.flatMap((p) => cellsOf(p).map((c) => c.x + "," + c.y)));
   const tipHandlers = (item: PlacedItem, def: ItemDef) => (onItemEnter ? {
@@ -114,6 +139,7 @@ function MiniBackpack({ placed, flashKey, style, onItemEnter, onItemMove, onItem
           const cells = cellsOf(item);
           const minX = Math.min(...cells.map((c) => c.x)), maxX = Math.max(...cells.map((c) => c.x));
           const minY = Math.min(...cells.map((c) => c.y)), maxY = Math.max(...cells.map((c) => c.y));
+          const bw = maxX - minX + 1, bh = maxY - minY + 1;
           return (
             <Fragment key={item.uid}>
               {cells.map((c, ci) => (
@@ -123,7 +149,7 @@ function MiniBackpack({ placed, flashKey, style, onItemEnter, onItemMove, onItem
                   {...tipHandlers(item, def)} />
               ))}
               <div className="placed-item-asset"
-                style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: ((maxX - minX + 1) * 100) / COLS + "%", height: ((maxY - minY + 1) * 100) / ROWS + "%" }}>
+                style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bw * 100) / COLS + "%", height: (bh * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bw, bh) }}>
                 <ItemIcon def={def} />
                 {(item.sockets || []).length > 0 && (
                   <span className="socket-dots">{(item.sockets || []).map((g: string, gi: number) => <span key={gi}>{defById(g)?.icon}</span>)}</span>
@@ -654,7 +680,9 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
                   const title = `${def.name} — drag to move, click to delete, right-click to rotate`;
                   if (def.mask) {
                     const cells = cellsOf({ defId: it.defId, x: it.x, y: it.y, rot: it.rot });
-                    const minX = Math.min(...cells.map((c) => c.x)), minY = Math.min(...cells.map((c) => c.y));
+                    const minX = Math.min(...cells.map((c) => c.x)), maxX = Math.max(...cells.map((c) => c.x));
+                    const minY = Math.min(...cells.map((c) => c.y)), maxY = Math.max(...cells.map((c) => c.y));
+                    const bw = maxX - minX + 1, bh = maxY - minY + 1;
                     return (
                       <Fragment key={idx}>
                         {cells.map((c, ci) => (
@@ -664,7 +692,7 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
                             {...handlers} />
                         ))}
                         <div className="placed-item-asset"
-                          style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%" }}>
+                          style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bw * 100) / COLS + "%", height: (bh * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bw, bh) }}>
                           <ItemIcon def={def} />
                         </div>
                       </Fragment>
@@ -2320,6 +2348,7 @@ export default function App() {
                 const cells = cellsOf(item);
                 const minX = Math.min(...cells.map((c) => c.x)), maxX = Math.max(...cells.map((c) => c.x));
                 const minY = Math.min(...cells.map((c) => c.y)), maxY = Math.max(...cells.map((c) => c.y));
+                const bw = maxX - minX + 1, bh = maxY - minY + 1;
                 return (
                   <Fragment key={item.uid}>
                     {cells.map((c, ci) => (
@@ -2329,7 +2358,7 @@ export default function App() {
                         {...handlers} />
                     ))}
                     <div className="placed-item-asset"
-                      style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: ((maxX - minX + 1) * 100) / COLS + "%", height: ((maxY - minY + 1) * 100) / ROWS + "%" }}>
+                      style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bw * 100) / COLS + "%", height: (bh * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bw, bh) }}>
                       <ItemIcon def={def} />
                       {chips.length > 0 && <span className="socket-chips">{chips}</span>}
                     </div>

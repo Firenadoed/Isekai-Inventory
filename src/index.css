@@ -99,7 +99,7 @@ body {
    whole footprint, click/drag stays on the per-cell divs underneath. */
 .placed-item-asset {
   position: absolute; z-index: 3; display: flex; padding: 1px;
-  pointer-events: none; user-select: none;
+  overflow: hidden; pointer-events: none; user-select: none;
 }
 .placed-item-asset .socket-chips { pointer-events: auto; }
 .socket-chips { display: flex; gap: 2px; justify-content: center; flex-wrap: wrap; }
@@ -120,7 +120,7 @@ body {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 0; border: 2px solid #241b35cc; border-radius: 8px; z-index: 2;
   color: #241B35; font-weight: 700; text-align: center; padding: 2px;
-  user-select: none; transition: filter .12s, transform .12s;
+  overflow: hidden; user-select: none; transition: filter .12s, transform .12s;
 }
 .placed-item.clickable { cursor: grab; }
 .placed-item.clickable:hover { filter: brightness(1.15); }
