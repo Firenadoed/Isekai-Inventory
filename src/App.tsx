@@ -16,7 +16,7 @@ export interface AvatarOpponent {
 }
 import {
   COLS, ROWS, ITEM_DEFS, defById, dimsOf, cellsOf, canPlace, maskOf,
-  weaponStats, placedWeapons, countDef, makeShop, makeMonster, sellPriceOf, PLAYER_MAX_HP,
+  weaponStats, placedWeapons, countDef, makeShop, makeMonster, randomShopDef, sellPriceOf, PLAYER_MAX_HP,
   goldForRound, rerollCostForCount, rerollShopSlots, shopHasRerollableSlot, carryReservedShop, priceForSlot, resolveBuyPrice, hasFirstBuyFree, shopEnteredEffects, RUN_MAX_HP, RUN_WIN_HEAL, runLossDamage,
   RECIPES, canMerge, applyRecipe, readyPlacedRecipes, startingBackpack, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
 } from "./game/items.ts";
@@ -638,6 +638,8 @@ export default function App() {
   const [recipesOpen, setRecipesOpen] = useState(false); // top-right recipe drawer
   const [deckData, setDeckData] = useState(() => loadDecks()); // Build Builder slots + equipped index (persisted)
   const [builderOpen, setBuilderOpen] = useState(false);
+  const [arenaChest, setArenaChest] = useState<string[] | null>(null); // Magic Chest reward choices after an arena win
+  const [arenaBest, setArenaBest] = useState<number>(() => { try { return Math.max(0, parseInt(localStorage.getItem("isekai-arena-best") || "0", 10) || 0); } catch { return 0; } });
   const updateDeckSlot = (i: number, slot: DeckSlot | null): void => {
     const slots = [...deckData.slots]; slots[i] = slot;
     setDeckData({ slots, equipped: deckData.equipped }); saveDecks(slots, deckData.equipped);
@@ -884,11 +886,35 @@ export default function App() {
 
   // ---------- Opponents & ghosts ----------
   const fightMonster = () => {
-    if (inBattle) return;
+    if (inBattle || mode === "arena" || mode === "live") return;
     setOpponent(makeMonster(round)); setMode("monster"); setNotice("");
   };
-  const loadGhostOpponent = async () => {
+  const resetRunState = (): void => {
+    setShop(makeShop());
+    setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
+    setLives(RUN_MAX_HP); setWins(0); setRound(1); setGold(goldForRound(1));
+    const start = startingBackpack(uidRef.current++);
+    setPlaced(start.placed); setStash(start.stash); setHeld(null); setHoverDef(null);
+  };
+  const startArena = (): void => {
     if (inBattle) return;
+    resetRunState();
+    setMode("arena"); setOpponent(makeMonster(1)); setArenaChest(null);
+    setScreen("game");
+    setNotice("Arena: survive endless waves. Every 5th round you face another player's build — wins open a Magic Chest!");
+  };
+  const loadArenaOpponent = async (nextRound: number): Promise<void> => {
+    const ghost = await fetchRandomGhost();
+    if (ghost) {
+      setOpponent(ghost);
+      setNotice(`Arena PvP round ${nextRound}! You face ${ghost.name}'s build (★ ${ghost.rating}).`);
+    } else {
+      setOpponent(makeMonster(nextRound));
+      setNotice(`Arena PvP round ${nextRound}! No ghost builds found — a boss monster takes their place.`);
+    }
+  };
+  const loadGhostOpponent = async () => {
+    if (inBattle || mode === "arena" || mode === "live") return;
     setOpponentLoading(true);
     try {
       const ghost = await fetchRandomGhost();
@@ -935,8 +961,23 @@ export default function App() {
     b._finished = true;
     playSfx("death");
     if (outcome === "win") setTimeout(() => playSfx("win"), 350);
-    if (outcome === "win") { setWins((w) => w + 1); setLives((l) => Math.min(RUN_MAX_HP, l + RUN_WIN_HEAL)); }
-    else setLives((l) => Math.max(0, l - runLossDamage(round, b.enemy.hp)));
+    if (outcome === "win") {
+      setWins((w) => w + 1); setLives((l) => Math.min(RUN_MAX_HP, l + RUN_WIN_HEAL));
+      if (mode === "arena") {
+        const picks = new Set<string>();
+        let guard = 0;
+        while (picks.size < 3 && guard++ < 60) picks.add(randomShopDef());
+        setArenaChest([...picks]);
+      }
+    } else {
+      const poolAfter = Math.max(0, lives - runLossDamage(round, b.enemy.hp));
+      setLives(poolAfter);
+      if (mode === "arena" && poolAfter <= 0) {
+        const best = Math.max(arenaBest, round);
+        setArenaBest(best);
+        try { localStorage.setItem("isekai-arena-best", String(best)); } catch { /* ignore */ }
+      }
+    }
     setPhase("result");
     saveMatchResult({ playerName: ghostName.trim() || "You", opponent, result: outcome, mode });
   };
@@ -960,19 +1001,16 @@ export default function App() {
   };
   useInterval(phase === "battle", tickBattleOnce, TICK * 1000);
 
-  const handleNextRound = () => {
+  const handleNextRound = (extraGold = 0): void => {
     if (phase !== "result") return;
     battleRef.current = null;
     setPhase("shop");
     if (lives <= 0) {
       // New run: fresh shop (reserves do not carry into a restart), wiki start gold.
-      setShop(makeShop());
-      setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
-      setLives(RUN_MAX_HP); setWins(0); setRound(1); setGold(goldForRound(1));
-      const start = startingBackpack(uidRef.current++);
-      setPlaced(start.placed); setStash(start.stash); setHeld(null);
-      setOpponent(makeMonster(1)); setMode("monster");
-      setNotice("New run started — your starter dagger is in the bag. Good luck!");
+      const wasArena = mode === "arena";
+      resetRunState();
+      setOpponent(makeMonster(1)); setMode(wasArena ? "arena" : "monster"); setArenaChest(null);
+      setNotice(wasArena ? `Arena run over — best round ${Math.max(arenaBest, round)}. A new arena run starts with your starter dagger. Good luck!` : "New run started — your starter dagger is in the bag. Good luck!");
       return;
     }
     const next = round + 1;
@@ -982,9 +1020,20 @@ export default function App() {
     setShop(carryReservedShop(shop));
     setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
     setRound(next);
-    setGold(gold + goldForRound(next) + entered.gold);
-    if (entered.gems.length) setStash([...stash, ...entered.gems.map((defId) => ({ uid: uidRef.current++, defId, rot: 0 }))]);
-    if (mode === "ghost") loadGhostOpponent(); else setOpponent(makeMonster(next));
+    setGold(gold + goldForRound(next) + entered.gold + extraGold);
+    if (entered.gems.length) setStash((prev) => [...prev, ...entered.gems.map((defId) => ({ uid: uidRef.current++, defId, rot: 0 }))]);
+    if (mode === "ghost") loadGhostOpponent();
+    else if (mode === "arena") {
+      if (next % 5 === 0) void loadArenaOpponent(next);
+      else setOpponent(makeMonster(next));
+    }
+    else setOpponent(makeMonster(next));
+  };
+  const claimArenaChest = (defId: string | null): void => {
+    if (defId) setStash((prev) => [...prev, { uid: uidRef.current++, defId, rot: 0 }]);
+    playSfx("buy");
+    setArenaChest(null);
+    handleNextRound(defId ? 0 : 8);
   };
 
   // ---------- Backpack rendering ----------
@@ -1053,6 +1102,7 @@ export default function App() {
           <li><b>Star patterns:</b> Teal = affected, purple = in range only, blue = socket target.</li>
           <li><b>Recipes:</b> When all pieces of a recipe are on your board, the game asks if you want to combine — answer Combine now, or Later and merge anytime from the Recipe Book (top bar; its badge shows how many recipes you can merge). Result goes to stash.</li>
           <li><b>Decks:</b> In the menu's Build Builder, fill 3 deck slots (your own build or a recommended deck) and equip one. Shop items that are part of your equipped deck get a ★ RECOMMENDED tag — including the components of combined items in your deck, until you've made them.</li>
+          <li><b>Arena:</b> Endless waves that scale forever. Wins open a Magic Chest — pick 1 of 3 free items (or 8 gold). Every 5th round you face another player's build instead of a monster.</li>
           <li><b>Battle:</b> Pick a monster or ghost, then Start Battle. Stamina gates attacks; fatigue begins at 17s. No weapon placed? You fight bare-handed (👊 1–2 dmg every 1.4s, 90% acc, 1 stamina) — weaker than any real weapon.</li>
           <li><b>Ghosts:</b> Save Ghost shares your backpack. Ctrl+1–3 saves a loadout, 1–3 restores it.</li>
         </ul>
@@ -1232,7 +1282,7 @@ export default function App() {
                     {lives <= 0 ? "Run health depleted - start a new run." : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : `Defeat - you took ${runLossDamage(round, battle.enemy.hp)} run damage.`}
                   </p>
                 </div>
-                <button onClick={handleNextRound} className="mt-3 px-6 py-3 rounded-xl btn-primary text-lg font-black shadow-xl">
+                <button onClick={() => handleNextRound()} className="mt-3 px-6 py-3 rounded-xl btn-primary text-lg font-black shadow-xl">
                   {lives <= 0 ? "Restart Run" : "Next Round"}
                 </button>
               </div>
@@ -1300,15 +1350,17 @@ export default function App() {
 
           {/* hanging pennants on a wooden pole (reference layout, isekai modes) */}
           <div className="relative mt-12 flex gap-5 sm:gap-8 justify-center">
-            <div className="absolute -top-6 left-1/2 -translate-x-1/2 w-[min(440px,94vw)]" aria-hidden="true">
+            <div className="absolute -top-6 left-1/2 -translate-x-1/2 w-[min(760px,96vw)]" aria-hidden="true">
               <div className="h-3 rounded-full border-2 border-[#241B35] bg-gradient-to-b from-[#A67C52] to-[#6B4632] shadow-[0_4px_8px_rgba(0,0,0,0.5)]" />
               <span className="absolute -left-2 -top-1 w-5 h-5 rounded-full bg-[#FFC94D] border-2 border-[#241B35]" />
               <span className="absolute -right-2 -top-1 w-5 h-5 rounded-full bg-[#FFC94D] border-2 border-[#241B35]" />
             </div>
-            <span className="absolute -top-6 left-[25%] -translate-x-1/2 h-8 w-[5px] rounded bg-[#6B4632]" aria-hidden="true" />
-            <span className="absolute top-2 left-[25%] -translate-x-1/2 w-4 h-4 rounded-full border-[3px] border-[#FFC94D] bg-[#241B35]/30 z-20" aria-hidden="true" />
-            <span className="absolute -top-6 left-[76%] -translate-x-1/2 h-8 w-[5px] rounded bg-[#6B4632]" aria-hidden="true" />
-            <span className="absolute top-2 left-[76%] -translate-x-1/2 w-4 h-4 rounded-full border-[3px] border-[#FFC94D] bg-[#241B35]/30 z-20" aria-hidden="true" />
+            {[12.5, 37.5, 62.5, 87.5].map((pct) => (
+              <Fragment key={pct}>
+                <span className="absolute -top-6 h-8 w-[5px] rounded bg-[#6B4632]" style={{ left: `${pct}%`, transform: "translateX(-50%)" }} aria-hidden="true" />
+                <span className="absolute top-2 h-4 w-4 rounded-full border-[3px] border-[#FFC94D] bg-[#241B35]/30 z-20" style={{ left: `${pct}%`, transform: "translateX(-50%)" }} aria-hidden="true" />
+              </Fragment>
+            ))}
             <button type="button" onClick={() => { setScreen("game"); loadGhostOpponent(); }} className="menu-banner">
               <span className="banner-inner banner-sakura">
                 <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#FFF1CF" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
@@ -1336,6 +1388,15 @@ export default function App() {
                 </svg>
                 <span className="banner-label block text-2xl font-black leading-tight">Build<br />Builder</span>
                 <span className="banner-sub block mt-1.5">Decks & blueprints</span>
+              </span>
+            </button>
+            <button type="button" onClick={startArena} className="menu-banner banner-violet">
+              <span className="banner-inner banner-violet">
+                <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#FFF1CF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a2 2 0 0 0 0 4h3M17 6h3a2 2 0 0 1 0 4h-3" />
+                </svg>
+                <span className="banner-label block text-2xl font-black leading-tight">Arena</span>
+                <span className="banner-sub block mt-1.5">{arenaBest > 0 ? `Best round ${arenaBest}` : "Endless waves"}</span>
               </span>
             </button>
           </div>
@@ -1667,8 +1728,8 @@ export default function App() {
           <div className="bg-[#3D3170] rounded-xl p-3 mt-1">
             <h3 className="font-bold mb-2">Next opponent</h3>
             <div className="flex gap-2 mb-2 flex-wrap">
-              <button onClick={fightMonster} disabled={inBattle || mode === "monster"} aria-pressed={mode === "monster"} className={`px-3 py-1.5 rounded-lg font-semibold disabled:opacity-70 ${mode === "monster" ? "bg-[#FFC94D] text-[#241B35] border border-[#FFC94D]" : "bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF]"}`}>Monster</button>
-              <button onClick={loadGhostOpponent} disabled={inBattle || opponentLoading} aria-pressed={mode === "ghost"} className={`px-3 py-1.5 rounded-lg font-semibold disabled:opacity-70 ${mode === "ghost" ? "bg-[#FFC94D] text-[#241B35] border border-[#FFC94D]" : "bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF]"}`}>
+              <button onClick={fightMonster} disabled={inBattle || mode === "monster" || mode === "arena" || mode === "live"} aria-pressed={mode === "monster"} className={`px-3 py-1.5 rounded-lg font-semibold disabled:opacity-70 ${mode === "monster" ? "bg-[#FFC94D] text-[#241B35] border border-[#FFC94D]" : "bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF]"}`}>Monster</button>
+              <button onClick={loadGhostOpponent} disabled={inBattle || opponentLoading || mode === "arena" || mode === "live"} aria-pressed={mode === "ghost"} className={`px-3 py-1.5 rounded-lg font-semibold disabled:opacity-70 ${mode === "ghost" ? "bg-[#FFC94D] text-[#241B35] border border-[#FFC94D]" : "bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF]"}`}>
                 {opponentLoading ? "Finding ghost…" : "Random ghost build"}
               </button>
             </div>
@@ -1677,6 +1738,9 @@ export default function App() {
               <span><b>{opponent.name}</b> — {opponent.maxHp} HP
               {opponent.kind === "ghost" && <> · ★ {opponent.rating} · saved round {opponent.round}</>}</span>
             </div>
+            {mode === "arena" && (
+              <p className="text-sm text-[#CFC6EC] mt-1">Arena round {round} · best {arenaBest}{round % 5 === 0 ? " · ⚔ PvP round vs another player!" : " · PvP every 5th round"}</p>
+            )}
             {opponent.kind === "ghost" && opponent.placed?.length > 0 && (
               <MiniBackpack placed={opponent.placed} flashKey={enemyFlashKey} style={{ maxWidth: 300, marginTop: 8 }}
                 onItemEnter={(item, def, ev) => showTip(def, ev, null, true, def.type === "weapon" ? weaponStats(opponent.placed ?? [], item) : null)}
@@ -1732,7 +1796,7 @@ export default function App() {
               </button>
             )}
             {phase === "result" && (
-              <button id="battle-start-btn" onClick={handleNextRound} className="w-full py-3.5 rounded-xl btn-primary text-lg font-black">
+              <button id="battle-start-btn" onClick={() => handleNextRound()} className="w-full py-3.5 rounded-xl btn-primary text-lg font-black">
                 {lives <= 0 ? "Restart Run" : "Next Round"}
               </button>
             )}
@@ -1833,6 +1897,31 @@ export default function App() {
 
       {builderOpen && (
         <BuildBuilder slots={deckData.slots} equipped={deckData.equipped} onSlotChange={updateDeckSlot} onEquip={equipDeck} onClose={() => setBuilderOpen(false)} />
+      )}
+
+      {arenaChest && phase === "result" && (
+        <>
+          <div className="fixed inset-0 bg-black/60 z-[72]" aria-hidden="true" />
+          <div className="fixed inset-0 z-[73] flex items-center justify-center pointer-events-none px-4">
+            <div className="panel pointer-events-auto max-w-lg w-full p-4 text-center" role="dialog" aria-label="Magic Chest">
+              <h3 className="font-black text-xl text-[#FFF1CF]">🎁 Magic Chest!</h3>
+              <p className="text-sm text-[#CFC6EC] mt-1">Victory reward — pick one prize:</p>
+              <div className="grid grid-cols-3 gap-2 mt-3">
+                {arenaChest.map((defId) => {
+                  const d = defById(defId);
+                  return (
+                    <button key={defId} type="button" onClick={() => claimArenaChest(defId)} className="bg-[#17102E]/90 border-2 border-[#FFC94D] rounded-xl p-3 hover:bg-[#3D3170] text-center">
+                      <span className="text-4xl block"><ItemIcon def={d} /></span>
+                      <span className="block font-black text-sm text-[#FFF1CF] mt-1 leading-tight">{d.name}</span>
+                      <span className="block text-[11px] text-[#CFC6EC] leading-tight mt-0.5">{d.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <button type="button" onClick={() => claimArenaChest(null)} className="mt-3 px-4 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm text-[#FFF1CF]">Take 8 gold instead</button>
+            </div>
+          </div>
+        </>
       )}
 
       {guideDrawer}
