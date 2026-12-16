@@ -610,6 +610,108 @@ for (const [id, size] of Object.entries(SIZE_OVERRIDES)) {
   else delete def.mask;
 }
 
+// --- 5-tier Gemstone progression & missing 2-of-a-kind defs -------------------
+// Chipped (common) -> Flawed (rare) -> Regular (epic, existing base id) ->
+// Flawless (legendary, recipeOnly) -> Perfect (godly, recipeOnly).
+export type GemFamily = "ruby" | "topaz" | "sapphire" | "emerald" | "amethyst";
+export const GEM_FAMILIES: GemFamily[] = ["ruby", "topaz", "sapphire", "emerald", "amethyst"];
+const GEM_TIER_META = [
+  { prefix: "chipped-",  label: "Chipped",  rarity: "common",    price: 2,  recipeOnly: false, tier: 1 },
+  { prefix: "flawed-",   label: "Flawed",   rarity: "rare",      price: 4,  recipeOnly: false, tier: 2 },
+  { prefix: "",          label: "Regular",  rarity: "epic",      price: 6,  recipeOnly: false, tier: 3 },
+  { prefix: "flawless-", label: "Flawless", rarity: "legendary", price: 10, recipeOnly: true,  tier: 4 },
+  { prefix: "perfect-",  label: "Perfect",  rarity: "godly",     price: 16, recipeOnly: true,  tier: 5 },
+] as const;
+
+const GEM_FAMILY_META: Record<GemFamily, { title: string; code: string; buffFor: (tier: number) => Record<string, number>; descFor: (tier: number) => string }> = {
+  ruby: {
+    title: "Ruby", code: "R",
+    buffFor: (t) => ({ damage: t, crit: +(0.08 + t * 0.04).toFixed(2) }),
+    descFor: (t) => `Loose or socketed: +${t} dmg, +${Math.round((0.08 + t * 0.04) * 100)}% Crit`,
+  },
+  topaz: {
+    title: "Topaz", code: "T",
+    buffFor: (t) => ({ accuracy: 2 + t }),
+    descFor: (t) => `Loose: +${2 + t}% Acc. Socketed: cooldown ×${[1, 0.93, 0.89, 0.85, 0.8, 0.74][t]}, +${2 + t}% Acc`,
+  },
+  sapphire: {
+    title: "Sapphire", code: "S",
+    buffFor: (t) => ({ crit: +(t * 0.03).toFixed(2) }),
+    descFor: (t) => `Loose: +${t * 3}% Crit. Socketed: +${t <= 2 ? 1 : t - 1} Cold on hit, +${t * 3}% Crit`,
+  },
+  emerald: {
+    title: "Emerald", code: "E",
+    buffFor: (t) => ({ poison: t }),
+    descFor: (t) => `Loose or socketed: +${t} Poison on hit`,
+  },
+  amethyst: {
+    title: "Amethyst", code: "A",
+    buffFor: (t) => ({ damage: Math.ceil(t / 2), crit: +(0.05 + t * 0.05).toFixed(2) }),
+    descFor: (t) => `Loose or socketed: +${Math.ceil(t / 2)} dmg, +${(5 + t * 5)}% Crit`,
+  },
+};
+
+export function gemInfo(id: string): { family: GemFamily; tier: number } | null {
+  for (const fam of GEM_FAMILIES) {
+    for (const tm of GEM_TIER_META) {
+      if (id === `${tm.prefix}${fam}`) return { family: fam, tier: tm.tier };
+    }
+  }
+  return null;
+}
+
+for (const fam of GEM_FAMILIES) {
+  const fm = GEM_FAMILY_META[fam];
+  for (const tm of GEM_TIER_META) {
+    const id = `${tm.prefix}${fam}`;
+    const existing = ITEM_DEFS.find((d) => d.id === id);
+    if (existing) {
+      // Align existing Regular tier gem with the 5-tier scale.
+      existing.rarity = tm.rarity;
+      existing.price = tm.price;
+      existing.buff = fm.buffFor(tm.tier);
+      existing.desc = fm.descFor(tm.tier);
+      continue;
+    }
+    ITEM_DEFS.push({
+      id,
+      name: `${tm.label} ${fm.title}`,
+      icon: `${tm.label[0]}${fm.code}`,
+      asset: `/assets/items/${id}.png`,
+      w: 1, h: 1,
+      price: tm.price,
+      rarity: tm.rarity,
+      type: "support",
+      tags: ["gem", "support"],
+      star: "plus",
+      affects: ["weapon"],
+      buff: fm.buffFor(tm.tier),
+      gem: true,
+      recipeOnly: tm.recipeOnly || undefined,
+      desc: fm.descFor(tm.tier),
+    });
+  }
+}
+
+// Missing 2-of-a-kind recipe defs (Twine + Twine -> Rope, Magic Ring + Magic Ring -> Superior Ring)
+if (!ITEM_DEFS.some((d) => d.id === "twine")) {
+  ITEM_DEFS.push({
+    id: "twine", name: "Twine", icon: "TW", asset: "/assets/items/twine.png",
+    w: 1, h: 1, price: 2, rarity: "common", type: "support", tags: ["support"],
+    star: "plus", affects: ["weapon"], buff: { accuracy: 4 },
+    desc: "Adjacent weapons +4% Accuracy (2× Twine → Rope)",
+  });
+}
+if (!ITEM_DEFS.some((d) => d.id === "superior-ring")) {
+  ITEM_DEFS.push({
+    id: "superior-ring", name: "Superior Ring", icon: "SR", asset: "/assets/items/superior-ring.png",
+    w: 1, h: 1, price: 10, rarity: "epic", type: "support", tags: ["support", "arcane"],
+    star: "plus", affects: ["weapon"], buff: { damage: 2, crit: 0.15, accuracy: 8 },
+    recipeOnly: true,
+    desc: "Adjacent weapons +2 dmg, +15% Crit, +8% Acc (2× Magic Ring)",
+  });
+}
+
 export const defById = (id: string): ItemDef => ITEM_DEFS.find((d) => d.id === id) as ItemDef;
 // Shop weighting (parity-expansion balance pass, §8e): with 425 shop-pool
 // defs (278 common / 101 rare / 46 epic incl. the legendary-mapped epics; no
@@ -712,7 +814,7 @@ export const hasFirstBuyFree = (placed: PlacedItem[]): boolean =>
 // Shop-entered effects of PLACED items only (wiki: storage items are inert).
 // Returns lump gold plus generated gem defIds (Box/Piggy of Riches adaptation;
 // gems are this game's ruby/topaz/sapphire defs).
-export const SHOP_ENTERED_GEM_IDS = ["ruby", "topaz", "sapphire"];
+export const SHOP_ENTERED_GEM_IDS = GEM_FAMILIES.map((g) => `chipped-${g}`);
 export function shopEnteredEffects(placed: PlacedItem[], drawGem: () => string = () => SHOP_ENTERED_GEM_IDS[(Math.random() * SHOP_ENTERED_GEM_IDS.length) | 0]): { gold: number; gems: string[] } {
   let gold = 0;
   const gems: string[] = [];
@@ -857,9 +959,14 @@ export function weaponStats(placed: PlacedItem[], item: PlacedItem): WeaponStats
   let cooldownFactor = 1, coldOnHit = 0;
   const socketedGems = [...(item.sockets || [])];
   for (const gemId of socketedGems) {
-    if (gemId === "ruby") { bonusDmg += 1; critRaw += 0.2; }
-    else if (gemId === "topaz") { cooldownFactor *= 0.85; accBonus += 5; }
-    else if (gemId === "sapphire") { coldOnHit += 1; }
+    const info = gemInfo(gemId);
+    if (!info) continue;
+    const { family, tier } = info;
+    if (family === "ruby") { bonusDmg += tier; critRaw += 0.08 + tier * 0.04; }
+    else if (family === "topaz") { cooldownFactor *= [1, 0.93, 0.89, 0.85, 0.8, 0.74][tier]; accBonus += 2 + tier; }
+    else if (family === "sapphire") { coldOnHit += tier <= 2 ? 1 : tier - 1; critRaw += tier * 0.03; }
+    else if (family === "emerald") { poison += tier; }
+    else if (family === "amethyst") { bonusDmg += Math.ceil(tier / 2); critRaw += 0.05 + tier * 0.05; }
   }
   const min = def.damageMin ?? def.damage ?? 0;
   const max = def.damageMax ?? def.damage ?? 0;
@@ -947,9 +1054,11 @@ export function triggerInstancesForPlaced(placed: PlacedItem[]): TriggerInstance
       push(inst);
     }
     for (const gemId of item.sockets || []) {
-      if (gemId !== "sapphire") continue;
+      const info = gemInfo(gemId);
+      if (!info || info.family !== "sapphire") continue;
       const gdef = defById(gemId);
-      push({ trigger: "onHit", cold: 1, internalCooldown: 0.5, uid: item.uid, defId: gemId, label: `${gdef.name} (socketed)`, icon: gdef.icon });
+      const cold = info.tier <= 2 ? 1 : info.tier - 1;
+      push({ trigger: "onHit", cold, internalCooldown: 0.5, uid: item.uid, defId: gemId, label: `${gdef.name} (socketed)`, icon: gdef.icon });
     }
   }
   return instances;
@@ -1041,10 +1150,99 @@ export const RECIPES: Recipe[] = [
   { result: "cupcake", components: ["carrot", "carrot"], note: "Bake two carrots into a carrot cupcake." },
   { result: "eggscalibur", components: ["pan", "amethyst-egg"], note: "Fry the dragon egg — breakfast weapon." },
   { result: "forging-hammer", components: ["club", "club"], note: "Twin clubs fused into a forge hammer." },
+  // Exact 2-of-a-kind Backpack Battles recipes
+  { result: "goobert", components: ["goobling", "goobling"], note: "Merge two Gooblings into a Goobert." },
+  { result: "platinum-customer-card", components: ["customer-card", "customer-card"], note: "Upgrade two Customer Cards to Platinum." },
+  { result: "rope", components: ["twine", "twine"], note: "Braid two Twine strands into Rope." },
+  { result: "superior-ring", components: ["magic-ring", "magic-ring"], note: "Fuse two Magic Rings into a Superior Ring." },
+  { result: "double-axe", components: ["axe", "axe"], note: "Join twin Axes into a Double Axe." },
+  // Base + 2x / 4x identical-ingredient recipes
+  { result: "hero-longsword", components: ["hero-sword", "whetstone", "whetstone"], note: "Hone a Hero Sword with 2× Whetstone." },
+  { result: "falcon-blade", components: ["hero-sword", "gloves-of-haste", "gloves-of-haste"], note: "Twin Gloves of Haste turn a Hero Sword into Falcon Blade." },
+  { result: "lucky-piggy", components: ["piggybank", "lucky-clover", "lucky-clover"], note: "2× Lucky Clover blesses the Piggybank." },
+  { result: "sun-armor", components: ["holy-armor", "flame", "flame"], note: "Infuse Holy Armor with 2× Flame." },
+  { result: "sun-shield", components: ["shield", "flame", "flame"], note: "Forge a Shield with 2× Flame." },
+  { result: "burning-sword", components: ["hero-sword", "flame", "flame"], note: "Ignite a Hero Sword with 2× Flame." },
+  { result: "burning-blade", components: ["hero-longsword", "flame", "flame"], note: "Ignite a Hero Longsword with 2× Flame." },
+  { result: "molten-dagger", components: ["dagger", "flame", "flame"], note: "Superheat a Dagger with 2× Flame." },
+  { result: "molten-spear", components: ["spear", "flame", "flame"], note: "Superheat a Spear with 2× Flame." },
+  { result: "turbo-shelly", components: ["shelly", "flame", "flame"], note: "Boost Shelly with 2× Flame." },
+  { result: "blazing-spear", components: ["molten-spear", "flame", "flame", "flame", "flame"], note: "Awaken Molten Spear with 4× Flame." },
+  { result: "molten-greatsword", components: ["greatsword", "flame", "flame", "flame", "flame"], note: "Superheat a Greatsword with 4× Flame." },
+  { result: "enraged-phoenix", components: ["phoenix", "flame", "flame", "flame", "flame"], note: "Stoke Phoenix with 4× Flame." },
+  // 5-tier Gemstone upgrade chain: Chipped -> Flawed -> Regular -> Flawless -> Perfect
+  ...GEM_FAMILIES.flatMap((fam) => {
+    const title = GEM_FAMILY_META[fam].title;
+    const tiers = GEM_TIER_META.map((tm) => ({ id: `${tm.prefix}${fam}`, label: tm.label }));
+    return tiers.slice(0, -1).map((cur, i) => ({
+      result: tiers[i + 1].id,
+      components: [cur.id, cur.id],
+      note: `Merge 2× ${cur.label} ${title} (in bag or sockets) into ${tiers[i + 1].label} ${title}.`,
+    }));
+  }),
 ];
+
+function isGemUpgradeRecipe(recipe: Recipe): boolean {
+  return recipe.components.length === 2 && recipe.components[0] === recipe.components[1] && gemInfo(recipe.components[0]) !== null;
+}
+
+function arePlacedAdjacent(a: PlacedItem, b: PlacedItem): boolean {
+  const ca = cellsOf(a), cb = cellsOf(b);
+  for (const p of ca) {
+    for (const q of cb) {
+      if (Math.abs(p.x - q.x) + Math.abs(p.y - q.y) === 1) return true;
+    }
+  }
+  return false;
+}
+
+type BoardGemSource = { kind: "placed"; idx: number } | { kind: "socket"; idx: number; sockIdx: number };
+
+/** Find a valid pair of identical gems on the board: two loose gems, two sockets
+ *  in the same item, one loose + one socketed, or two sockets across adjacent items. */
+function findBoardGemPair(placed: PlacedItem[], gemId: string): [BoardGemSource, BoardGemSource] | null {
+  // 1. Two sockets in the same item (preferred: upgrades in-place inside that item).
+  for (let i = 0; i < placed.length; i++) {
+    const socks = placed[i].sockets || [];
+    const hits: number[] = [];
+    for (let s = 0; s < socks.length; s++) if (socks[s] === gemId) hits.push(s);
+    if (hits.length >= 2) {
+      return [{ kind: "socket", idx: i, sockIdx: hits[0] }, { kind: "socket", idx: i, sockIdx: hits[1] }];
+    }
+  }
+  // 2. Two sockets across orthogonally adjacent items.
+  const socketOwners: Array<{ idx: number; sockIdx: number }> = [];
+  for (let i = 0; i < placed.length; i++) {
+    const si = (placed[i].sockets || []).indexOf(gemId);
+    if (si >= 0) socketOwners.push({ idx: i, sockIdx: si });
+  }
+  for (let a = 0; a < socketOwners.length; a++) {
+    for (let b = a + 1; b < socketOwners.length; b++) {
+      if (arePlacedAdjacent(placed[socketOwners[a].idx], placed[socketOwners[b].idx])) {
+        return [
+          { kind: "socket", idx: socketOwners[a].idx, sockIdx: socketOwners[a].sockIdx },
+          { kind: "socket", idx: socketOwners[b].idx, sockIdx: socketOwners[b].sockIdx },
+        ];
+      }
+    }
+  }
+  // 3. Two loose placed gems.
+  const loose: number[] = [];
+  for (let i = 0; i < placed.length; i++) if (placed[i].defId === gemId) loose.push(i);
+  if (loose.length >= 2) return [{ kind: "placed", idx: loose[0] }, { kind: "placed", idx: loose[1] }];
+  // 4. One socketed gem + one loose placed gem.
+  if (socketOwners.length >= 1 && loose.length >= 1) {
+    return [
+      { kind: "socket", idx: socketOwners[0].idx, sockIdx: socketOwners[0].sockIdx },
+      { kind: "placed", idx: loose[0] },
+    ];
+  }
+  return null;
+}
 
 /** True when every component is PLACED on the board (stash doesn't count) — drives the combine prompt. */
 export function placedRecipeReady(placed: PlacedItem[], recipe: Recipe): boolean {
+  if (isGemUpgradeRecipe(recipe)) return findBoardGemPair(placed, recipe.components[0]) !== null;
   return canMerge([], placed, recipe);
 }
 
@@ -1054,6 +1252,18 @@ export function readyPlacedRecipes(placed: PlacedItem[]): Recipe[] {
 }
 
 export function canMerge(stash: StashItem[], placed: PlacedItem[], recipe: Recipe): boolean {
+  if (isGemUpgradeRecipe(recipe)) {
+    const gemId = recipe.components[0];
+    if (findBoardGemPair(placed, gemId)) return true;
+    // Also allow stash + stash, stash + loose placed, or stash + socketed gem.
+    let count = 0;
+    for (const s of stash) if (s.defId === gemId) count++;
+    for (const p of placed) {
+      if (p.defId === gemId) count++;
+      for (const g of p.sockets || []) if (g === gemId) count++;
+    }
+    return count >= 2;
+  }
   const pool = new Map<string, number>();
   for (const it of [...stash, ...placed]) pool.set(it.defId, (pool.get(it.defId) || 0) + 1);
   for (const c of recipe.components) {
@@ -1067,12 +1277,56 @@ export function canMerge(stash: StashItem[], placed: PlacedItem[], recipe: Recip
 // Returns { stash, placed, resultUid, resultDefId } or null when not mergeable.
 // Consumes one instance per component (stash first, then placed; socketed gems
 // on a consumed placed item return to the stash), never touches catalysts,
-// and puts the result into the stash.
+// and puts the result into the stash. For gem tier-up recipes where a socketed
+// gem participates on the board, upgrades that socket in-place.
 export function applyRecipe(stash: StashItem[], placed: PlacedItem[], recipe: Recipe, makeUid?: () => any): { stash: StashItem[]; placed: PlacedItem[]; resultUid: any; resultDefId: string } | null {
   if (!canMerge(stash, placed, recipe)) return null;
   const uidOf = makeUid || (() => "r" + Math.random().toString(36).slice(2, 9));
   const newStash = [...stash];
-  const newPlaced = [...placed];
+  const newPlaced = placed.map((p) => (p.sockets ? { ...p, sockets: [...p.sockets] } : { ...p }));
+  if (isGemUpgradeRecipe(recipe)) {
+    const gemId = recipe.components[0];
+    const pair = findBoardGemPair(newPlaced, gemId);
+    if (pair && pair[0].kind === "socket") {
+      const [first, second] = pair;
+      // Upgrade the first socket in-place so the stronger gem stays socketed.
+      const hostSockets = [...(newPlaced[first.idx].sockets || [])];
+      hostSockets[first.sockIdx] = recipe.result;
+      if (second.kind === "socket" && second.idx === first.idx) {
+        hostSockets.splice(second.sockIdx, 1);
+        newPlaced[first.idx] = { ...newPlaced[first.idx], sockets: hostSockets };
+      } else {
+        newPlaced[first.idx] = { ...newPlaced[first.idx], sockets: hostSockets };
+        if (second.kind === "socket") {
+          const otherSocks = [...(newPlaced[second.idx].sockets || [])];
+          otherSocks.splice(second.sockIdx, 1);
+          newPlaced[second.idx] = { ...newPlaced[second.idx], sockets: otherSocks };
+        } else {
+          newPlaced.splice(second.idx, 1);
+        }
+      }
+      return { stash: newStash, placed: newPlaced, resultUid: newPlaced[first.idx]?.uid ?? uidOf(), resultDefId: recipe.result };
+    }
+    // Consume two copies across stash -> loose placed -> any socketed gem.
+    let needed = 2;
+    for (let k = 0; k < 2; k++) {
+      const si = newStash.findIndex((s) => s.defId === gemId);
+      if (si >= 0) { newStash.splice(si, 1); needed--; continue; }
+      const pi = newPlaced.findIndex((p) => p.defId === gemId);
+      if (pi >= 0) { newPlaced.splice(pi, 1); needed--; continue; }
+      const hostIdx = newPlaced.findIndex((p) => (p.sockets || []).includes(gemId));
+      if (hostIdx >= 0) {
+        const socks = [...(newPlaced[hostIdx].sockets || [])];
+        socks.splice(socks.indexOf(gemId), 1);
+        newPlaced[hostIdx] = { ...newPlaced[hostIdx], sockets: socks };
+        needed--;
+      }
+    }
+    if (needed > 0) return null;
+    const resultUid = uidOf();
+    newStash.push({ uid: resultUid, defId: recipe.result, rot: 0 });
+    return { stash: newStash, placed: newPlaced, resultUid, resultDefId: recipe.result };
+  }
   for (const comp of recipe.components) {
     const si = newStash.findIndex((s) => s.defId === comp);
     if (si >= 0) { newStash.splice(si, 1); continue; }

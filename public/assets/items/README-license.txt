@@ -783,3 +783,20 @@ Source references (per supplier README): Doraemon (shin-ei-animation.jp),
 Kore wa Zombie Desu ka / kitadenshi.co.jp (Mystletainn), Inuyasha wiki
 (Goraishi), Danganronpa (Monokuma), Backpack Battles wiki (Mr./Mrs.
 Struggles), Ratatouille (Rat Chef).
+
+------------------------------------------------------------------------
+Gems & Jewels by Cethiel (OpenGameArt)  [25 files used: 5 gem families x 5 tiers]
+Source: https://opengameart.org/content/gems-jewels (file: Gems - No Background.zip)
+Downloaded 2026-12-16. Licence verified on OpenGameArt submission page: CC0 1.0 Universal (Public Domain).
+Used here: 128x128 transparent PNGs mapped to the 5-tier gem upgrade chain
+(Chipped=row 10, Flawed=row 2, Regular=row 8, Flawless=row 9, Perfect=row 6)
+across 5 gem colours (ruby=col 1, topaz=col 3, emerald=col 5, sapphire=col 8, amethyst=col 9):
+  10_1..6_1.png -> chipped-ruby.png, flawed-ruby.png, ruby.png, flawless-ruby.png, perfect-ruby.png
+  10_3..6_3.png -> chipped-topaz.png, flawed-topaz.png, topaz.png, flawless-topaz.png, perfect-topaz.png
+  10_5..6_5.png -> chipped-emerald.png, flawed-emerald.png, emerald.png, flawless-emerald.png, perfect-emerald.png
+  10_8..6_8.png -> chipped-sapphire.png, flawed-sapphire.png, sapphire.png, flawless-sapphire.png, perfect-sapphire.png
+  10_9..6_9.png -> chipped-amethyst.png, flawed-amethyst.png, amethyst.png, flawless-amethyst.png, perfect-amethyst.png
+
+Derived CC0 recolours from existing in-repo CC0 pixarts sprites (same licence):
+  coil.png (white-yarn-torn.png) recolour tan #daba84 -> twine.png
+  blood-amulet.png (platinum-thorn-ring-with-sapphire.png) recolour gold #ffd45a -> superior-ring.png
