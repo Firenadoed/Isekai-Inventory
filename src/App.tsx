@@ -1713,6 +1713,12 @@ export default function App() {
             <span className="inline-block w-3.5 h-3.5 rounded-full bg-[#FFC94D] border-2 border-[#8a6d1f]" aria-hidden="true" />{gold}
           </span>
           <span className="hidden sm:inline text-sm text-[#FFF1CF]/85 [text-shadow:0_1px_3px_#17102E]">Wins {wins}</span>
+          {screen === "game" && phase === "shop" && (
+            <span className={`inline-flex items-center gap-1.5 text-sm font-black [text-shadow:0_1px_3px_#17102E] ${prepSeconds <= 10 ? "text-[#FF8FA3] animate-pulse" : "text-[#FFC94D]"}`} role="timer" aria-label={`Prep time ${prepSeconds} seconds`} title="Prep time remaining">
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5M9 2h6" /></svg>
+              {prepSeconds}s
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-[11px] uppercase tracking-wider text-[#9A8FB5] font-black hidden sm:inline">Next enemy</span>
