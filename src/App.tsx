@@ -1169,7 +1169,10 @@ export default function App() {
     } else {
       const opp = monsterForLiveRound(state.code, round, state.localId ?? "") ?? makeMonster(round);
       setOpponent(opp);
-      battleRef.current = createBattle(placed, opp, { seed: seedForMonsterBattle(state.code, round, state.localId ?? "") });
+      // Fight the locked snapshot (same build the peer would validate), not
+      // whatever happens to be placed after locking.
+      const myPlaced = (state.localId && state.builds[state.localId]) || placed;
+      battleRef.current = createBattle(myPlaced, opp, { seed: seedForMonsterBattle(state.code, round, state.localId ?? "") });
     }
     setBattlePaused(false); setBattleSpeed(1);
     setPhase("battle");
@@ -1204,6 +1207,9 @@ export default function App() {
       }
     }
     if (state.phase === "match-end" && prevPhase !== "match-end") {
+      // Clear the battle so the battle-overlay early return no longer hides
+      // the prep tree (pinned "Match over" button + match-end banner modal).
+      battleRef.current = null;
       setPhase("result");
       playSfx(state.winnerId === state.localId ? "win" : "death");
     }
@@ -1216,6 +1222,7 @@ export default function App() {
     if (!isValidRoomCode(code)) { setNotice("Invalid room code — use 4-6 letters/digits from the shared alphabet."); return; }
     liveTransportRef.current?.close();
     resetRunState();
+    battleRef.current = null; setPhase("shop");
     setMode("live"); setArenaChest(null);
     const playerId = livePlayerIdRef.current;
     const session = new LiveMatchSession({ code, role, playerId });
@@ -1258,6 +1265,7 @@ export default function App() {
     liveSessionRef.current = null;
     setMatchUi(null);
     setLivePanelOpen(false);
+    battleRef.current = null; setPhase("shop");
     setMode("monster");
     setOpponent(makeMonster(round));
     setNotice("Left the live room.");
@@ -1433,6 +1441,15 @@ export default function App() {
     const playerFlashKey = battle.flash?.side === "player" && Date.now() - battle.flash.at < 300 ? battle.flash.key : null;
     const enemyFlashKeyStage = battle.flash?.side === "enemy" && Date.now() - battle.flash.at < 300 ? battle.flash.key : null;
     const now = Date.now();
+    // Live PvP is simulated in canonical orientation (host = battle.player,
+    // guest = battle.enemy) on BOTH clients, so the stage shows the canonical
+    // sides/boards/names; only the reported outcome flips for the guest.
+    const isLivePvp = mode === "live" && liveBattleKindRef.current === "pvp";
+    const liveLocalWin = battle.result ? (isLivePvp && matchUi?.role === "guest" ? battle.result !== "win" : battle.result === "win") : false;
+    const liveHostName = matchUi?.role === "host" ? (ghostName || "You") : (matchUi?.peerName || "Opponent");
+    const liveGuestName = matchUi?.role === "guest" ? (ghostName || "You") : (matchUi?.peerName || "Opponent");
+    const playerBoardPlaced = isLivePvp && battle.player.placed?.length ? battle.player.placed : placed;
+    const enemyBoardPlaced = isLivePvp && battle.enemy.placed?.length ? battle.enemy.placed : opponent.placed;
     return (
     <div className="min-h-screen">
       {header}
@@ -1461,11 +1478,11 @@ export default function App() {
 
           {/* Facing backpacks */}
           <div ref={playerBoardRef} className="absolute z-10" style={{ left: "3%", top: "7%", width: "37%" }}>
-            <MiniBackpack placed={placed} flashKey={playerFlashKey} style={{ width: "100%" }} />
+            <MiniBackpack placed={playerBoardPlaced} flashKey={playerFlashKey} style={{ width: "100%" }} />
           </div>
           <div ref={enemyBoardRef} className="absolute z-10" style={{ right: "3%", top: "7%", width: "37%" }}>
-            {opponent.placed?.length ? (
-              <MiniBackpack placed={opponent.placed} flashKey={enemyFlashKeyStage} style={{ width: "100%" }} />
+            {enemyBoardPlaced?.length ? (
+              <MiniBackpack placed={enemyBoardPlaced} flashKey={enemyFlashKeyStage} style={{ width: "100%" }} />
             ) : (
               <div className="bp-grid" style={{ width: "100%" }}>
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
@@ -1505,8 +1522,8 @@ export default function App() {
 
           {/* Center stat plates */}
           <div className="absolute z-30 left-1/2 -translate-x-1/2 bottom-[2%] w-[min(640px,95%)] grid grid-cols-2 gap-2">
-            <StatPlate side={battle.player} name={`You${ghostName && ghostName !== "You" ? " · " + ghostName : ""}`} icon="" buffChips={buffsOf(battle.player)} />
-            <StatPlate side={battle.enemy} name={battle.enemy.name} icon={battle.enemy.icon} buffChips={buffsOf(battle.enemy)} />
+            <StatPlate side={battle.player} name={isLivePvp ? liveHostName : `You${ghostName && ghostName !== "You" ? " · " + ghostName : ""}`} icon="" buffChips={buffsOf(battle.player)} />
+            <StatPlate side={battle.enemy} name={isLivePvp ? liveGuestName : battle.enemy.name} icon={battle.enemy.icon} buffChips={buffsOf(battle.enemy)} />
           </div>
 
           {phase === "result" && (
@@ -1514,10 +1531,10 @@ export default function App() {
               <div className="text-center">
                 <div className={`plate px-6 py-3 ${battle.result === "win" ? "" : ""}`}>
                   <div className="ribbon font-black text-xl px-4 py-1 rounded-md -mx-3 -mt-1 mb-2">
-                    {lives <= 0 ? "Game over" : battle.result === "win" ? "Victory!" : "Defeat"}
+                    {mode === "live" ? (liveLocalWin ? "Victory!" : "Defeat") : lives <= 0 ? "Game over" : battle.result === "win" ? "Victory!" : "Defeat"}
                   </div>
                   <p className="font-bold text-sm">
-                    {lives <= 0 ? "Run health depleted - start a new run." : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : `Defeat - you took ${runLossDamage(round, battle.enemy.hp)} run damage.`}
+                    {mode === "live" ? "Result sent — waiting for opponent…" : lives <= 0 ? "Run health depleted - start a new run." : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : `Defeat - you took ${runLossDamage(round, battle.enemy.hp)} run damage.`}
                   </p>
                 </div>
                 <button onClick={mode === "live" ? undefined : () => handleNextRound()} disabled={mode === "live"} className="mt-3 px-6 py-3 rounded-xl btn-primary text-lg font-black shadow-xl disabled:opacity-70">
