@@ -138,7 +138,9 @@ export function attackSoundsFor(ev: AttackEventLike): { swing: string[]; impact:
 }
 
 export const BLOCK_SOUNDS: readonly string[] = [`${MED}/blocks/shield_block_metal_01.ogg`, `${MED}/blocks/shield_block_wood_01.ogg`];
-export const CRIT_SOUNDS: readonly string[] = [`${MED}/clashes/sword_clash_01.ogg`, `${MED}/clashes/sword_parry_01.ogg`, `${MED}/forge/anvil_strike_01.ogg`];
+export const CRIT_SOUNDS: readonly string[] = [`${MED}/clashes/sword_clash_01.ogg`, `${MED}/clashes/rapier_clash_01.ogg`];
+export const CRIT_BELL_SOUNDS: readonly string[] = [0, 1, 2, 3, 4].map((i) => `${IMPACT}/impactBell_heavy_00${i}.ogg`);
+export const CRIT_ANVIL_SOUND = `${MED}/forge/anvil_strike_01.ogg`;
 
 export function playAttackSwing(ev: AttackEventLike): void {
   const { swing } = attackSoundsFor(ev);
@@ -147,7 +149,16 @@ export function playAttackSwing(ev: AttackEventLike): void {
 export function playAttackImpact(ev: AttackEventLike): void {
   if (!ev || ev.miss) return;
   if (ev.blocked) { playSound(pick(BLOCK_SOUNDS), { volume: 0.55 }); return; }
-  if (ev.crit) { playSound(pick(CRIT_SOUNDS), { volume: 0.6 }); return; }
+  if (ev.crit) {
+    // Layered crit: blade clash pitched down + heavy bell clang on top;
+    // heavy weapons add a delayed anvil strike for extra weight.
+    playSound(pick(CRIT_SOUNDS), { volume: 0.95, rate: 0.92 });
+    playSound(pick(CRIT_BELL_SOUNDS), { volume: 0.85, rate: 0.88 });
+    if (ev.tags?.includes("heavy") || ev.effectKind === "slashHeavy") {
+      setTimeout(() => playSound(CRIT_ANVIL_SOUND, { volume: 0.7, rate: 0.8 }), 25);
+    }
+    return;
+  }
   const { impact } = attackSoundsFor(ev);
   playSound(pick(impact), { volume: 0.5 });
 }
