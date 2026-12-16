@@ -10,15 +10,16 @@ export interface LeaderboardPanelProps {
   myId: string | null;
   myPlace: number | null;
   error: string | null;
+  onLogin?: () => void;
   onRefresh: () => void;
   onClose: () => void;
 }
 
-export function LeaderboardPanel({ rows, loading, myId, myPlace, error, onRefresh, onClose }: LeaderboardPanelProps) {
+export function LeaderboardPanel({ rows, loading, myId, myPlace, error, onLogin, onRefresh, onClose }: LeaderboardPanelProps) {
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center px-4">
       <div className="absolute inset-0 bg-black/65" onClick={onClose} aria-hidden="true" />
-      <div className="panel relative pointer-events-auto w-full max-w-md p-5 max-h-[85dvh] flex flex-col" role="dialog" aria-label="Leaderboard">
+      <div className="relative pointer-events-auto w-full max-w-md p-5 max-h-[85dvh] flex flex-col rounded-2xl bg-[#11152B]/95 backdrop-blur-md border-2 border-[#C8A65E]/55 shadow-[0_24px_64px_rgba(0,0,0,0.85)]" role="dialog" aria-label="Leaderboard">
         <div className="flex items-center justify-between gap-2 mb-2">
           <h3 className="font-black text-xl text-[#FFF1CF] inline-flex items-center gap-2">
             <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="#FFC94D" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -32,6 +33,12 @@ export function LeaderboardPanel({ rows, loading, myId, myPlace, error, onRefres
           </div>
         </div>
         <p className="text-xs text-[#CFC6EC] mb-3">Ranked by Elo rating from Live 1v1 and Arena matches (login required).{myPlace != null ? ` You are #${myPlace}.` : ""}</p>
+        {!myId && onLogin && (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-lg bg-[#FFC94D]/12 border border-[#FFC94D]/55 px-3 py-2">
+            <span className="text-xs text-[#FFF1CF] font-semibold">Log in to track your rank &amp; Elo progression.</span>
+            <button type="button" onClick={onLogin} className="shrink-0 px-2.5 py-1 rounded-md bg-[#FFC94D] text-[#17102E] hover:brightness-110 text-xs font-black">Log in</button>
+          </div>
+        )}
         {error && <p className="text-sm text-[#FF8FA3] mb-2">{error}</p>}
         <div className="overflow-y-auto min-h-0">
           {loading && rows.length === 0 ? (

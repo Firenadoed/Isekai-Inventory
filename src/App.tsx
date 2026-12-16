@@ -532,12 +532,14 @@ function LiveRoomPanel({ matchUi, transportKind, prepSeconds, onPrepSecondsChang
 interface BuildBuilderProps {
   slots: Array<DeckSlot | null>;
   equipped: number;
+  isSignedIn?: boolean;
+  onRequestLogin?: () => void;
   onSlotChange: (i: number, slot: DeckSlot | null) => void;
   onEquip: (i: number) => void;
   onClose: () => void;
 }
 
-function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: BuildBuilderProps) {
+function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChange, onEquip, onClose }: BuildBuilderProps) {
   const [active, setActive] = useState(equipped);
   const [paletteDef, setPaletteDef] = useState<string | null>(null);
   const [rotSteps, setRotSteps] = useState(0);
@@ -641,9 +643,16 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
       <div className="fixed inset-0 bg-black/60 z-[85]" onClick={onClose} aria-hidden="true" />
       <div className="fixed inset-0 z-[86] flex items-center justify-center pointer-events-none px-3 py-6">
         <div className="panel pointer-events-auto w-full max-w-4xl max-h-[94dvh] overflow-y-auto p-4" role="dialog" aria-label="Build Builder">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <h3 className="flex items-center gap-2 font-black text-xl text-[#FFF1CF]"><svg className="w-6 h-6 text-[#FFC94D]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15 12l-8.5 8.5a2.12 2.12 0 1 1-3-3L12 9l3 3z"/><path d="M17.6 3.6a4 4 0 0 0-5.2 5.2L12 9l3 3 .2-.4a4 4 0 0 0 5.2-5.2l-2.9 2.9-2.1-.7-.7-2.1 2.9-2.9z"/></svg>Build Builder</h3>
-            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm">Close</button>
+          <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+            <h3 className="flex items-center gap-2 font-black text-xl text-[#FFF1CF]"><svg className="w-6 h-6 text-[#FFC94D]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15 12l-8.5 8.5a2.12 2.12 0 1 1-3-3L12 9l3 3z"/><path d="M17.6 3.6a4 4 0 0 0-5.2 5.2L12 9l3 3 .2-.4a4 4 0 0 0 5.2-5.2l-2.9 2.9-2.1-.7-.7-2.1 2.9-2.9z"/></svg>Deck Builder</h3>
+            <div className="flex items-center gap-2">
+              {!isSignedIn && onRequestLogin && (
+                <button type="button" onClick={onRequestLogin} className="px-3 py-1.5 rounded-lg bg-[#FFC94D]/15 border border-[#FFC94D]/65 text-[#FFC94D] hover:bg-[#FFC94D]/25 font-bold text-xs">
+                  Log in to sync decks across devices
+                </button>
+              )}
+              <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm">Close</button>
+            </div>
           </div>
           <p className="text-sm text-[#CFC6EC] mb-3">Design a target build in a slot (or load a recommended deck), then equip it. In the shop, pieces of your equipped deck are tagged <b className="text-[#FFC94D]">★ RECOMMENDED</b> so you can spot them. Equipping a deck only highlights items — it doesn't grant them. Combined items in your deck also tag all their components in the shop until you've made the combined item.</p>
 
@@ -810,18 +819,27 @@ export default function App() {
     playSfx("confirm", { volume: 0.4 });
   };
   const [authOpen, setAuthOpen] = useState(false);
+  const [authReason, setAuthReason] = useState<string | null>(null);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [leaderboardRows, setLeaderboardRows] = useState<Profile[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
   const auth = useAuthSession((p) => { if (p?.display_name) setGhostName(p.display_name); });
   const liveDisplayName = auth.profile?.display_name || ghostName || "You";
-  const requireLogin = (): boolean => {
+  const openAuth = (reason: string | null = null): void => {
+    setAuthReason(reason);
+    setAuthOpen(true);
+  };
+  const closeAuth = (): void => {
+    setAuthOpen(false);
+    setAuthReason(null);
+  };
+  const requireLogin = (reason = "Log in to play ranked Live 1v1 and Arena Brawl."): boolean => {
     if (!supabaseConfigured || auth.userId) return true;
     setLivePanelOpen(false);
     setArenaPanelOpen(false);
-    setAuthOpen(true);
-    setNotice("Login is required for ranked live play. Solo monster and ghost modes stay open to guests.");
+    openAuth(reason);
+    setNotice(reason);
     playSfx("denied", { volume: 0.3 });
     return false;
   };
@@ -1491,6 +1509,7 @@ export default function App() {
     }
   };
   const saveMyGhost = async () => {
+    if (!requireLogin("Log in to save and share your build across devices.")) return;
     if (!weapons.length) { setNotice("Place at least one weapon before saving a ghost."); return; }
     const layout = placed.map((p) => ({ defId: p.defId, x: p.x, y: p.y, rot: p.rot, ...((p.sockets || []).length ? { sockets: [...(p.sockets || [])] } : {}) }));
     const res = await saveGhost({ ownerName: ghostName.trim() || "You", round, rating: 1000 + wins * 15, layout });
@@ -2427,9 +2446,9 @@ export default function App() {
           onClose={() => setSettingsOpen(false)} />
       )}
       {authOpen && (
-        <AuthPanel profile={auth.profile} email={auth.email}
-          onClose={() => setAuthOpen(false)}
-          onSignedIn={() => { /* session arrives via useAuthSession subscription */ }} />
+        <AuthPanel profile={auth.profile} email={auth.email} reason={authReason}
+          onClose={closeAuth}
+          onSignedIn={() => { closeAuth(); }} />
       )}
     </div>
     );
@@ -2563,7 +2582,7 @@ export default function App() {
             <div className="menu-banner-slot">
               <span className="hidden md:block menu-banner-strap" aria-hidden="true" />
               <span className="hidden md:block menu-banner-ring" aria-hidden="true" />
-              <button type="button" onClick={() => setArenaPanelOpen(true)} className="menu-banner">
+              <button type="button" onClick={() => { if (requireLogin("Log in to join ranked Arena Brawl rooms and track your Elo.")) setArenaPanelOpen(true); }} className="menu-banner">
                 <span className="banner-inner banner-cloth-indigo">
                   <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#F6ECD4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a2 2 0 0 0 0 4h3M17 6h3a2 2 0 0 1 0 4h-3" />
@@ -2577,7 +2596,7 @@ export default function App() {
             <div className="menu-banner-slot">
               <span className="hidden md:block menu-banner-strap" aria-hidden="true" />
               <span className="hidden md:block menu-banner-ring" aria-hidden="true" />
-              <button type="button" onClick={() => setLivePanelOpen(true)} className="menu-banner">
+              <button type="button" onClick={() => { if (requireLogin("Log in to play ranked Live 1v1 duels and earn Elo rating.")) setLivePanelOpen(true); }} className="menu-banner">
                 <span className="banner-inner banner-cloth-crimson">
                   <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#F6ECD4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
@@ -2667,7 +2686,10 @@ export default function App() {
         </footer>
 
         {builderOpen && (
-          <BuildBuilder slots={deckData.slots} equipped={deckData.equipped} onSlotChange={updateDeckSlot} onEquip={equipDeck} onClose={() => setBuilderOpen(false)} />
+          <BuildBuilder slots={deckData.slots} equipped={deckData.equipped}
+            isSignedIn={Boolean(auth.userId)}
+            onRequestLogin={supabaseConfigured ? () => { setBuilderOpen(false); openAuth("Log in to save and sync your decks across devices."); } : undefined}
+            onSlotChange={updateDeckSlot} onEquip={equipDeck} onClose={() => setBuilderOpen(false)} />
         )}
 
         {livePanelOpen && (
@@ -2698,13 +2720,14 @@ export default function App() {
           <CharacterSelectPanel selectedId={selectedCharId} onSelect={chooseCharacter} onClose={() => setCharSelectOpen(false)} />
         )}
         {authOpen && (
-          <AuthPanel profile={auth.profile} email={auth.email}
-            onClose={() => setAuthOpen(false)}
-            onSignedIn={() => { /* session arrives via useAuthSession subscription */ }} />
+          <AuthPanel profile={auth.profile} email={auth.email} reason={authReason}
+            onClose={closeAuth}
+            onSignedIn={() => { closeAuth(); }} />
         )}
         {leaderboardOpen && (
           <LeaderboardPanel rows={leaderboardRows} loading={leaderboardLoading} myId={auth.userId}
             myPlace={myLeaderboardPlace > 0 ? myLeaderboardPlace : null} error={leaderboardError}
+            onLogin={supabaseConfigured && !auth.userId ? () => { setLeaderboardOpen(false); openAuth("Log in to track your rank & climb the leaderboard."); } : undefined}
             onRefresh={() => void loadLeaderboard()} onClose={() => setLeaderboardOpen(false)} />
         )}
 
@@ -3511,13 +3534,14 @@ export default function App() {
           onClose={() => setSettingsOpen(false)} />
       )}
       {authOpen && (
-        <AuthPanel profile={auth.profile} email={auth.email}
-          onClose={() => setAuthOpen(false)}
-          onSignedIn={() => { /* session arrives via useAuthSession subscription */ }} />
+        <AuthPanel profile={auth.profile} email={auth.email} reason={authReason}
+          onClose={closeAuth}
+          onSignedIn={() => { closeAuth(); }} />
       )}
       {leaderboardOpen && (
         <LeaderboardPanel rows={leaderboardRows} loading={leaderboardLoading} myId={auth.userId}
           myPlace={myLeaderboardPlace > 0 ? myLeaderboardPlace : null} error={leaderboardError}
+          onLogin={supabaseConfigured && !auth.userId ? () => { setLeaderboardOpen(false); openAuth("Log in to track your rank & climb the leaderboard."); } : undefined}
           onRefresh={() => void loadLeaderboard()} onClose={() => setLeaderboardOpen(false)} />
       )}
 

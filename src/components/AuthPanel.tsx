@@ -9,13 +9,14 @@ import { signInWithGoogle, signInWithPassword, signOut, signUpWithPassword } fro
 export interface AuthPanelProps {
   profile: Profile | null;
   email: string | null;
+  reason?: string | null;
   onClose: () => void;
   onSignedIn: () => void;
 }
 
 const inputCls = "w-full bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-2 text-sm text-[#FFF1CF] placeholder:text-[#9A8FB5] outline-none focus:border-[#FFC94D]";
 
-export function AuthPanel({ profile, email, onClose, onSignedIn }: AuthPanelProps) {
+export function AuthPanel({ profile, email, reason, onClose, onSignedIn }: AuthPanelProps) {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [name, setName] = useState("");
   const [mail, setMail] = useState("");
@@ -53,11 +54,17 @@ export function AuthPanel({ profile, email, onClose, onSignedIn }: AuthPanelProp
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center px-4">
       <div className="absolute inset-0 bg-black/65" onClick={onClose} aria-hidden="true" />
-      <div className="panel relative pointer-events-auto w-full max-w-sm p-5" role="dialog" aria-label="Account login">
+      <div className="relative pointer-events-auto w-full max-w-sm p-5 rounded-2xl bg-[#11152B]/95 backdrop-blur-md border-2 border-[#C8A65E]/55 shadow-[0_24px_64px_rgba(0,0,0,0.85)]" role="dialog" aria-label="Account login">
         <div className="flex items-center justify-between gap-2 mb-3">
           <h3 className="font-black text-xl text-[#FFF1CF]">Account</h3>
           <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm">Close</button>
         </div>
+
+        {reason && !profile && (
+          <div className="mb-3 rounded-lg bg-[#FFC94D]/12 border border-[#FFC94D]/55 px-3 py-2 text-xs text-[#FFF1CF] font-semibold">
+            {reason}
+          </div>
+        )}
 
         {!supabaseConfigured ? (
           <p className="text-sm text-[#CFC6EC]">Online accounts are not configured on this server (set <code>VITE_SUPABASE_URL</code> / <code>VITE_SUPABASE_ANON_KEY</code>, see .env.example). Solo modes still work offline.</p>
