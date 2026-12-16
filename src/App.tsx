@@ -1714,7 +1714,7 @@ export default function App() {
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <button type="button" onClick={() => setSettingsOpen(true)} title="Settings (audio + account)" aria-label="Settings" className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#2E2452] font-bold leading-none">
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5M5.2 5.2l2.5 2.5M16.3 16.3l2.5 2.5M18.8 5.2l2.5 2.5M7.7 16.3l-2.5 2.5" /></svg>
+            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3" /><path d="M14 2v4M8 10v4M16 18v4" /></svg>
           </button>
           <button type="button" onClick={() => { setLeaderboardOpen(true); void loadLeaderboard(); }} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#FFC94D] text-[#FFC94D] hover:bg-[#4a3d80] font-bold">Leaderboard</button>
           <button type="button" onClick={() => setAuthOpen(true)} title={auth.userId ? "Your account and rating" : "Login required for ranked live play"} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold max-w-[180px] truncate">
@@ -1952,14 +1952,14 @@ export default function App() {
 
         {/* gear (top right): settings — ESC also opens this on the main menu */}
         <button type="button" onClick={() => setSettingsOpen(true)} title="Settings" aria-label="Settings"
-          className="absolute top-6 right-20 z-40 leading-none drop-shadow-[0_3px_0_#241B35] hover:rotate-45 transition-transform">
-          <svg className="w-9 h-9" viewBox="0 0 24 24" fill="none" stroke="#FFC94D" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5M5.2 5.2l2.5 2.5M16.3 16.3l2.5 2.5M18.8 5.2l2.5 2.5M7.7 16.3l-2.5 2.5" /></svg>
+          className="absolute top-6 right-20 z-40 leading-none drop-shadow-[0_3px_0_#241B35] hover:scale-110 transition-transform">
+          <svg className="w-9 h-9" viewBox="0 0 24 24" fill="none" stroke="#7BE3A8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3" /><path d="M14 2v4M8 10v4M16 18v4" /></svg>
         </button>
 
         {/* gear: toggles the how-to-play guide */}
         <button type="button" onClick={() => { setGuideOpen((v) => !v); setRecipesOpen(false); }} title="Guide"
-          className="absolute top-6 right-7 z-40 leading-none drop-shadow-[0_3px_0_#241B35] hover:rotate-45 transition-transform" aria-label="How to Play">
-          <svg className="w-9 h-9" viewBox="0 0 24 24" fill="none" stroke="#FFC94D" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5M5.2 5.2l2.5 2.5M16.3 16.3l2.5 2.5M18.8 5.2l-2.5 2.5M7.7 16.3l-2.5 2.5" /></svg>
+          className="absolute top-6 right-7 z-40 leading-none drop-shadow-[0_3px_0_#241B35] hover:scale-110 transition-transform" aria-label="How to Play">
+          <svg className="w-9 h-9" viewBox="0 0 24 24" fill="none" stroke="#FFC94D" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
         </button>
 
         <div className="relative z-10 min-h-screen flex flex-col items-center px-4 pt-14 pb-44 sm:pb-40">
