@@ -1,5 +1,5 @@
 import { Fragment, useRef, useState } from "react";
-import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import type { ItemDef, PlacedItem, StashItem, ShopSlot, CombatantDef, WeaponStats, Recipe, CarriedItem, TradeOffer } from "./game/items.ts";
 import type { Battle, BattleWeapon, AttackEvent, SideKey } from "./game/battle.ts";
 import { PRESET_DECKS, loadDecks, saveDecks, recommendedDefIds, deckCost } from "./game/decks.ts";
@@ -19,7 +19,7 @@ import {
   COLS, ROWS, ITEM_DEFS, defById, dimsOf, cellsOf, canPlace, maskOf,
   isBagDef, placedBags, placedItems, bagCellsOf, itemsInsideBag, canPlaceBagWithCarried, rotateCarriedWithBag,
   shopOddsForRound, drawShopDefForRound, upgradeShopSlots, rollTradeOffer, tradeChanceForPlaced, RARITY_ORDER,
-  weaponStats, placedWeapons, countDef, makeShop, makeMonster, randomShopDef, sellPriceOf, playerMaxHpForRound,
+  weaponStats, placedWeapons, makeShop, makeMonster, randomShopDef, sellPriceOf, playerMaxHpForRound,
   goldForRound, rerollCostForCount, rerollShopSlots, shopHasRerollableSlot, carryReservedShop, priceForSlot, resolveBuyPrice, hasFirstBuyFree, shopEnteredEffects, RUN_MAX_HP, RUN_WIN_HEAL, runLossDamage,
   RECIPES, canMerge, applyRecipe, readyPlacedRecipes, startingBackpack, combatantFromPlaced, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
 } from "./game/items.ts";
@@ -37,6 +37,8 @@ import { useInterval } from "./lib/hooks/useInterval.ts";
 import { useTimeout } from "./lib/hooks/useTimeout.ts";
 import { BattleStatPlate } from "./components/BattleStatPlate.tsx";
 import { BattleResultCard } from "./components/BattleResultCard.tsx";
+import { GameIcon } from "./components/GameIcons.tsx";
+import { PrepBuildSummary } from "./components/PrepBuildSummary.tsx";
 import AttackEffects from "./components/AttackEffects.tsx";
 import { fetchRandomGhost, saveGhost, saveMatchResult, supabaseConfigured } from "./game/ghosts.ts";
 import { LiveMatchSession, generateRoomCode, normalizeRoomCode, isValidRoomCode, roundKind, seedForPvP, seedForMonsterBattle, monsterForLiveRound, PREP_SECONDS, SOLO_PREP_SECONDS, normalizePrepSeconds, RESULT_TIMEOUT_MS } from "./game/liveMatch.ts";
@@ -917,7 +919,9 @@ export default function App() {
   const uidRef = useRef(1);
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null); // {x,y} client coords while dragging an item
   const [dragOverStash, setDragOverStash] = useState(false); // dragging over the stash drop target
+  const [dragOverSell, setDragOverSell] = useState(false); // dragging over the sell drop target
   const [dragOverTrade, setDragOverTrade] = useState(false); // dragging over Truck-kun's Trade Offer box
+  const [hoveredBoardUid, setHoveredBoardUid] = useState<string | null>(null); // hovered placed item uid for synergy highlights
   const stashDropAtRef = useRef(0); // timestamp of a drag-drop onto the stash (guards the trailing click)
   const dragRef = useRef<{ pointerId: number | null; startX: number; startY: number; moved: boolean }>({ pointerId: null, startX: 0, startY: 0, moved: false });
   const inBattle = phase === "battle";
@@ -1155,6 +1159,7 @@ export default function App() {
       setDragPos({ x: ev.clientX, y: ev.clientY });
       setHover(cellFromClient(ev.clientX, ev.clientY));
       setDragOverStash(isOverStash(ev.clientX, ev.clientY));
+      setDragOverSell(isOverSell(ev.clientX, ev.clientY));
       setDragOverTrade(!!tradeOffer && isOverTrade(ev.clientX, ev.clientY));
     }
   };
@@ -1162,7 +1167,7 @@ export default function App() {
     const d = dragRef.current;
     if (ev.pointerId !== d.pointerId) return;
     const wasDrag = d.moved;
-    d.moved = false; d.pointerId = null; setDragPos(null); setDragOverStash(false); setDragOverTrade(false);
+    d.moved = false; d.pointerId = null; setDragPos(null); setDragOverStash(false); setDragOverSell(false); setDragOverTrade(false);
     if (!wasDrag) return; // plain click: item stays held for click-to-place
     if (tradeOffer && isOverTrade(ev.clientX, ev.clientY)) {
       stashDropAtRef.current = Date.now();
@@ -1877,10 +1882,13 @@ export default function App() {
     const avgY = cs.reduce((s, c) => s + c.y + 0.5, 0) / Math.max(1, cs.length);
     return { x: (avgX / COLS) * 100, y: (avgY / ROWS) * 100 };
   };
+  const hoveredBoardItem = !held && hoveredBoardUid != null
+    ? itemsOnBoard.find((p) => String(p.uid) === hoveredBoardUid) ?? null
+    : null;
   const focusItem: PlacedItem | null =
     held && hover && !socketCells.size
       ? { uid: held.uid, defId: held.defId, x: hover.x, y: hover.y, rot: held.rot }
-      : null;
+      : hoveredBoardItem;
   if (focusItem) {
     const fdef = defById(focusItem.defId);
     const fCenter = itemCenterPct(focusItem);
@@ -1923,24 +1931,18 @@ export default function App() {
       }
     }
   }
+  let snapGhostValid = false;
   if (held && hover && !socketOk) {
     const hdef = defById(held.defId);
     const ok = isBagDef(hdef)
       ? canPlaceBagWithCarried(placed, held.defId, held.rot, hover.x, hover.y, held.carried || [])
       : canPlace(placed, held.defId, held.rot, hover.x, hover.y);
+    snapGhostValid = ok;
     for (const [dx, dy] of maskOf(hdef, held.rot)) {
       const x = hover.x + dx, y = hover.y + dy;
       if (x >= 0 && y >= 0 && x < COLS && y < ROWS) preview.set(x + "," + y, ok);
     }
   }
-  const synergyLines = weapons.map((w) => {
-    const def = defById(w.defId), s = weaponStats(placed, w);
-    const bits: string[] = [];
-    if (s.bonusDmg) bits.push(`+${s.bonusDmg} dmg`);
-    if (s.poison) bits.push(`${s.poison} poison/hit`);
-    if (s.crit) bits.push(`${Math.round(s.crit * 100)}% crit`);
-    return { key: w.uid, text: `${def.icon} ${def.name}: ${weaponStatLine(s)} / ${s.cooldown}s${bits.length ? " — " + bits.join(", ") : ""}` };
-  });
   // Empty / nearly-empty bag pulse hint on the first unlocked free cell.
   let firstFreeCellKey: string | null = null;
   if (!held && !inBattle && itemsOnBoard.length <= 1) {
@@ -2547,7 +2549,7 @@ export default function App() {
             <div className="menu-banner-slot">
               <span className="hidden md:block menu-banner-strap" aria-hidden="true" />
               <span className="hidden md:block menu-banner-ring menu-banner-ring-primary" aria-hidden="true" />
-              <button type="button" onClick={() => setScreen("game")} className="menu-banner banner-primary">
+              <button type="button" onClick={() => { fightMonster(); setScreen("game"); }} className="menu-banner banner-primary">
                 <span className="banner-inner banner-cloth-primary">
                   <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#FFD97D" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                     <path d="M6 18L17 7M17 7l3-3M13.5 10.5L17 7M6 18l-2.5 2.5" />
@@ -2742,19 +2744,25 @@ export default function App() {
     <div className={(dragPos ? "dragging " : "") + "prep-scene h-[100dvh] overflow-hidden flex flex-col"} onDragStart={(ev) => ev.preventDefault()} onContextMenu={(ev) => { if (held && !inBattle) { ev.preventDefault(); rotateHeld(ev.altKey ? -1 : 1); } }}>
       {header}
 
-      <main className="grid grid-cols-1 lg:grid-cols-[280px_minmax(420px,1fr)_minmax(360px,480px)] lg:[grid-template-rows:minmax(0,1fr)] gap-5 w-full max-w-[1600px] mx-auto px-4 pb-4 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
-        {/* LEFT: shop column */}
+      <main className="grid grid-cols-1 lg:grid-cols-[310px_minmax(460px,1fr)_320px] xl:grid-cols-[340px_minmax(520px,1fr)_360px] lg:[grid-template-rows:minmax(0,1fr)] gap-4 w-full max-w-[1640px] mx-auto px-4 pb-3 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
+        {/* LEFT: shop column (compact 2-column card layout) */}
         <section className="panel-col min-w-0 min-h-0 flex flex-col overflow-hidden lg:h-full">
-          <div className="panel-scroll flex-1 min-h-0 overflow-y-auto pr-1 pt-1">
-            <div className="shop-head relative z-10 text-center mb-3">
-              <img src="/assets/truck-kun.png" alt="Truck-kun, your travelling shopkeeper" draggable={false} className="relative z-10 block h-12 w-auto object-contain mx-auto mb-2 [image-rendering:pixelated] drop-shadow-[0_4px_0_rgba(0,0,0,0.35)]" />
-              <p className="relative z-10 font-black text-[#FFF1CF] [text-shadow:0_2px_0_#241B35]">Truck-kun's Shop</p>
-              <p className="text-xs text-[#FFF1CF]/85 [text-shadow:0_1px_3px_#17102E]">Welcome, traveller! Honest goods, fair gold.</p>
-              <div className="purse-badge mt-2" title="Your gold">
-                <span className="inline-block w-3.5 h-3.5 rounded-full bg-[#FFC94D] border-2 border-[#8a6d1f]" aria-hidden="true" />
-                <span>{gold} gold</span>
+          <div className="panel-scroll flex-1 min-h-0 overflow-y-auto pr-1 pt-0.5">
+            <div className="shop-head relative z-10 text-center mb-2.5">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <div className="flex items-center gap-2 min-w-0 text-left">
+                  <img src="/assets/truck-kun.png" alt="Truck-kun, your travelling shopkeeper" draggable={false} className="relative z-10 block h-9 w-auto object-contain shrink-0 [image-rendering:pixelated] drop-shadow-[0_3px_0_rgba(0,0,0,0.35)]" />
+                  <div className="min-w-0">
+                    <p className="relative z-10 font-black text-sm text-[#FFF1CF] leading-tight truncate [text-shadow:0_2px_0_#241B35]">Truck-kun's Shop</p>
+                    <p className="text-[10px] text-[#CFC6EC] truncate">Honest goods, fair gold</p>
+                  </div>
+                </div>
+                <div className="purse-badge shrink-0 !py-1 !px-2.5 text-xs" title="Your gold">
+                  <GameIcon name="coins" className="w-3.5 h-3.5 text-[#8A6216]" />
+                  <span>{gold}g</span>
+                </div>
               </div>
-              <button onClick={reroll} disabled={inBattle || gold < currentRerollCost || !shopHasRerollableSlot(shop)} title={shopHasRerollableSlot(shop) ? "Replace all non-reserved shop items (sold slots refill too). Reserve items you want to keep. Rerolling cancels any active Trade Offer." : "All shop items are reserved — unreserve one to reroll"} className="mt-2 w-full px-3 py-1.5 rounded-lg bg-[#17102E]/85 border border-[#FFC94D] text-[#FFC94D] hover:bg-[#2E2452] disabled:opacity-70 font-semibold text-sm">Reroll shop ({currentRerollCost}g)</button>
+              <button onClick={reroll} disabled={inBattle || gold < currentRerollCost || !shopHasRerollableSlot(shop)} title={shopHasRerollableSlot(shop) ? "Replace all non-reserved shop items (sold slots refill too). Reserve items you want to keep. Rerolling cancels any active Trade Offer." : "All shop items are reserved — unreserve one to reroll"} className="w-full px-3 py-1.5 rounded-lg bg-[#17102E]/85 border border-[#FFC94D] text-[#FFC94D] hover:bg-[#2E2452] disabled:opacity-70 font-bold text-xs cursor-pointer">Reroll shop ({currentRerollCost}g)</button>
               <div className="mt-1.5 flex flex-wrap justify-center gap-1 text-[10px] font-bold" title="Current round shop rarity odds">
                 {RARITY_ORDER.filter((t) => currentRoundOdds[t] > 0).map((t) => (
                   <span key={t} className="px-1.5 py-0.5 rounded bg-[#17102E]/80 border border-white/15"
@@ -2774,7 +2782,7 @@ export default function App() {
               return (
                 <div data-trade-drop="true"
                   onClick={() => { if (held && !inBattle && Date.now() - stashDropAtRef.current > 600) acceptTradeWithHeld(); }}
-                  className={`trade-box mb-3 ${dragPos && dragOverTrade ? "trade-drop-active" : held && matchesHeld ? "trade-drop-ready cursor-pointer" : ""}`}>
+                  className={`trade-box mb-2.5 ${dragPos && dragOverTrade ? "trade-drop-active" : held && matchesHeld ? "trade-drop-ready cursor-pointer" : ""}`}>
                   <div className="flex items-center justify-between gap-1 mb-1">
                     <span className="text-[11px] font-black text-[#FFC94D] uppercase tracking-wide">Trade Offer</span>
                     <span className="text-[10px] text-[#CFC6EC]">Reroll cancels</span>
@@ -2798,13 +2806,13 @@ export default function App() {
                       </div>
                     </div>
                   </div>
-                  <p className="text-[10px] text-[#FFF1CF]/85 mt-1.5 text-center">
+                  <p className="text-[10px] text-[#FFF1CF]/85 mt-1 text-center">
                     {matchesHeld ? "Drop or click here to complete trade!" : `Drag your ${wantDef.name} here to swap`}
                   </p>
                 </div>
               );
             })()}
-            <div className="shop-list">
+            <div className="shop-list shop-list-compact">
               {shop.map((slot, i) => {
                 const def = defById(slot.defId);
                 const effPrice = freeFirstBuyAvailable ? 0 : priceForSlot(slot);
@@ -2813,27 +2821,32 @@ export default function App() {
                 return (
                   <div key={i}
                     onMouseEnter={(ev) => showTip(def, ev, slot.sold ? null : effPrice)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}
-                    className={`shop-card ${slot.sold ? "opacity-40" : ""} ${cantAfford ? "cant-afford" : ""} ${slot.reserved && !slot.sold ? "ring-2 ring-[#FFC94D]" : ""} ${inEquippedDeck && !slot.sold ? "shadow-[0_0_0_2px_#FFC94D66]" : ""}`}
-                    style={{ borderColor: ({ common: "#D9D2C3", rare: "#57B8FF", epic: "#A06BFF", legendary: "#FFC94D", godly: "#FF7EB6" })[def.rarity] || "#8B7BB8" }}>
-                    <div className="shop-card-icon"><ItemIcon def={def} /></div>
-                    <div className="font-bold text-sm leading-tight text-[#FFF1CF]">{def.name}</div>
-                    <div className="text-[#FFF1CF]/90 text-[11px] leading-tight">{def.desc}</div>
-                    {def.type === "weapon" && <div className="text-[#FFC94D] text-[11px] font-semibold">{weaponStatLine(def)}</div>}
-                    {slot.sale && !slot.sold && <div className="text-[#7EE2A8] text-[11px] font-black">SALE</div>}
-                    {slot.upgraded && !slot.sold && <div className="text-[#4DE8D8] text-[10px] font-black tracking-wide">★ UPGRADED</div>}
-                    {inEquippedDeck && !slot.sold && <div className="inline-block mt-0.5 px-1.5 py-px rounded bg-gradient-to-b from-[#FFE39A] to-[#FFC94D] text-[#241B35] text-[10px] font-black tracking-wide">★ RECOMMENDED</div>}
-                    {slot.reserved && !slot.sold && <div className="text-[#FFC94D] text-[11px] font-black">RESERVED</div>}
-                    <span className="shop-info-i" title={`${metaLine(def)} · ${def.w}×${def.h} · ${def.rarity}`}>i</span>
+                    className={`shop-card shop-card-compact ${slot.sold ? "shop-card-sold" : ""} ${cantAfford ? "cant-afford" : ""} ${slot.reserved && !slot.sold ? "ring-2 ring-[#FFC94D]" : ""} ${inEquippedDeck && !slot.sold ? "shadow-[0_0_0_2px_#FFC94D66]" : ""}`}
+                    style={{ borderColor: slot.sold ? "#5B4B8A" : (({ common: "#D9D2C3", rare: "#57B8FF", epic: "#A06BFF", legendary: "#FFC94D", godly: "#FF7EB6" })[def.rarity] || "#8B7BB8") }}>
                     {!slot.sold && (
-                      <button type="button" onClick={() => toggleReserve(i)} disabled={inBattle} title={slot.reserved ? "Unreserve this item" : "Reserve: keep this item through rerolls and next round"} className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-[#17102E]/85 text-[#FFC94D] text-[10px] font-bold disabled:opacity-70">{slot.reserved ? "Locked" : "Reserve"}</button>
+                      <button type="button" onClick={() => toggleReserve(i)} disabled={inBattle} title={slot.reserved ? "Unreserve this item" : "Reserve: keep this item through rerolls and next round"}
+                        className={`absolute top-1 right-1 px-1.5 py-0.5 rounded text-[9px] font-black cursor-pointer disabled:opacity-70 ${slot.reserved ? "bg-[#FFC94D] text-[#241B35]" : "bg-[#17102E]/90 text-[#FFC94D] border border-[#FFC94D]/40 hover:bg-[#2E2452]"}`}>
+                        {slot.reserved ? "Locked" : "Reserve"}
+                      </button>
                     )}
-                    {slot.sold
-                      ? <span className="price-tag-shop sold">Sold</span>
-                      : <button type="button" onClick={() => buy(i)} disabled={inBattle || gold < effPrice} className={`price-tag-shop ${cantAfford ? "cant-afford" : ""}`} title={cantAfford ? `Not enough gold — costs ${effPrice}g, you have ${gold}g` : `Buy for ${effPrice} gold`}>
-                          {slot.sale && effPrice > 0
-                            ? <span>{cantAfford ? "✕ " : ""}<s>{def.price}g</s> {effPrice}g</span>
-                            : effPrice === 0 ? "Free" : cantAfford ? `✕ ${effPrice}g` : `${effPrice}g`}
-                        </button>}
+                    <div className="shop-card-icon mt-2"><ItemIcon def={def} /></div>
+                    <div className="font-bold text-xs leading-tight text-[#FFF1CF] mt-1 line-clamp-2">{def.name}</div>
+                    <div className="text-[#CFC6EC] text-[10px] leading-tight mt-0.5 line-clamp-2">{def.desc}</div>
+                    <div className="flex flex-wrap justify-center gap-1 mt-1">
+                      {slot.sale && !slot.sold && <span className="px-1 rounded bg-[#58D68D]/20 border border-[#58D68D]/60 text-[#7EE2A8] text-[9px] font-black">SALE</span>}
+                      {slot.upgraded && !slot.sold && <span className="px-1 rounded bg-[#4DE8D8]/20 border border-[#4DE8D8]/60 text-[#4DE8D8] text-[9px] font-black">★ UP</span>}
+                      {inEquippedDeck && !slot.sold && <span className="px-1 rounded bg-[#FFC94D] text-[#241B35] text-[9px] font-black">★ REC</span>}
+                    </div>
+                    <div className="mt-auto pt-1.5 flex items-center justify-between gap-1">
+                      {slot.sold
+                        ? <span className="price-tag-shop sold !text-[11px] !px-2 !py-0.5">Sold</span>
+                        : <button type="button" onClick={() => buy(i)} disabled={inBattle || gold < effPrice} className={`price-tag-shop !text-[11px] !px-2 !py-0.5 ${cantAfford ? "cant-afford" : ""}`} title={cantAfford ? `Not enough gold — costs ${effPrice}g, you have ${gold}g` : `Buy for ${effPrice} gold`}>
+                            {slot.sale && effPrice > 0
+                              ? <span>{cantAfford ? "✕ " : ""}<s>{def.price}g</s> {effPrice}g</span>
+                              : effPrice === 0 ? "Free" : cantAfford ? `✕ ${effPrice}g` : `${effPrice}g`}
+                          </button>}
+                      <span className="text-[10px] font-bold text-[#9A8FB5]">{def.w}×{def.h}</span>
+                    </div>
                   </div>
                 );
               })}
@@ -2841,197 +2854,265 @@ export default function App() {
           </div>
         </section>
 
-        {/* MIDDLE: bag */}
+        {/* MIDDLE: bag (full-width backpack, stash slots + sell zone, build synergies) */}
         <section className="panel-col min-w-0 min-h-0 flex flex-col overflow-hidden lg:h-full">
-          <div className="panel-scroll flex-1 min-h-0 overflow-y-auto min-w-0 w-full pr-1 pt-1">
-          <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
-            <div className="flex items-baseline gap-2">
-              <h2 className="text-xl font-bold text-[#FFF1CF] [text-shadow:0_2px_0_#241B35]">Bag</h2>
-              <span className="text-xs font-bold text-[#D8CFF2]">{bagCells.size} / {COLS * ROWS} slots</span>
+          <div className="panel-scroll flex-1 min-h-0 overflow-y-auto min-w-0 w-full pr-1 pt-0.5">
+          <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+            <div className="flex items-center gap-2">
+              <GameIcon name="knapsack" className="w-5 h-5 text-[#FFC94D]" />
+              <h2 className="text-lg font-black text-[#FFF1CF] [text-shadow:0_2px_0_#241B35]">Backpack</h2>
+              <span className="px-2 py-0.5 rounded-full bg-[#17102E]/85 border border-[#8B7BB8]/60 text-[11px] font-bold text-[#D8CFF2] tabular-nums">
+                {bagCells.size} / {COLS * ROWS} slots
+              </span>
             </div>
-            <button type="button" onClick={() => setMoveBagsMode((v) => !v)} disabled={inBattle}
-              title="Toggle Move Bags mode to grab even completely full bags (moves items inside with the bag)"
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition ${moveBagsMode ? "bg-[#FFC94D] text-[#241B35] border-[#241B35]" : "bg-[#17102E]/85 text-[#FFF1CF] border-[#8B7BB8] hover:bg-[#2E2452]"}`}>
-              {moveBagsMode ? "Moving Bags (click bag)" : "Move Bags"}
-            </button>
+            <div className="flex items-center gap-2">
+              {held && (
+                <span className="text-[11px] font-bold text-[#4DE8D8] bg-[#17102E]/85 border border-[#4DE8D8]/45 px-2 py-0.5 rounded-md">
+                  R rotate · Esc cancel
+                </span>
+              )}
+              <button type="button" onClick={() => setMoveBagsMode((v) => !v)} disabled={inBattle}
+                title="Toggle Move Bags mode to grab even completely full bags (moves items inside with the bag)"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${moveBagsMode ? "bg-[#FFC94D] text-[#241B35] border-[#241B35]" : "bg-[#17102E]/85 text-[#FFF1CF] border-[#8B7BB8] hover:bg-[#2E2452]"}`}>
+                <GameIcon name="knapsack" className="w-3.5 h-3.5" />
+                {moveBagsMode ? "Moving Bags" : "Move Bags"}
+              </button>
+            </div>
           </div>
-          <div className="flex gap-3 items-start">
-            {/* character portrait + stats beside the bag grid */}
-            <div className="relative z-10 flex flex-col items-center gap-2 shrink-0 select-none">
-              <div title={`Hero: ${selectedChar.name}`} className="leading-none drop-shadow-[0_5px_6px_rgba(0,0,0,0.5)]">
-                <CharSprite char={selectedChar} height={112} maxWidth={150} />
-              </div>
-              <div className="plate p-3 text-sm font-semibold space-y-0.5 w-[168px]">
-                <p className="font-black text-base leading-tight">{ghostName || "Wanderer"}</p>
-                <p>Class: <b className="text-[#1E7A46]">Wanderer</b></p>
-                <p>Health: <b>{playerMaxHpForRound(round)}</b></p>
-                <p>Stamina: <b>5</b></p>
-                <p>Wins: <b>{wins}</b></p>
-              </div>
-            </div>
-            <div className="flex-1 min-w-0">
-          <div id="backpack-grid" className="bp-grid max-w-[540px] mx-auto">
-            {Array.from({ length: ROWS * COLS }, (_, i) => {
-              const x = i % COLS, y = Math.floor(i / COLS), k = x + "," + y;
-              const unlocked = bagCells.has(k);
-              // Priority: socket target > placement footprint > star pattern.
-              const cellCls = socketCells.has(k) ? " socketing"
-                : preview.has(k) ? (preview.get(k) ? " valid" : " invalid")
-                : starHit.has(k) ? " star-hit"
-                : starMiss.has(k) ? " star-miss" : "";
-              return (
-                <div key={k}
-                  className={"bp-cell" + (unlocked ? " unlocked" : " locked") + (occupied.has(k) ? " occupied" : "") + cellCls}
-                  onMouseEnter={() => { if (held && (!hover || hover.x !== x || hover.y !== y)) setHover({ x, y }); }}
-                  onClick={() => tryPlaceAt(x, y)} />
-              );
-            })}
-            {/* Bag container layer (underneath items; clicking an empty bag tile or using Move Bags lifts the bag + contents) */}
-            {bagsOnBoard.map((bag) => {
-              const def = defById(bag.defId);
-              const { w, h } = dimsOf(def, bag.rot);
-              const bagHandlers = {
-                onMouseEnter: (ev: ReactMouseEvent) => showTip(def, ev),
-                onMouseMove: trackTip,
-                onMouseLeave: () => setHoverDef(null),
-                onPointerDown: (ev: ReactPointerEvent) => {
-                  if (held) return; // let click fall through to grid placement
-                  ev.stopPropagation();
-                  beginDrag(ev, () => pickUpFromBackpack(bag.uid));
-                },
-                onClick: (ev: ReactMouseEvent) => {
-                  if (held) return;
-                  ev.stopPropagation();
-                  if (ev.detail === 0) pickUpFromBackpack(bag.uid);
-                },
-              };
-              const grabCls = `placed-bag rarity-${def.rarity} ${!inBattle && !held ? "clickable touch-none" : ""} ${moveBagsMode && !held ? "bag-grab-top" : ""}`;
-              const passthrough: CSSProperties = held ? { pointerEvents: "none" } : {};
-              if (def.mask) {
-                const cells = cellsOf(bag);
+
+          {/* Bag grid fills the middle panel (~48px-56px responsive cells); top padding leaves room for top-edge bag tabs */}
+          <div className="pt-3 pb-1">
+            <div id="backpack-grid" className="bp-grid prep-bp-grid mx-auto">
+              {Array.from({ length: ROWS * COLS }, (_, i) => {
+                const x = i % COLS, y = Math.floor(i / COLS), k = x + "," + y;
+                const unlocked = bagCells.has(k);
+                const isPulseHint = firstFreeCellKey === k;
+                // Priority: socket target > placement footprint > star pattern.
+                const cellCls = socketCells.has(k) ? " socketing"
+                  : preview.has(k) ? (preview.get(k) ? " valid" : " invalid")
+                  : starHit.has(k) ? " star-hit"
+                  : starMiss.has(k) ? " star-miss" : "";
                 return (
-                  <Fragment key={bag.uid}>
-                    {cells.map((c, ci) => (
-                      <div key={bag.uid + ":" + ci} title={def.desc} className={grabCls}
-                        style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%", ...passthrough }}
-                        {...bagHandlers}>
-                        {ci === 0 && <span className="placed-bag-badge">{def.name}</span>}
+                  <div key={k}
+                    className={
+                      "bp-cell"
+                      + (unlocked ? " unlocked" : " locked")
+                      + (occupied.has(k) ? " occupied" : "")
+                      + (isPulseHint ? " cell-pulse-hint" : "")
+                      + cellCls
+                    }
+                    title={unlocked ? undefined : "Locked slot — buy bags in the shop to unlock more space"}
+                    onMouseEnter={() => { if (held && (!hover || hover.x !== x || hover.y !== y)) setHover({ x, y }); }}
+                    onClick={() => tryPlaceAt(x, y)}
+                  >
+                    {!unlocked && (
+                      <span className="bp-lock-icon" aria-hidden="true">
+                        <GameIcon name="padlock" className="w-3.5 h-3.5" />
+                      </span>
+                    )}
+                    {isPulseHint && (
+                      <span className="bp-hint-plus" aria-hidden="true">+</span>
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* Bag container layer (stitched leather pouch border + top-edge tab so it never overlaps items) */}
+              {bagsOnBoard.map((bag) => {
+                const def = defById(bag.defId);
+                const { w, h } = dimsOf(def, bag.rot);
+                const bagHandlers = {
+                  onMouseEnter: (ev: ReactMouseEvent) => showTip(def, ev),
+                  onMouseMove: trackTip,
+                  onMouseLeave: () => setHoverDef(null),
+                  onPointerDown: (ev: ReactPointerEvent) => {
+                    if (held) return; // let click fall through to grid placement
+                    ev.stopPropagation();
+                    beginDrag(ev, () => pickUpFromBackpack(bag.uid));
+                  },
+                  onClick: (ev: ReactMouseEvent) => {
+                    if (held) return;
+                    ev.stopPropagation();
+                    if (ev.detail === 0) pickUpFromBackpack(bag.uid);
+                  },
+                };
+                const grabCls = `placed-bag rarity-${def.rarity} ${!inBattle && !held ? "clickable touch-none" : ""} ${moveBagsMode && !held ? "bag-grab-top" : ""}`;
+                const passthrough: CSSProperties = held ? { pointerEvents: "none" } : {};
+                if (def.mask) {
+                  const cells = cellsOf(bag);
+                  return (
+                    <Fragment key={bag.uid}>
+                      {cells.map((c, ci) => (
+                        <div key={bag.uid + ":" + ci} title={def.desc} className={grabCls}
+                          style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%", ...passthrough }}
+                          {...bagHandlers}>
+                          {ci === 0 && <span className="placed-bag-tab">{def.name}</span>}
+                        </div>
+                      ))}
+                    </Fragment>
+                  );
+                }
+                return (
+                  <div key={bag.uid} title={def.desc} className={grabCls}
+                    style={{ left: (bag.x * 100) / COLS + "%", top: (bag.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%", ...passthrough }}
+                    {...bagHandlers}>
+                    <span className="placed-bag-tab">{def.name}</span>
+                  </div>
+                );
+              })}
+
+              {/* Placed items layer with rarity-tinted backgrounds/borders + synergy glow */}
+              {itemsOnBoard.map((item) => {
+                const def = defById(item.defId);
+                const { w, h } = dimsOf(def, item.rot);
+                const stats = def.type === "weapon" ? weaponStats(placed, item) : null;
+                const isFlash = battle && battle.flash?.side === "player" && String(battle.flash.key) === String(item.uid) && Date.now() - battle.flash.at < 300;
+                const isSynergyLinked = synergyLinkedUids.has(String(item.uid));
+                const chips = (item.sockets || []).map((g, gi) => (
+                  <button key={gi} title={`${defById(g)?.name} socketed — click ✕ to unsocket to stash`}
+                    className="socket-chip"
+                    onPointerDown={(ev) => ev.stopPropagation()}
+                    onClick={(ev) => { ev.stopPropagation(); unsocketGem(item.uid, gi); }}>
+                    {defById(g)?.icon}✕
+                  </button>
+                ));
+                const handlers = {
+                  onMouseEnter: (ev: ReactMouseEvent) => {
+                    showTip(def, ev);
+                    setHoveredBoardUid(String(item.uid));
+                  },
+                  onMouseMove: trackTip,
+                  onMouseLeave: () => {
+                    setHoverDef(null);
+                    setHoveredBoardUid((cur) => (cur === String(item.uid) ? null : cur));
+                  },
+                  onPointerDown: (ev: ReactPointerEvent) => {
+                    ev.stopPropagation();
+                    if (heldIsGem) return; // let the click socket the gem instead
+                    setHoveredBoardUid(null);
+                    beginDrag(ev, () => pickUpFromBackpack(item.uid));
+                  },
+                  onClick: (ev: ReactMouseEvent) => {
+                    ev.stopPropagation();
+                    if (heldIsGem && (def.sockets ?? 0) > 0) { socketHeldInto(item.uid); return; }
+                    if (ev.detail === 0) pickUpFromBackpack(item.uid);
+                  },
+                };
+                const body = (withText: boolean) => (<>
+                  <ItemIcon def={def} />
+                  {withText && !def.asset && <span className="pname">{def.name}</span>}
+                  {withText && !def.asset && <span className="psize">{w}×{h}{stats ? ` · ${stats.damageMin}–${stats.damageMax}` : ""}</span>}
+                  {withText && chips.length > 0 && <span className="socket-chips">{chips}</span>}
+                </>);
+                if (def.mask) {
+                  const cells = cellsOf(item);
+                  const minX = Math.min(...cells.map((c) => c.x)), maxX = Math.max(...cells.map((c) => c.x));
+                  const minY = Math.min(...cells.map((c) => c.y)), maxY = Math.max(...cells.map((c) => c.y));
+                  const bw = maxX - minX + 1, bh = maxY - minY + 1;
+                  return (
+                    <Fragment key={item.uid}>
+                      {cells.map((c, ci) => (
+                        <div key={item.uid + ":" + ci} title={def.desc}
+                          className={`placed-item prep-placed-item rarity-${def.rarity} ${!inBattle ? "clickable touch-none" : ""} ${isFlash ? "attacking" : ""} ${isSynergyLinked ? "synergy-linked" : ""}`}
+                          style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%" }}
+                          {...handlers} />
+                      ))}
+                      <div className="placed-item-asset"
+                        style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bw * 100) / COLS + "%", height: (bh * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bw, bh) }}>
+                        <ItemIcon def={def} />
+                        {chips.length > 0 && <span className="socket-chips">{chips}</span>}
                       </div>
-                    ))}
-                  </Fragment>
-                );
-              }
-              return (
-                <div key={bag.uid} title={def.desc} className={grabCls}
-                  style={{ left: (bag.x * 100) / COLS + "%", top: (bag.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%", ...passthrough }}
-                  {...bagHandlers}>
-                  <span className="placed-bag-badge">{def.name}</span>
-                </div>
-              );
-            })}
-            {itemsOnBoard.map((item) => {
-              const def = defById(item.defId);
-              const { w, h } = dimsOf(def, item.rot);
-              const stats = def.type === "weapon" ? weaponStats(placed, item) : null;
-              const isFlash = battle && battle.flash?.side === "player" && String(battle.flash.key) === String(item.uid) && Date.now() - battle.flash.at < 300;
-              const chips = (item.sockets || []).map((g, gi) => (
-                <button key={gi} title={`${defById(g)?.name} socketed — click ✕ to unsocket to stash`}
-                  className="socket-chip"
-                  onPointerDown={(ev) => ev.stopPropagation()}
-                  onClick={(ev) => { ev.stopPropagation(); unsocketGem(item.uid, gi); }}>
-                  {defById(g)?.icon}✕
-                </button>
-              ));
-              const handlers = {
-                onMouseEnter: (ev: ReactMouseEvent) => showTip(def, ev),
-                onMouseMove: trackTip,
-                onMouseLeave: () => setHoverDef(null),
-                onPointerDown: (ev: ReactPointerEvent) => {
-                  ev.stopPropagation();
-                  if (heldIsGem) return; // let the click socket the gem instead
-                  beginDrag(ev, () => pickUpFromBackpack(item.uid));
-                },
-                onClick: (ev: ReactMouseEvent) => {
-                  ev.stopPropagation();
-                  if (heldIsGem && (def.sockets ?? 0) > 0) { socketHeldInto(item.uid); return; }
-                  if (ev.detail === 0) pickUpFromBackpack(item.uid);
-                },
-              };
-              // Placed in the bag, the asset fills the footprint — the name/size
-              // text stays only for the no-art monogram fallback (hover tip
-              // already shows name/stats).
-              const body = (withText: boolean) => (<>
-                <ItemIcon def={def} />
-                {withText && !def.asset && <span className="pname">{def.name}</span>}
-                {withText && !def.asset && <span className="psize">{w}×{h}{stats ? ` · ${stats.damageMin}–${stats.damageMax}` : ""}</span>}
-                {withText && chips.length > 0 && <span className="socket-chips">{chips}</span>}
-              </>);
-              if (def.mask) {
-                const cells = cellsOf(item);
-                const minX = Math.min(...cells.map((c) => c.x)), maxX = Math.max(...cells.map((c) => c.x));
-                const minY = Math.min(...cells.map((c) => c.y)), maxY = Math.max(...cells.map((c) => c.y));
-                const bw = maxX - minX + 1, bh = maxY - minY + 1;
+                    </Fragment>
+                  );
+                }
                 return (
-                  <Fragment key={item.uid}>
-                    {cells.map((c, ci) => (
-                      <div key={item.uid + ":" + ci} title={def.desc}
-                        className={`placed-item rarity-${def.rarity} ${!inBattle ? "clickable touch-none" : ""} ${isFlash ? "attacking" : ""}`}
-                        style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%" }}
-                        {...handlers} />
-                    ))}
-                    <div className="placed-item-asset"
-                      style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bw * 100) / COLS + "%", height: (bh * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bw, bh) }}>
-                      <ItemIcon def={def} />
-                      {chips.length > 0 && <span className="socket-chips">{chips}</span>}
-                    </div>
-                  </Fragment>
+                  <div key={item.uid} title={def.desc}
+                    className={`placed-item prep-placed-item rarity-${def.rarity} ${!inBattle ? "clickable touch-none" : ""} ${isFlash ? "attacking" : ""} ${isSynergyLinked ? "synergy-linked" : ""}`}
+                    style={{ left: (item.x * 100) / COLS + "%", top: (item.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%" }}
+                    {...handlers}>
+                    {body(true)}
+                  </div>
                 );
-              }
-              return (
-                <div key={item.uid} title={def.desc}
-                  className={`placed-item rarity-${def.rarity} ${!inBattle ? "clickable touch-none" : ""} ${isFlash ? "attacking" : ""}`}
-                  style={{ left: (item.x * 100) / COLS + "%", top: (item.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%" }}
-                  {...handlers}>
-                  {body(true)}
-                </div>
-              );
-            })}
-          </div>
+              })}
 
+              {/* Grid-snapped drag ghost preview (green = valid, red = invalid) */}
+              {held && hover && !socketOk && (() => {
+                const hdef = defById(held.defId);
+                const hdims = dimsOf(hdef, held.rot);
+                const ghostCls = `snap-ghost ${snapGhostValid ? "snap-ghost-valid" : "snap-ghost-invalid"}`;
+                if (hdef.mask) {
+                  const cells = maskOf(hdef, held.rot).map(([dx, dy]) => ({ x: hover.x + dx, y: hover.y + dy }));
+                  const minX = Math.min(...cells.map((c) => c.x)), maxX = Math.max(...cells.map((c) => c.x));
+                  const minY = Math.min(...cells.map((c) => c.y)), maxY = Math.max(...cells.map((c) => c.y));
+                  const bw = maxX - minX + 1, bh = maxY - minY + 1;
+                  return (
+                    <div className={ghostCls}
+                      style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bw * 100) / COLS + "%", height: (bh * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bw, bh) }}
+                      aria-hidden="true">
+                      <ItemIcon def={hdef} />
+                    </div>
+                  );
+                }
+                return (
+                  <div className={ghostCls}
+                    style={{ left: (hover.x * 100) / COLS + "%", top: (hover.y * 100) / ROWS + "%", width: (hdims.w * 100) / COLS + "%", height: (hdims.h * 100) / ROWS + "%" }}
+                    aria-hidden="true">
+                    <ItemIcon def={hdef} />
+                  </div>
+                );
+              })()}
+
+              {/* Subtle SVG synergy connection lines between focused item and affected neighbors */}
+              {synergyLinks.length > 0 && (
+                <svg className="synergy-lines-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  {synergyLinks.map((ln) => (
+                    <g key={ln.key}>
+                      <line x1={ln.x1} y1={ln.y1} x2={ln.x2} y2={ln.y2} className="synergy-line" vectorEffect="non-scaling-stroke" />
+                      <circle cx={ln.x2} cy={ln.y2} r="1.4" fill="#4DE8D8" />
+                    </g>
+                  ))}
+                </svg>
+              )}
             </div>
-          </div>
 
-          {/* controls live in the Guide drawer (top bar) */}
+            {/* Empty / nearly-empty bag hint */}
+            {firstFreeCellKey && (
+              <p className="text-center text-xs text-[#4DE8D8] mt-1.5 font-semibold">
+                {stash.length > 0
+                  ? "Drag an item from your Stash into the glowing slot — press R to rotate."
+                  : "Buy gear from Truck-kun's Shop and drop it into the glowing slot."}
+              </p>
+            )}
+          </div>
 
           {held && (
-            <div className="mt-3 p-3 bg-[#3D3170] border border-dashed border-[#FFC94D] rounded-xl flex gap-2 items-center flex-wrap">
+            <div className="mt-2 p-2.5 bg-[#3D3170] border border-dashed border-[#FFC94D] rounded-xl flex gap-2 items-center flex-wrap text-xs">
               <span>
                 Holding: <b>{defById(held.defId).name}</b>
                 {held.carried?.length ? ` (+${held.carried.length} inside)` : ""}
                 {!defById(held.defId).unsellable ? ` (sell ${sellPriceOf(defById(held.defId))}g)` : " (starter bag)"}
               </span>
-              <button onClick={() => rotateHeld(-1)} disabled={inBattle} title="Rotate counter-clockwise (Shift+R / Q / Alt+right-click)" className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">↺</button>
-              <button onClick={() => rotateHeld(1)} disabled={inBattle} title="Rotate clockwise (R / right-click)" className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Rotate ↻</button>
-              <button onClick={sellHeld} disabled={inBattle || !!defById(held.defId).unsellable} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Sell</button>
-              <button onClick={cancelHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Put back</button>
-              <span className="text-xs text-[#CFC6EC]">R rotate · Shift+R / Q back · right-click rotate</span>
+              <button onClick={() => rotateHeld(-1)} disabled={inBattle} title="Rotate counter-clockwise (Shift+R / Q / Alt+right-click)" className="px-2.5 py-1 rounded-lg bg-[#2E2452] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold cursor-pointer">↺</button>
+              <button onClick={() => rotateHeld(1)} disabled={inBattle} title="Rotate clockwise (R / right-click)" className="px-2.5 py-1 rounded-lg bg-[#2E2452] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold cursor-pointer">Rotate ↻</button>
+              <button onClick={sellHeld} disabled={inBattle || !!defById(held.defId).unsellable} className="px-2.5 py-1 rounded-lg bg-[#2E2452] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold cursor-pointer">Sell</button>
+              <button onClick={cancelHeld} disabled={inBattle} className="px-2.5 py-1 rounded-lg bg-[#2E2452] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold cursor-pointer">Put back</button>
             </div>
           )}
 
-          {/* Floating ghost following the cursor while dragging */}
-          {dragPos && held && dragDef && dragDims && (
+          {/* Floating cursor ghost while dragging OUTSIDE the backpack grid (over stash/sell/trade) */}
+          {dragPos && held && dragDef && dragDims && !hover && (
             <div className="fixed z-[100] pointer-events-none select-none" style={{ left: dragPos.x, top: dragPos.y, transform: "translate(-50%,-55%) rotate(-3deg)" }}>
               {dragDef.mask ? (
                 <div className="relative" style={{ width: dragDims.w * 36, height: dragDims.h * 36, opacity: 0.92 }}>
                   {maskOf(dragDef, held.rot).map(([dx, dy], i) => (
-                    <div key={i} className={`placed-item rarity-${dragDef.rarity}`}
+                    <div key={i} className={`placed-item prep-placed-item rarity-${dragDef.rarity}`}
                       style={{ left: dx * 36, top: dy * 36, width: 36, height: 36 }}>
                       {i === 0 && <ItemIcon def={dragDef} />}
                     </div>
                   ))}
                 </div>
               ) : (
-                <div className={`placed-item rarity-${dragDef.rarity}`}
+                <div className={`placed-item prep-placed-item rarity-${dragDef.rarity}`}
                   style={{ position: "relative", width: Math.max(58, dragDims.w * 36), height: Math.max(58, dragDims.h * 36), opacity: 0.92 }}>
                   <ItemIcon def={dragDef} />
                   <span className="pname">{dragDef.name}</span>
@@ -3041,45 +3122,82 @@ export default function App() {
             </div>
           )}
 
-          <div data-stash-drop="true"
-            onClick={() => { if (held?.source === "backpack" && !inBattle && Date.now() - stashDropAtRef.current > 600) returnHeldToStash(); }}
-            className={`rounded-xl p-1 -m-1 transition ${dragPos && dragOverStash ? "stash-drop-active" : held && dragPos ? "stash-drop-ready" : ""}`}>
-          <h3 className="font-bold mt-4 mb-2">Stash (owned, not placed)</h3>
-          {stash.length === 0 ? (
-            <p className="text-[#FFF1CF] italic text-sm">Buy something from the shop → it appears here, then drag it into your backpack.</p>
-          ) : (
-            <div className="stash-chest flex gap-2 flex-wrap">
-              {stash.map((it) => {
-                const def = defById(it.defId);
-                return (
-                  <button key={it.uid}
-                    onPointerDown={(ev) => beginDrag(ev, () => pickUpFromStash(it.uid))}
-                    onClick={(ev) => { if (ev.detail === 0) pickUpFromStash(it.uid); }}
-                    onMouseEnter={(ev) => showTip(def, ev)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}
-                    className="stash-item w-[96px] p-1.5 text-center touch-none select-none cursor-grab active:cursor-grabbing transition-transform" title="Drag into your backpack (or click, then click a cell)">
-                    <div className="text-2xl"><ItemIcon def={def} /></div>
-                    {(it.sockets || []).length > 0 && <div className="text-[11px] text-[#57B8FF]">Socketed: {(it.sockets || []).map((g: string) => defById(g)?.name).join(", ")}</div>}
-                    <div className="font-bold text-sm text-[#FFF1CF] [text-shadow:0_1px_2px_#17102E]">{def.name}</div>
-                    <div className="text-[#FFF1CF]/90 text-[11px] leading-tight">{def.desc}</div>
-                    {def.type === "weapon" && <div className="text-[#FFC94D] text-[11px] font-semibold mt-0.5">{weaponStatLine(def)}</div>}
-                    <div className="text-[#FFC94D]/80 text-[11px] mt-0.5">{metaLine(def)}</div>
-                    <div className="text-[#FFF1CF]/85 text-[11px] mt-1">{def.w}×{def.h} · {def.rarity}</div>
-                  </button>
-                );
-              })}
+          {/* Stash slot row + dedicated Sell drop zone */}
+          <div className="mt-2.5 flex items-stretch gap-2.5">
+            <div data-stash-drop="true"
+              onClick={() => { if (held?.source === "backpack" && !inBattle && Date.now() - stashDropAtRef.current > 600) returnHeldToStash(); }}
+              className={`stash-tray flex-1 min-w-0 rounded-xl p-2 transition ${dragPos && dragOverStash ? "stash-drop-active" : held && dragPos ? "stash-drop-ready" : ""}`}>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <h3 className="font-bold text-xs uppercase tracking-wider text-[#FFF1CF]/90">Stash (owned, not placed)</h3>
+                <span className="text-[10px] text-[#CFC6EC]">{stash.length} item{stash.length === 1 ? "" : "s"}</span>
+              </div>
+              <div className="stash-slots-row">
+                {stash.map((it) => {
+                  const def = defById(it.defId);
+                  return (
+                    <button key={it.uid}
+                      onPointerDown={(ev) => beginDrag(ev, () => pickUpFromStash(it.uid))}
+                      onClick={(ev) => { if (ev.detail === 0) pickUpFromStash(it.uid); }}
+                      onMouseEnter={(ev) => showTip(def, ev)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}
+                      className={`stash-slot stash-slot-filled rarity-${def.rarity} touch-none select-none cursor-grab active:cursor-grabbing`}
+                      title={`${def.name} (${def.w}×${def.h}) — drag into backpack`}>
+                      <div className="stash-slot-icon"><ItemIcon def={def} /></div>
+                      <span className="stash-slot-name">{def.name}</span>
+                      {(it.sockets || []).length > 0 && (
+                        <span className="text-[9px] font-black text-[#4DE8D8] leading-none">{(it.sockets || []).length} gem</span>
+                      )}
+                    </button>
+                  );
+                })}
+                {Array.from({ length: Math.max(0, 6 - stash.length) }, (_, idx) => (
+                  <div key={`empty-${idx}`} className="stash-slot stash-slot-empty" aria-hidden="true">
+                    <span className="text-sm font-bold text-[#8B7BB8]/35">+</span>
+                  </div>
+                ))}
+              </div>
             </div>
-          )}
+
+            {/* Sell drop zone: shows gold value on hover/drag */}
+            {(() => {
+              const heldDefObj = held ? defById(held.defId) : null;
+              const heldSellable = !!heldDefObj && !heldDefObj.unsellable;
+              const heldSellGold = heldSellable && heldDefObj ? sellPriceOf(heldDefObj) : 0;
+              return (
+                <div
+                  data-sell-drop="true"
+                  onClick={() => { if (held && heldSellable && !inBattle && Date.now() - stashDropAtRef.current > 600) sellHeld(); }}
+                  className={`sell-drop-zone w-[92px] sm:w-[104px] shrink-0 rounded-xl p-2 flex flex-col items-center justify-center text-center gap-1 transition ${
+                    dragOverSell && heldSellable
+                      ? "sell-drop-active"
+                      : held && heldSellable
+                        ? "sell-drop-ready cursor-pointer"
+                        : "sell-drop-idle"
+                  }`}
+                  title={heldSellable ? `Drop or click here to sell for +${heldSellGold} gold` : "Drag an item here to sell it for gold"}
+                >
+                  <GameIcon name="coins" className={`w-6 h-6 ${heldSellable ? "text-[#FFC94D]" : "text-[#9A8FB5]"}`} />
+                  {held ? (
+                    heldSellable ? (
+                      <>
+                        <span className="text-[11px] font-black text-[#FFC94D] leading-tight">+{heldSellGold}g</span>
+                        <span className="text-[10px] font-bold text-[#FFF1CF]/90 leading-none">Drop to sell</span>
+                      </>
+                    ) : (
+                      <span className="text-[10px] font-bold text-[#FF8FA3] leading-tight">Cannot sell</span>
+                    )
+                  ) : (
+                    <>
+                      <span className="text-[11px] font-bold text-[#FFF1CF]/85 leading-tight">Sell</span>
+                      <span className="text-[9px] text-[#9A8FB5] leading-tight">Drop item</span>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
-          <h3 className="font-bold mt-4 mb-1">Build synergies</h3>
-          {synergyLines.length === 0 ? (
-            <p className="text-[#CFC6EC] italic text-sm">No synergies yet.</p>
-          ) : (
-            <div className="text-sm leading-6">{synergyLines.map((l) => <div key={l.key}>{l.text}</div>)}</div>
-          )}
-          <div className="mt-3 text-sm text-[#D9D2C3]">
-            Supports placed: Shield ×{countDef(placed, "shield")} · Gem Shield ×{countDef(placed, "gemshield")} · Carrot ×{countDef(placed, "carrot")} · Potion ×{countDef(placed, "potion")}
-          </div>
+          {/* Build synergies chips + compact DPS / Block summary */}
+          <PrepBuildSummary placed={placed} />
           </div>
         </section>
 
@@ -3126,116 +3244,156 @@ export default function App() {
           );
         })()}
 
-        {/* RIGHT: traveller's kit over the scene (recipes/opponent/ghost/battle) */}
+        {/* RIGHT: traveller's kit (Hero card, richer Next Opponent card, Ghost share, pinned Start Battle) */}
         <section className="panel-col min-w-0 min-h-0 flex flex-col overflow-hidden lg:h-full">
-          <div className="shrink-0 flex items-end justify-between gap-3 mb-3">
-            <div>
-              <h2 className="text-xl font-black text-[#FFF1CF] drop-shadow-[0_2px_0_#241B35]">Traveller's Kit</h2>
-            </div>
+          <div className="shrink-0 flex items-center justify-between gap-2 mb-2">
+            <h2 className="text-lg font-black text-[#FFF1CF] drop-shadow-[0_2px_0_#241B35]">Traveller's Kit</h2>
+            <span className="text-[11px] font-bold text-[#CFC6EC]">Round {round}</span>
           </div>
 
           {/* Recipe Book lives in the top-right drawer (see below), hidden by default */}
 
-          <div className="panel-scroll flex-1 min-h-0 overflow-y-auto pr-1 pt-1">
-          <div className="bg-[#3D3170] rounded-xl p-3 mt-1">
-            <h3 className="font-bold mb-2">Next opponent</h3>
-            <div className="flex gap-2 mb-2 flex-wrap">
-              <button onClick={fightMonster} disabled={inBattle || mode === "monster" || mode === "arena" || mode === "live"} aria-pressed={mode === "monster"} className={`px-3 py-1.5 rounded-lg font-semibold disabled:opacity-70 ${mode === "monster" ? "bg-[#FFC94D] text-[#241B35] border border-[#FFC94D]" : "bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF]"}`}>Monster</button>
-              <button onClick={loadGhostOpponent} disabled={inBattle || opponentLoading || mode === "arena" || mode === "live"} aria-pressed={mode === "ghost"} className={`px-3 py-1.5 rounded-lg font-semibold disabled:opacity-70 ${mode === "ghost" ? "bg-[#FFC94D] text-[#241B35] border border-[#FFC94D]" : "bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF]"}`}>
-                {opponentLoading ? "Finding ghost…" : "Random ghost build"}
-              </button>
-            </div>
-            <div className="text-sm flex items-center gap-2">
-              <EnemyAvatar opponent={opponent} size={40} />
-              <span><b>{opponent.name}</b> — {opponent.maxHp} HP
-              {opponent.kind === "ghost" && <> · ★ {opponent.rating} · saved round {opponent.round}</>}</span>
-            </div>
-            {mode === "live" && matchUi && (
-              <div className="text-sm text-[#CFC6EC] mt-1 space-y-0.5">
-                <p>Live round {matchUi.round}/15 · {roundKind(matchUi.round) === "pvp" ? "PvP vs opponent build" : roundKind(matchUi.round) === "boss" ? "Boss race" : "Monster round"} · room <b className="tracking-widest text-[#FFC94D]">{matchUi.code}</b> ({liveTransportKind === "supabase" ? "online" : "local tabs"})</p>
-                <p>
-                  You: {matchUi.localId ? (matchUi.players[matchUi.localId]?.score ?? 0) : 0} pts · {matchUi.localId ? (matchUi.players[matchUi.localId]?.lives ?? 0) : 0} lives {matchUi.myLocked ? "· Locked ✓" : ""}
-                  {" | "}{matchUi.peerName || "Opponent"}: {matchUi.peerId ? (matchUi.players[matchUi.peerId]?.score ?? 0) : 0} pts · {matchUi.peerId ? (matchUi.players[matchUi.peerId]?.lives ?? 0) : 0} lives {matchUi.peerLocked ? "· Locked ✓" : ""}
-                </p>
-                <div className="flex gap-2 pt-1">
-                  <button type="button" onClick={() => setLivePanelOpen(true)} className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Room</button>
-                  <button type="button" onClick={leaveLive} className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Leave match</button>
+          <div className="panel-scroll flex-1 min-h-0 overflow-y-auto pr-1 pt-0.5 space-y-2.5">
+            {/* Hero portrait + stats card (moved from middle panel) */}
+            <div className="rounded-xl border border-[#8B7BB8]/70 bg-[#2E2452]/90 p-2.5 flex items-center gap-3">
+              <div title={`Hero: ${selectedChar.name}`} className="w-[70px] h-[70px] rounded-lg bg-[#17102E]/85 border border-[#FFC94D]/45 flex items-end justify-center pb-1 shrink-0 overflow-hidden select-none">
+                <CharSprite char={selectedChar} height={64} maxWidth={68} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="font-black text-sm text-[#FFF1CF] truncate">{ghostName || "Wanderer"}</p>
+                  <span className="px-1.5 py-0.5 rounded bg-[#17102E]/85 border border-[#58D68D]/50 text-[#58D68D] text-[10px] font-bold shrink-0">Wanderer</span>
+                </div>
+                <p className="text-[11px] text-[#FFC94D] font-semibold truncate">{selectedChar.name}</p>
+                <div className="grid grid-cols-3 gap-1.5 mt-1.5 text-center">
+                  <div className="rounded-md bg-[#17102E]/80 border border-[#8B7BB8]/35 py-1">
+                    <div className="text-xs font-black text-[#FF7EB6] leading-none">{playerMaxHpForRound(round)}</div>
+                    <div className="text-[9px] uppercase tracking-wider text-[#CFC6EC] mt-0.5">HP</div>
+                  </div>
+                  <div className="rounded-md bg-[#17102E]/80 border border-[#8B7BB8]/35 py-1">
+                    <div className="text-xs font-black text-[#4DE8D8] leading-none">5</div>
+                    <div className="text-[9px] uppercase tracking-wider text-[#CFC6EC] mt-0.5">Stam</div>
+                  </div>
+                  <div className="rounded-md bg-[#17102E]/80 border border-[#8B7BB8]/35 py-1">
+                    <div className="text-xs font-black text-[#FFC94D] leading-none">{wins}</div>
+                    <div className="text-[9px] uppercase tracking-wider text-[#CFC6EC] mt-0.5">Wins</div>
+                  </div>
                 </div>
               </div>
-            )}
-            {mode === "arena" && arenaUi && (
-              <div className="text-sm text-[#CFC6EC] mt-1 space-y-0.5">
-                <p>Live Arena round {arenaUi.round} · {arenaUi.round % 5 === 0 ? "PvP round" : "Monster round"} · {arenaTransportKind === "supabase" ? "online" : "local tabs"} · room <b className="tracking-widest text-[#FFC94D]">{arenaUi.code}</b></p>
-                <p>
-                  You: pool {arenaMe?.pool ?? 100}{arenaMe?.alive ? "" : " · eliminated — spectating"}
-                  {" | "}Alive: {Object.values(arenaUi.players).filter((p) => p.alive).length}/{Object.keys(arenaUi.players).length}
-                </p>
-                <ul className="text-xs space-y-0.5">
-                  {arenaStandings(arenaUi).map((p) => (
-                    <li key={p.id}>{p.place != null ? `#${p.place} ` : ""}{p.name}{p.id === arenaUi.localId ? " (you)" : ""} — pool {p.pool}{p.alive ? "" : " · OUT"}</li>
-                  ))}
-                </ul>
-                <div className="flex gap-2 pt-1">
-                  <button type="button" onClick={() => setArenaPanelOpen(true)} className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Arena room</button>
-                  <button type="button" onClick={leaveArena} className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Leave arena</button>
-                </div>
-              </div>
-            )}
-            {opponent.kind === "ghost" && opponent.placed?.length > 0 && (
-              <MiniBackpack placed={opponent.placed} flashKey={enemyFlashKey} style={{ maxWidth: 300, marginTop: 8 }}
-                onItemEnter={(item, def, ev) => showTip(def, ev, null, true, def.type === "weapon" ? weaponStats(opponent.placed ?? [], item) : null)}
-                onItemMove={trackTip}
-                onItemLeave={() => setHoverDef(null)} />
-            )}
-          </div>
-
-          <div className="bg-[#3D3170] rounded-xl p-3 mt-3">
-            <h3 className="font-bold mb-2">Share your build as a ghost</h3>
-            <div className="flex gap-2 flex-wrap items-center">
-              <input value={ghostName} onChange={(e) => setGhostName(e.target.value)}
-                className="bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-1.5 w-40" placeholder="Your name" />
-              <button onClick={saveMyGhost} disabled={inBattle || !weapons.length} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">
-                Save ghost
-              </button>
             </div>
-            {notice && <p className="text-[#FFC94D] text-sm mt-2">{notice}</p>}
-          </div>
 
-          {battle && (
-            <div className="relative mt-4 bg-[#17102E] border-2 border-[#8B7BB8] rounded-2xl p-3 overflow-hidden">
-              <h3 className="font-bold mb-2">Battle!</h3>
-              <FighterRow label="You" hp={battle.player.hp} maxHp={battle.player.maxHp}
-                fillClass="hp-bar"
-                status={(battle.player.block ? `${battle.player.block} ` : "") + (battle.player.debuffs?.poison ? `☠${battle.player.debuffs.poison}` : "") + ` ⚡${Math.floor(battle.player.stamina ?? 0)}`} />
-              <FighterRow label={battle.enemy.name} hp={battle.enemy.hp} maxHp={battle.enemy.maxHp}
-                fillClass="hp-bar"
-                status={(battle.enemy.debuffs?.poison ? `☠${battle.enemy.debuffs.poison}` : "") + ` ⚡${Math.floor(battle.enemy.stamina ?? 0)}`} />
-              {battle.floaters.filter((f) => Date.now() - f.createdAt < 1000).map((f) => (
-                <span key={f.id} className={`floater ${f.cls}`} style={{ left: f.left + "%", top: f.top + "%" }}>{f.text}</span>
-              ))}
-              {!battle.over && (
-                <button onClick={() => { battle.speed = battle.speed === 1 ? 2 : 1; setUiTick((t) => t + 1); }}
-                  className="px-3 py-1 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] font-semibold text-sm">
-                  Speed: {battle.speed}x
+            {/* Enriched Next Opponent card */}
+            <div className="rounded-xl border border-[#8B7BB8]/70 bg-[#3D3170]/90 p-3">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <h3 className="font-bold text-sm text-[#FFF1CF]">Next Opponent</h3>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#17102E]/85 border border-[#FFC94D]/55 text-[#FFC94D] text-[11px] font-black" title="Gold earned next round">
+                  <GameIcon name="coins" className="w-3 h-3" />
+                  +{goldForRound(round + 1)}g
+                </span>
+              </div>
+              <div className="flex gap-1.5 mb-2.5 flex-wrap">
+                <button onClick={fightMonster} disabled={inBattle || mode === "monster" || mode === "arena" || mode === "live"} aria-pressed={mode === "monster"} className={`flex-1 px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-70 ${mode === "monster" ? "bg-[#FFC94D] text-[#241B35] border border-[#FFC94D]" : "bg-[#2E2452] border border-[#8B7BB8] hover:bg-[#9B6BFF]"}`}>Monster</button>
+                <button onClick={loadGhostOpponent} disabled={inBattle || opponentLoading || mode === "arena" || mode === "live"} aria-pressed={mode === "ghost"} className={`flex-1 px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-70 ${mode === "ghost" ? "bg-[#FFC94D] text-[#241B35] border border-[#FFC94D]" : "bg-[#2E2452] border border-[#8B7BB8] hover:bg-[#9B6BFF]"}`}>
+                  {opponentLoading ? "Finding…" : "Random Ghost"}
                 </button>
-              )}
-              <div id="battle-log" className="max-h-[170px] overflow-y-auto bg-black/40 rounded-lg p-2.5 text-sm leading-6 mt-2">
-                {battle.logs.map((l, i) => (
-                  <div key={i} className={l.cls === "good" ? "text-[#58D68D]" : l.cls === "bad" ? "text-[#FF8FA3]" : "text-[#9A8FB5]"}>{l.msg}</div>
-                ))}
               </div>
+              <div className="flex items-center gap-3 rounded-lg bg-[#17102E]/75 border border-[#8B7BB8]/45 p-2.5">
+                <div className="shrink-0">
+                  <EnemyAvatar opponent={opponent} size={56} />
+                </div>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <b className="text-sm text-[#FFF1CF] truncate">{opponent.name}</b>
+                    {opponent.boss && (
+                      <span className="px-1.5 py-0.5 rounded bg-[#FF6B81] text-[#17102E] text-[9px] font-black uppercase">Boss</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 text-xs font-bold flex-wrap">
+                    <span className="text-[#FF7EB6]">{opponent.maxHp} HP</span>
+                    {opponent.kind === "ghost" && (
+                      <span className="text-[#FFC94D]">★ {opponent.rating} · R{opponent.round}</span>
+                    )}
+                  </div>
+                  {opponent.weapons && opponent.weapons.length > 0 && (
+                    <div className="text-[11px] text-[#CFC6EC] space-y-0.5">
+                      {opponent.weapons.slice(0, 2).map((w, wi) => (
+                        <div key={wi} className="flex items-center gap-1.5 flex-wrap">
+                          <GameIcon name="swords" className="w-3 h-3 text-[#FFC94D] shrink-0" />
+                          <span className="font-bold text-[#FFF1CF]">{w.label}</span>
+                          <span className="text-[#FFC94D] font-semibold">
+                            {w.damageMin ?? w.damage}–{w.damageMax ?? w.damage} · {w.cooldown.toFixed(1)}s
+                          </span>
+                          {(w.poison || 0) > 0 && (
+                            <span className="inline-flex items-center gap-0.5 text-[#C77DFF] font-bold">
+                              <GameIcon name="poison" className="w-3 h-3" />+{w.poison}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+              {mode === "live" && matchUi && (
+                <div className="text-xs text-[#CFC6EC] mt-2 space-y-0.5">
+                  <p>Live round {matchUi.round}/15 · {roundKind(matchUi.round) === "pvp" ? "PvP vs opponent build" : roundKind(matchUi.round) === "boss" ? "Boss race" : "Monster round"} · room <b className="tracking-widest text-[#FFC94D]">{matchUi.code}</b> ({liveTransportKind === "supabase" ? "online" : "local tabs"})</p>
+                  <p>
+                    You: {matchUi.localId ? (matchUi.players[matchUi.localId]?.score ?? 0) : 0} pts · {matchUi.localId ? (matchUi.players[matchUi.localId]?.lives ?? 0) : 0} lives {matchUi.myLocked ? "· Locked ✓" : ""}
+                    {" | "}{matchUi.peerName || "Opponent"}: {matchUi.peerId ? (matchUi.players[matchUi.peerId]?.score ?? 0) : 0} pts · {matchUi.peerId ? (matchUi.players[matchUi.peerId]?.lives ?? 0) : 0} lives {matchUi.peerLocked ? "· Locked ✓" : ""}
+                  </p>
+                  <div className="flex gap-2 pt-1">
+                    <button type="button" onClick={() => setLivePanelOpen(true)} className="px-2.5 py-1 rounded-lg bg-[#2E2452] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Room</button>
+                    <button type="button" onClick={leaveLive} className="px-2.5 py-1 rounded-lg bg-[#2E2452] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Leave match</button>
+                  </div>
+                </div>
+              )}
+              {mode === "arena" && arenaUi && (
+                <div className="text-xs text-[#CFC6EC] mt-2 space-y-0.5">
+                  <p>Live Arena round {arenaUi.round} · {arenaUi.round % 5 === 0 ? "PvP round" : "Monster round"} · {arenaTransportKind === "supabase" ? "online" : "local tabs"} · room <b className="tracking-widest text-[#FFC94D]">{arenaUi.code}</b></p>
+                  <p>
+                    You: pool {arenaMe?.pool ?? 100}{arenaMe?.alive ? "" : " · eliminated — spectating"}
+                    {" | "}Alive: {Object.values(arenaUi.players).filter((p) => p.alive).length}/{Object.keys(arenaUi.players).length}
+                  </p>
+                  <ul className="text-[11px] space-y-0.5">
+                    {arenaStandings(arenaUi).map((p) => (
+                      <li key={p.id}>{p.place != null ? `#${p.place} ` : ""}{p.name}{p.id === arenaUi.localId ? " (you)" : ""} — pool {p.pool}{p.alive ? "" : " · OUT"}</li>
+                    ))}
+                  </ul>
+                  <div className="flex gap-2 pt-1">
+                    <button type="button" onClick={() => setArenaPanelOpen(true)} className="px-2.5 py-1 rounded-lg bg-[#2E2452] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Arena room</button>
+                    <button type="button" onClick={leaveArena} className="px-2.5 py-1 rounded-lg bg-[#2E2452] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Leave arena</button>
+                  </div>
+                </div>
+              )}
+              {opponent.kind === "ghost" && opponent.placed?.length > 0 && (
+                <MiniBackpack placed={opponent.placed} flashKey={enemyFlashKey} style={{ maxWidth: 280, marginTop: 8 }}
+                  onItemEnter={(item, def, ev) => showTip(def, ev, null, true, def.type === "weapon" ? weaponStats(opponent.placed ?? [], item) : null)}
+                  onItemMove={trackTip}
+                  onItemLeave={() => setHoverDef(null)} />
+              )}
             </div>
-          )}
+
+            <div className="rounded-xl border border-[#8B7BB8]/55 bg-[#2E2452]/85 p-2.5">
+              <h3 className="font-bold text-xs uppercase tracking-wider text-[#CFC6EC] mb-1.5">Share your build as a ghost</h3>
+              <div className="flex gap-1.5 items-center">
+                <input value={ghostName} onChange={(e) => setGhostName(e.target.value)}
+                  className="flex-1 min-w-0 bg-black/40 border border-[#8B7BB8] rounded-lg px-2.5 py-1 text-xs text-[#FFF1CF]" placeholder="Your name" />
+                <button onClick={saveMyGhost} disabled={inBattle || !weapons.length} className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] disabled:opacity-70 font-bold text-xs shrink-0 cursor-pointer">
+                  Save ghost
+                </button>
+              </div>
+              {notice && <p className="text-[#FFC94D] text-xs mt-1.5">{notice}</p>}
+            </div>
           </div>
 
           {/* Pinned battle actions: always visible, never covered by scrolling content */}
-          <div className="shrink-0 mt-3 pt-3 border-t-2 border-[#8B7BB8]/60 bg-[#17102E]/70 rounded-b-xl px-1 pb-1">
+          <div className="shrink-0 mt-2.5 pt-2.5 border-t-2 border-[#8B7BB8]/60 bg-[#17102E]/70 rounded-b-xl px-1 pb-1">
             {phase !== "result" && (
               <button id="battle-start-btn" onClick={mode === "arena" ? lockArenaBuild : mode === "live" ? lockLiveBuild : startBattle}
                 disabled={mode === "arena"
                   ? (!arenaUi || arenaUi.phase !== "prep" || arenaMe?.alive !== true || arenaLocked || !!held)
                   : mode === "live" ? (!matchUi || matchUi.phase !== "prep" || matchUi.myLocked || !!held) : inBattle || !!held}
-                className="w-full py-3.5 rounded-xl btn-primary disabled:opacity-70 disabled:cursor-not-allowed text-lg font-black">
+                className="w-full py-3 rounded-xl btn-primary disabled:opacity-70 disabled:cursor-not-allowed text-lg font-black cursor-pointer">
                 {mode === "arena"
                   ? (!arenaUi || arenaUi.phase === "lobby" ? "Waiting to start…" : arenaMe && !arenaMe.alive ? "Spectating" : arenaLocked ? "Locked ✓ — waiting…" : `Lock Build · ${prepSeconds}s`)
                   : mode === "live"
@@ -3244,15 +3402,29 @@ export default function App() {
               </button>
             )}
             {phase === "result" && (
-              <button id="battle-start-btn" onClick={isLiveMode ? undefined : () => handleNextRound()} disabled={isLiveMode} className="w-full py-3.5 rounded-xl btn-primary text-lg font-black disabled:opacity-70">
+              <button id="battle-start-btn" onClick={isLiveMode ? undefined : () => handleNextRound()} disabled={isLiveMode} className="w-full py-3 rounded-xl btn-primary text-lg font-black disabled:opacity-70 cursor-pointer">
                 {isLiveMode ? ((mode === "arena" ? arenaUi?.phase : matchUi?.phase) === "match-end" ? "Match over" : "Waiting for opponent…") : lives <= 0 ? "Restart Run" : "Next Round"}
               </button>
             )}
-            <p className="text-[#FFF1CF]/90 text-sm mt-2">
-              {held ? "Place or sell the item you're holding first." : inBattle ? "Battle in progress…" : !weapons.length ? "No weapon placed — you'll fight bare-handed (1–2 dmg every 1.4s)." : "Tip: weapons next to /hit harder; next to they poison."}
+            <p className="text-[#FFF1CF]/90 text-xs mt-2 leading-relaxed">
+              {held ? (
+                "Place or sell the item you're holding first."
+              ) : inBattle ? (
+                "Battle in progress…"
+              ) : !weapons.length ? (
+                "No weapon placed — you'll fight bare-handed (1–2 dmg every 1.4s)."
+              ) : (
+                <span className="inline-flex items-center gap-1 flex-wrap">
+                  <span>Tip: weapons next to</span>
+                  <GameIcon name="anvil" className="w-3.5 h-3.5 text-[#FFC94D] inline-block" />
+                  <span>buffs/gems hit harder; next to</span>
+                  <GameIcon name="poison" className="w-3.5 h-3.5 text-[#C77DFF] inline-block" />
+                  <span>poison items they poison.</span>
+                </span>
+              )}
             </p>
             {phase === "result" && battle && (
-              <div className={`mt-3 p-4 rounded-2xl text-center text-xl font-black border-2 ${battle.result === "win" ? "bg-[#17102E] border-[#58D68D] text-[#FFF1CF]" : "bg-[#17102E] border-[#FF6B81] text-[#FFF1CF]"}`}>
+              <div className={`mt-2.5 p-3 rounded-xl text-center text-base font-black border-2 ${battle.result === "win" ? "bg-[#17102E] border-[#58D68D] text-[#FFF1CF]" : "bg-[#17102E] border-[#FF6B81] text-[#FFF1CF]"}`}>
                 {isLiveMode ? ((mode === "arena" ? arenaUi?.phase : matchUi?.phase) === "match-end" ? "Match over" : "Result sent — waiting for opponent…") : lives <= 0 ? "Game over - run health depleted!" : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : `Defeat! You took ${runLossDamage(round, battle.enemy.hp)} run damage.`}
               </div>
             )}
@@ -3465,22 +3637,6 @@ export default function App() {
       <footer className="shrink-0 text-center text-[#CFC6EC] text-xs py-2 px-4 bg-[#17102E] border-t border-[#8B7BB8]/40">
         Isekai Inventory — Pocket-Sekai Auto Battles. Inspired by Backpack Battles/Wars-style auto-battlers. Not affiliated with Playsaurus/PlayWithFurcifer. · React + Vite + Tailwind · Supabase-ready ghosts
       </footer>
-    </div>
-  );
-}
-
-function FighterRow({ label, hp, maxHp, fillClass, status }: { label: string; hp: number; maxHp: number; fillClass: string; status: ReactNode }) {
-  const isAlive = hp > 0;
-  const shown = isAlive ? Math.max(1, Math.ceil(hp)) : 0;
-  const pct = isAlive ? Math.max(2, Math.min(100, (shown / (maxHp || 1)) * 100)) : 0;
-  return (
-    <div className="flex items-center gap-2 my-2 flex-wrap">
-      <span className="w-36 shrink-0">{label}</span>
-      <div className="flex-1 min-w-[130px] h-[18px] bg-black/60 border border-white/20 rounded-full overflow-hidden">
-        <div className={`hp-fill h-full ${fillClass}`} style={{ width: pct + "%" }} />
-      </div>
-      <b>{shown}/{maxHp}</b>
-      <span className="text-[#C77DFF] text-sm">{status}</span>
     </div>
   );
 }
