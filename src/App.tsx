@@ -28,7 +28,8 @@ import { useDocumentKeydown } from "./lib/hooks/useDocumentKeydown.ts";
 import { useInterval } from "./lib/hooks/useInterval.ts";
 import AttackEffects from "./components/AttackEffects.tsx";
 import { fetchRandomGhost, saveGhost, saveMatchResult, supabaseConfigured } from "./game/ghosts.ts";
-import { LiveMatchSession, generateRoomCode, normalizeRoomCode, isValidRoomCode, roundKind, seedForPvP, seedForMonsterBattle, monsterForLiveRound, PREP_SECONDS, RESULT_TIMEOUT_MS } from "./game/liveMatch.ts";
+import { LiveMatchSession, generateRoomCode, normalizeRoomCode, isValidRoomCode, roundKind, seedForPvP, seedForMonsterBattle, monsterForLiveRound, PREP_SECONDS, SOLO_PREP_SECONDS, normalizePrepSeconds, RESULT_TIMEOUT_MS } from "./game/liveMatch.ts";
+import { PrepTimeSelector } from "./components/PrepTimeSelector.tsx";
 import type { MatchState } from "./game/liveMatch.ts";
 import { LiveArenaSession, pairingsForRound, seedForArenaPvP, seedForArenaMonsterBattle, arenaStandings } from "./game/liveArena.ts";
 import type { ArenaState } from "./game/liveArena.ts";
@@ -383,13 +384,15 @@ const PALETTE_CATEGORIES: Array<{ id: PaletteCategoryId; label: string; test: (d
 interface LiveRoomPanelProps {
   matchUi: MatchState | null;
   transportKind: string;
+  prepSeconds: number;
+  onPrepSecondsChange: (seconds: number) => void;
   onCreate: (code: string) => void;
   onJoin: (code: string) => void;
   onLeave: () => void;
   onClose: () => void;
 }
 
-function LiveRoomPanel({ matchUi, transportKind, onCreate, onJoin, onLeave, onClose }: LiveRoomPanelProps) {
+function LiveRoomPanel({ matchUi, transportKind, prepSeconds, onPrepSecondsChange, onCreate, onJoin, onLeave, onClose }: LiveRoomPanelProps) {
   const [joinCode, setJoinCode] = useState("");
   const [err, setErr] = useState("");
   const tryJoin = (): void => {
@@ -414,12 +417,19 @@ function LiveRoomPanel({ matchUi, transportKind, onCreate, onJoin, onLeave, onCl
               <p className="text-sm text-center text-[#CFC6EC]">
                 {matchUi.peerId ? `Connected with ${matchUi.peerName || "your opponent"} — ${transportKind === "supabase" ? "online (Supabase)" : "local tabs"}.` : "Waiting for opponent… share this code with them."}
               </p>
+              {matchUi.role === "host" && matchUi.phase === "lobby" && (
+                <PrepTimeSelector value={prepSeconds} onChange={onPrepSecondsChange} />
+              )}
+              {matchUi.role !== "host" && (
+                <p className="text-xs text-center text-[#CFC6EC]">Prep time is set by the host ({prepSeconds >= 60 ? "1m" : `${prepSeconds}s`} per round).</p>
+              )}
               <div className="flex gap-2 justify-center pt-1">
                 <button type="button" onClick={onLeave} className="px-4 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm text-[#FFF1CF]">Leave room</button>
               </div>
             </div>
           ) : (
             <div className="space-y-3">
+              <PrepTimeSelector value={prepSeconds} onChange={onPrepSecondsChange} />
               <button type="button" onClick={() => onCreate(generateRoomCode())} className="w-full px-4 py-2.5 rounded-xl btn-primary font-black">Create room</button>
               <div className="flex gap-2">
                 <input value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="Room code" aria-label="Room code"
@@ -747,7 +757,12 @@ export default function App() {
   const [livePanelOpen, setLivePanelOpen] = useState(false);
   const [matchUi, setMatchUi] = useState<MatchState | null>(null);
   const [liveTransportKind, setLiveTransportKind] = useState("");
-  const [prepSeconds, setPrepSeconds] = useState(PREP_SECONDS);
+  const [prepSeconds, setPrepSeconds] = useState(SOLO_PREP_SECONDS);
+  // Host-selectable multiplayer prep durations (20s/40s/1m), synced to guests.
+  const [livePrepChoice, setLivePrepChoice] = useState(PREP_SECONDS);
+  const [arenaPrepChoice, setArenaPrepChoice] = useState(PREP_SECONDS);
+  const livePrepSecondsRef = useRef(PREP_SECONDS);
+  const arenaPrepSecondsRef = useRef(PREP_SECONDS);
   const livePlayerIdRef = useRef("p" + Math.random().toString(36).slice(2, 10));
   const liveSessionRef = useRef<LiveMatchSession | null>(null);
   const liveTransportRef = useRef<LiveTransport | null>(null);
@@ -1026,6 +1041,7 @@ export default function App() {
     setLives(RUN_MAX_HP); setWins(0); setRound(1); setGold(goldForRound(1));
     const start = startingBackpack(uidRef.current++);
     setPlaced(start.placed); setStash(start.stash); setHeld(null); setHoverDef(null);
+    setPrepSeconds(SOLO_PREP_SECONDS);
   };
   // ---------- Live Arena (last player standing, 2-4 players) ----------
   const startArenaBattle = (state: ArenaState): void => {
@@ -1077,7 +1093,7 @@ export default function App() {
         arenaAppliedRoundRef.current = state.round;
         arenaBattleRoundRef.current = 0;
         resetRunState();
-        setPrepSeconds(PREP_SECONDS);
+        setPrepSeconds(arenaPrepSecondsRef.current);
         battleRef.current = null;
         setPhase("shop");
       } else if (state.round > arenaAppliedRoundRef.current) {
@@ -1088,7 +1104,7 @@ export default function App() {
         setRound(state.round);
         setGold((g) => g + goldForRound(state.round) + entered.gold);
         if (entered.gems.length) setStash((prev) => [...prev, ...entered.gems.map((defId) => ({ uid: uidRef.current++, defId, rot: 0 }))]);
-        setPrepSeconds(PREP_SECONDS);
+        setPrepSeconds(arenaPrepSecondsRef.current);
         battleRef.current = null;
         setPhase("shop");
       }
@@ -1110,7 +1126,7 @@ export default function App() {
   };
   const syncArenaRef = useRef(syncArenaState);
   syncArenaRef.current = syncArenaState;
-  const startArenaRoom = async (codeRaw: string, role: "host" | "guest", name: string): Promise<void> => {
+  const startArenaRoom = async (codeRaw: string, role: "host" | "guest", name: string, prepSecondsChoice?: number): Promise<void> => {
     if (!requireLogin()) return;
     const code = normalizeRoomCode(codeRaw);
     if (!isValidRoomCode(code)) { setNotice("Invalid room code — use 4-6 letters/digits from the shared alphabet."); return; }
@@ -1127,8 +1143,14 @@ export default function App() {
     arenaBattleRoundRef.current = 0;
     arenaPhaseRef.current = session.state.phase;
     arenaResultSentAtRef.current = null;
+    if (role === "host") {
+      arenaPrepSecondsRef.current = normalizePrepSeconds(prepSecondsChoice, arenaPrepChoice);
+      setArenaPrepChoice(arenaPrepSecondsRef.current);
+    } else {
+      arenaPrepSecondsRef.current = PREP_SECONDS;
+    }
     setArenaUi({ ...session.state });
-    setPrepSeconds(PREP_SECONDS);
+    setPrepSeconds(arenaPrepSecondsRef.current);
     setOpponent({ ...makeMonster(1), name: "Waiting for players…", monogram: "…" } as CombatantDef);
     setScreen("game");
     setArenaPanelOpen(false);
@@ -1136,13 +1158,22 @@ export default function App() {
     arenaTransportRef.current = transport;
     setArenaTransportKind(transport.kind);
     transport.onMessage((msg: any) => {
+      // Host-synced prep duration (hello/start carry it; guests adopt it).
+      if ((msg?.type === "hello" || msg?.type === "start") && msg?.prepSeconds != null
+        && typeof msg.from === "string" && msg.from === session.state.hostId
+        && session.state.phase !== "match-end") {
+        const v = normalizePrepSeconds(msg.prepSeconds, arenaPrepSecondsRef.current);
+        arenaPrepSecondsRef.current = v;
+        setArenaPrepChoice(v);
+        if (!session.state.started || session.state.phase === "prep") setPrepSeconds(v);
+      }
       const knownBefore = session.state.localId ? Object.keys(session.state.players) : [];
       const isNewHello = msg?.type === "hello" && typeof msg.from === "string" && msg.from !== playerId && !knownBefore.includes(msg.from);
       session.dispatch(msg);
       setArenaUi({ ...session.state });
       if (isNewHello) {
         const reply = session.hello(auth.profile?.display_name || name || ghostName || "You");
-        if (reply) transport.send(reply);
+        if (reply) transport.send({ ...reply, prepSeconds: arenaPrepSecondsRef.current });
       }
       syncArenaRef.current(session.state);
     });
@@ -1154,7 +1185,7 @@ export default function App() {
       }
     });
     const hello = session.hello(auth.profile?.display_name || name || ghostName || "You");
-    if (hello) transport.send(hello);
+    if (hello) transport.send({ ...hello, prepSeconds: arenaPrepSecondsRef.current });
     arenaRatingRecordedRef.current = false;
     playSfx("confirm");
   };
@@ -1186,7 +1217,7 @@ export default function App() {
     if (!session) return;
     const msg = session.start();
     if (!msg) { setNotice("Need 2-4 players in the lobby before starting."); return; }
-    arenaTransportRef.current?.send(msg);
+    arenaTransportRef.current?.send({ ...msg, prepSeconds: arenaPrepSecondsRef.current });
     setArenaUi({ ...session.state });
     syncArenaState(session.state);
   };
@@ -1322,6 +1353,12 @@ export default function App() {
     if (outcome) finishBattle(outcome);
   };
   useInterval(phase === "battle", tickBattleOnce, TICK * 1000);
+  // Solo prep countdown (50s): auto-start the battle at zero. Pauses while
+  // an item is in hand so placing never races the timer.
+  useInterval(screen === "game" && phase === "shop" && !isLiveMode && !held, () => {
+    if (prepSeconds <= 1) startBattle();
+    else setPrepSeconds((s) => s - 1);
+  }, 1000);
   // Live prep countdown: auto-lock when it runs out.
   useInterval(mode === "live" && matchUi?.phase === "prep" && !matchUi.myLocked, () => {
     if (prepSeconds <= 1) lockLiveBuild();
@@ -1371,6 +1408,7 @@ export default function App() {
     setRound(next);
     setGold(gold + goldForRound(next) + entered.gold + extraGold);
     if (entered.gems.length) setStash((prev) => [...prev, ...entered.gems.map((defId) => ({ uid: uidRef.current++, defId, rot: 0 }))]);
+    setPrepSeconds(SOLO_PREP_SECONDS);
     if (mode === "ghost") loadGhostOpponent();
     else setOpponent(makeMonster(next));
   };
@@ -1425,7 +1463,7 @@ export default function App() {
         appliedLiveRoundRef.current = state.round;
         liveBattleRoundRef.current = 0;
         resetRunState();
-        setPrepSeconds(PREP_SECONDS);
+        setPrepSeconds(livePrepSecondsRef.current);
         battleRef.current = null;
         setPhase("shop");
       } else if (state.round > appliedLiveRoundRef.current) {
@@ -1436,7 +1474,7 @@ export default function App() {
         setRound(state.round);
         setGold((g) => g + goldForRound(state.round) + entered.gold);
         if (entered.gems.length) setStash((prev) => [...prev, ...entered.gems.map((defId) => ({ uid: uidRef.current++, defId, rot: 0 }))]);
-        setPrepSeconds(PREP_SECONDS);
+        setPrepSeconds(livePrepSecondsRef.current);
         battleRef.current = null;
         setPhase("shop");
       }
@@ -1478,18 +1516,27 @@ export default function App() {
     liveBattleRoundRef.current = 0;
     livePhaseRef.current = session.state.phase;
     resultSentAtRef.current = null;
+    livePrepSecondsRef.current = role === "host" ? normalizePrepSeconds(livePrepChoice, PREP_SECONDS) : PREP_SECONDS;
     setMatchUi({ ...session.state });
-    setPrepSeconds(PREP_SECONDS);
+    setPrepSeconds(livePrepSecondsRef.current);
     setOpponent({ ...makeMonster(1), name: "Waiting for opponent…", monogram: "…" } as CombatantDef);
     setScreen("game");
     setLivePanelOpen(false);
     const transport = await createLiveTransport(code, playerId);
     liveTransportRef.current = transport;
     setLiveTransportKind(transport.kind);
-    const hello = { type: "hello", from: playerId, name: liveDisplayName };
+    const hello = { type: "hello", from: playerId, name: liveDisplayName, prepSeconds: livePrepSecondsRef.current };
     liveRatingRecordedRef.current = false;
     transport.onMessage((msg: any) => {
-      if (msg?.type === "hello" && session.state.role === "host") transport.send(hello);
+      // Guest adopts the host-synced prep duration from hello messages.
+      if (msg?.type === "hello" && session.state.role === "guest" && msg?.prepSeconds != null
+        && (session.state.phase === "lobby" || session.state.phase === "prep")) {
+        const v = normalizePrepSeconds(msg.prepSeconds, livePrepSecondsRef.current);
+        livePrepSecondsRef.current = v;
+        setLivePrepChoice(v);
+        setPrepSeconds(v);
+      }
+      if (msg?.type === "hello" && session.state.role === "host") transport.send({ ...hello, prepSeconds: livePrepSecondsRef.current });
       session.dispatch(msg);
       setMatchUi({ ...session.state });
       syncLiveRef.current(session.state);
@@ -1517,6 +1564,28 @@ export default function App() {
     setMode("monster");
     setOpponent(makeMonster(round));
     setNotice("Left the live room.");
+  };
+  // Host prep-duration changes: update local choice and broadcast in lobby.
+  const changeLivePrep = (v: number): void => {
+    const val = normalizePrepSeconds(v, livePrepSecondsRef.current);
+    setLivePrepChoice(val);
+    livePrepSecondsRef.current = val;
+    setPrepSeconds(val);
+    const s = liveSessionRef.current;
+    if (s?.state.role === "host" && s.state.phase === "lobby" && s.state.localId) {
+      liveTransportRef.current?.send({ type: "hello", from: s.state.localId, name: liveDisplayName, prepSeconds: val });
+    }
+  };
+  const changeArenaPrep = (v: number): void => {
+    const val = normalizePrepSeconds(v, arenaPrepSecondsRef.current);
+    setArenaPrepChoice(val);
+    arenaPrepSecondsRef.current = val;
+    setPrepSeconds(val);
+    const s = arenaSessionRef.current;
+    if (s && !s.state.started) {
+      const hello = s.hello(liveDisplayName);
+      if (hello) arenaTransportRef.current?.send({ ...hello, prepSeconds: val });
+    }
   };
   const lockLiveBuild = (): void => {
     const session = liveSessionRef.current;
@@ -1596,7 +1665,7 @@ export default function App() {
           <li><b>Recipes:</b> When all pieces of a recipe are on your board, the game asks if you want to combine — answer Combine now, or Later and merge anytime from the Recipe Book (top bar; its badge shows how many recipes you can merge). Result goes to stash.</li>
           <li><b>Decks:</b> In the menu's Build Builder, fill 3 deck slots (your own build or a recommended deck) and equip one. Shop items that are part of your equipped deck get a ★ RECOMMENDED tag — including the components of combined items in your deck, until you've made them.</li>
           <li><b>Arena:</b> Live last-man-standing for 2-4 players (menu Arena banner → create/join a room, host starts). Synchronized rounds: monster rounds, PvP pairings every 5th round. Losing costs pool damage (round base + winner's remaining HP, like TFT); at 0 pool you're out and spectate — last alive wins. Monster-round wins open a Magic Chest in the next prep.</li>
-          <li><b>Live 1v1:</b> From the menu's Live 1v1 banner, create or join a room by code (second tab in this browser works locally; online via Supabase when configured). Login is required for ranked live rooms when online play is configured — solo modes stay open to guests. 15 synchronized rounds — build simultaneously, then Lock Build within 60s.</li>
+          <li><b>Live 1v1:</b> From the menu's Live 1v1 banner, create or join a room by code (second tab in this browser works locally; online via Supabase when configured). Login is required for ranked live rooms when online play is configured — solo modes stay open to guests. 15 synchronized rounds — build simultaneously, then Lock Build within the host's prep time (20s / 40s / 1m, chosen in the host menu). Solo prep is 50s and auto-starts the battle.</li>
           <li><b>Leaderboard:</b> Ranked by Elo rating from live matches (header/menu button). Wins and losses count toward your account rating; arena placement is scored against the field average.</li>
           <li><b>Battle:</b> Pick a monster or ghost, then Start Battle. Stamina gates attacks; fatigue begins at 17s. No weapon placed? You fight bare-handed (1–2 dmg every 1.4s, 90% acc, 1 stamina) — weaker than any real weapon.</li>
           <li><b>Ghosts:</b> Save Ghost shares your backpack. Ctrl+1–3 saves a loadout, 1–3 restores it.</li>
@@ -1958,14 +2027,16 @@ export default function App() {
 
         {livePanelOpen && (
           <LiveRoomPanel matchUi={matchUi} transportKind={liveTransportKind}
+            prepSeconds={livePrepChoice} onPrepSecondsChange={changeLivePrep}
             onCreate={(code) => void startLiveRoom(code, "host")}
             onJoin={(code) => void startLiveRoom(code, "guest")}
             onLeave={leaveLive} onClose={() => setLivePanelOpen(false)} />
         )}
 
         {arenaPanelOpen && (
-          <LiveArenaPanel arenaUi={arenaUi} transportKind={arenaTransportKind} playerName={ghostName}
-            onCreate={(code, name) => void startArenaRoom(code, "host", name)}
+          <LiveArenaPanel arenaUi={arenaUi} transportKind={arenaTransportKind} playerName={liveDisplayName}
+            prepSeconds={arenaPrepChoice} onPrepSecondsChange={changeArenaPrep}
+            onCreate={(code, name, prep) => void startArenaRoom(code, "host", name, prep)}
             onJoin={(code, name) => void startArenaRoom(code, "guest", name)}
             onStart={startArenaMatch} onLock={lockArenaBuild}
             onRematch={() => { const s = arenaSessionRef.current; if (!s) return; const m = s.requestRematch(); if (m) arenaTransportRef.current?.send(m); setArenaUi({ ...s.state }); syncArenaRef.current(s.state); }}
@@ -2380,7 +2451,7 @@ export default function App() {
                   ? (!arenaUi || arenaUi.phase === "lobby" ? "Waiting to start…" : arenaMe && !arenaMe.alive ? "Spectating" : arenaLocked ? "Locked ✓ — waiting…" : `Lock Build · ${prepSeconds}s`)
                   : mode === "live"
                     ? (matchUi?.phase === "lobby" ? "Waiting for opponent…" : matchUi?.myLocked ? "Locked ✓ — waiting…" : `Lock Build · ${prepSeconds}s`)
-                    : "Start Battle"}
+                    : `Start Battle · ${prepSeconds}s`}
               </button>
             )}
             {phase === "result" && (
@@ -2489,14 +2560,16 @@ export default function App() {
 
       {livePanelOpen && (
         <LiveRoomPanel matchUi={matchUi} transportKind={liveTransportKind}
+          prepSeconds={livePrepChoice} onPrepSecondsChange={changeLivePrep}
           onCreate={(code) => void startLiveRoom(code, "host")}
           onJoin={(code) => void startLiveRoom(code, "guest")}
           onLeave={leaveLive} onClose={() => setLivePanelOpen(false)} />
       )}
 
       {arenaPanelOpen && (
-        <LiveArenaPanel arenaUi={arenaUi} transportKind={arenaTransportKind} playerName={ghostName}
-          onCreate={(code, name) => void startArenaRoom(code, "host", name)}
+        <LiveArenaPanel arenaUi={arenaUi} transportKind={arenaTransportKind} playerName={liveDisplayName}
+          prepSeconds={arenaPrepChoice} onPrepSecondsChange={changeArenaPrep}
+          onCreate={(code, name, prep) => void startArenaRoom(code, "host", name, prep)}
           onJoin={(code, name) => void startArenaRoom(code, "guest", name)}
           onStart={startArenaMatch} onLock={lockArenaBuild}
           onRematch={() => { const s = arenaSessionRef.current; if (!s) return; const m = s.requestRematch(); if (m) arenaTransportRef.current?.send(m); setArenaUi({ ...s.state }); syncArenaRef.current(s.state); }}

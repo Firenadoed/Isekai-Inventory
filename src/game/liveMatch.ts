@@ -50,6 +50,18 @@ export interface MatchEvent {
 
 export const MATCH_ROUNDS = 15;
 export const PREP_SECONDS = 60;
+/** Solo prep countdown (auto-starts the battle at zero). */
+export const SOLO_PREP_SECONDS = 50;
+/** Host-selectable prep durations for multiplayer rooms (synced to guests). */
+export const PREP_TIME_OPTIONS = [20, 40, 60] as const;
+export type PrepTimeOption = (typeof PREP_TIME_OPTIONS)[number];
+export function normalizePrepSeconds(v: unknown, fallback: number = PREP_SECONDS): number {
+  const n = typeof v === "number" ? Math.round(v) : NaN;
+  return (PREP_TIME_OPTIONS as readonly number[]).includes(n) ? n : fallback;
+}
+export function prepTimeLabel(seconds: number): string {
+  return seconds >= 60 ? `${Math.round(seconds / 60)}m` : `${seconds}s`;
+}
 export const MATCH_LIVES = 5;
 export const RESULT_TIMEOUT_MS = 20000;
 export const PVP_ROUNDS = [4, 8, 12];

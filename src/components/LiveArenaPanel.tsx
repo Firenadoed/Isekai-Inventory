@@ -3,6 +3,7 @@ import { generateRoomCode, normalizeRoomCode, isValidRoomCode } from "../game/li
 import { aliveIdsOf, arenaRoundKind, arenaStandings, pairingsForRound, resultFor } from "../game/liveArena.ts";
 import type { ArenaState } from "../game/liveArena.ts";
 import { supabaseConfigured } from "../game/ghosts.ts";
+import { PrepTimeSelector } from "./PrepTimeSelector.tsx";
 
 // Live Arena lobby / status panel (props-driven, like LiveRoomPanel in
 // App.tsx). App wiring (transport, prep lock, battle sim) is layered on
@@ -12,7 +13,9 @@ export interface LiveArenaPanelProps {
   arenaUi: ArenaState | null;
   transportKind?: string;
   playerName?: string;
-  onCreate: (code: string, name: string) => void;
+  prepSeconds?: number;
+  onPrepSecondsChange?: (seconds: number) => void;
+  onCreate: (code: string, name: string, prepSeconds: number) => void;
   onJoin: (code: string, name: string) => void;
   onStart: () => void;
   onLock?: () => void;
@@ -21,8 +24,9 @@ export interface LiveArenaPanelProps {
   onClose: () => void;
 }
 
-export function LiveArenaPanel({ arenaUi, transportKind = "", playerName = "", onCreate, onJoin, onStart, onLock, onRematch, onLeave, onClose }: LiveArenaPanelProps) {
+export function LiveArenaPanel({ arenaUi, transportKind = "", playerName = "", prepSeconds = 60, onPrepSecondsChange, onCreate, onJoin, onStart, onLock, onRematch, onLeave, onClose }: LiveArenaPanelProps) {
   const [joinCode, setJoinCode] = useState("");
+  const [prepChoice, setPrepChoice] = useState(prepSeconds);
   const [name, setName] = useState(playerName);
   const [err, setErr] = useState("");
   const displayName = (): string => name.trim() || "You";
@@ -75,7 +79,8 @@ export function LiveArenaPanel({ arenaUi, transportKind = "", playerName = "", o
                 <input id="arena-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="You" maxLength={24}
                   className="w-full mt-1 bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-2 font-bold" />
               </div>
-              <button type="button" onClick={() => onCreate(generateRoomCode(), displayName())} className="w-full px-4 py-2.5 rounded-xl btn-primary font-black">Create arena</button>
+              <PrepTimeSelector value={prepChoice} onChange={setPrepChoice} />
+              <button type="button" onClick={() => onCreate(generateRoomCode(), displayName(), prepChoice)} className="w-full px-4 py-2.5 rounded-xl btn-primary font-black">Create arena</button>
               <div className="flex gap-2">
                 <input value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="Room code" aria-label="Room code"
                   className="flex-1 bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-2 font-black tracking-widest text-center uppercase" maxLength={6} />
@@ -96,6 +101,12 @@ export function LiveArenaPanel({ arenaUi, transportKind = "", playerName = "", o
                   ? `Round ${arenaUi.round} · ${kind === "pvp" ? "PvP round" : "Monster round"} · ${transportKind === "supabase" ? "online (Supabase)" : "local tabs"}`
                   : `${playerCount}/4 players · ${transportKind === "supabase" ? "online (Supabase)" : "local tabs"}`}
               </p>
+              {isHost && !arenaUi.started && onPrepSecondsChange && (
+                <PrepTimeSelector value={prepSeconds} onChange={onPrepSecondsChange} />
+              )}
+              {!arenaUi.started && !isHost && (
+                <p className="text-xs text-center text-[#CFC6EC]">Prep time is set by the host ({prepSeconds >= 60 ? "1m" : `${prepSeconds}s`} per round).</p>
+              )}
               {!me && <p className="text-sm text-[#FF8FA3]">You are not in this arena — it may be full or already started.</p>}
               <p className="text-sm text-[#FFF1CF]">{phaseHint()}</p>
               {showPairings && pairings.length > 0 && (
