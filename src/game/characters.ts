@@ -18,11 +18,11 @@ export const CHARACTERS: GameCharacter[] = [
   { id: "demon", name: "Demon", title: "Icy Demon", src: "/assets/characters/demon.png", frames: 3, frameW: 28, frameH: 28 },
   { id: "witch", name: "Witch", title: "Sorceress", src: "/assets/characters/witch.png", frames: 4, frameW: 56, frameH: 56 },
   { id: "skeleton", name: "Skeleton", title: "Mr. Skelliton", src: "/assets/characters/skeleton.png", frames: 3, frameW: 32, frameH: 64 },
-  { id: "golem", name: "Ice Golem", title: "Walking Ice Golem", src: "/assets/characters/golem.png", frames: 4, frameW: 48, frameH: 48 },
+  { id: "golem", name: "Golem", title: "Stone Golem", src: "/assets/characters/golem.png", frames: 5, frameW: 127, frameH: 96 },
   { id: "dragon", name: "Dragon", title: "Ancient Wyrm", src: "/assets/characters/dragon.png", frames: 4, frameW: 156, frameH: 96 },
   { id: "ninja", name: "Ninja", title: "Shadow Ninja", src: "/assets/characters/ninja.png", frames: 4, frameW: 32, frameH: 32 },
   { id: "samurai", name: "Samurai", title: "Wandering Swordsman", src: "/assets/characters/samurai.png", frames: 4, frameW: 40, frameH: 29 },
-  { id: "robot", name: "Robot", title: "Daxbot", src: "/assets/characters/robot.png", frames: 4, frameW: 64, frameH: 68 },
+  { id: "robot", name: "Robot", title: "Daxbot", src: "/assets/characters/robot.png", frames: 2, frameW: 64, frameH: 68 },
 ];
 
 const SELECTED_KEY = "isekai-selected-character";

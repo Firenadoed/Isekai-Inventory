@@ -22,9 +22,11 @@ skeleton.png      "MV Platformer Skeleton" row 1 standing frames (3
                   front-facing), by MoikMellah
                   https://opengameart.org/content/mv-platformer-skeleton
                   Licence: CC0 1.0. Front-facing standing idle.
-golem.png         "Walking Ice Golem" strip (4 frames), by tautomer
-                  https://opengameart.org/content/walking-ice-golem-48px
-                  Licence: CC0 1.0.
+golem.png         "Golem animations" idle gif frames (5, front-facing
+                  standing), by irmirx
+                  https://opengameart.org/content/golem-animations
+                  Licence: CC-BY 3.0. Dark background + teal ground glow
+                  keyed out; frames downscaled to 96px tall.
 dragon.png        "Dragon - Fully Animated" Idle frames 1-4, by Cethiel
                   https://opengameart.org/content/dragon-fully-animated
                   Licence: CC0 1.0. Frames downscaled to 96px tall.
@@ -34,6 +36,6 @@ ninja.png         "Ninja [Animated]" sheet row 1, by morgan3d
 samurai.png       "Samurai [Animated]" 1x idle frames, by DezrasDragons
                   https://opengameart.org/content/samurai-animated
                   Licence: CC0 1.0.
-robot.png         "Animated Robot" sheet row 1 (4 frames), by Amon
+robot.png         "Animated Robot" sheet row 3 front-standing frames (2), by Amon
                   https://opengameart.org/content/animated-robot
                   Licence: CC0 1.0.
