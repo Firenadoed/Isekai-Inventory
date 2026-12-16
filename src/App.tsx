@@ -30,6 +30,10 @@ import AttackEffects from "./components/AttackEffects.tsx";
 import { fetchRandomGhost, saveGhost, saveMatchResult, supabaseConfigured } from "./game/ghosts.ts";
 import { LiveMatchSession, generateRoomCode, normalizeRoomCode, isValidRoomCode, roundKind, seedForPvP, seedForMonsterBattle, monsterForLiveRound, PREP_SECONDS, RESULT_TIMEOUT_MS } from "./game/liveMatch.ts";
 import type { MatchState } from "./game/liveMatch.ts";
+import { LiveArenaSession, pairingsForRound, seedForArenaPvP, seedForArenaMonsterBattle, arenaStandings } from "./game/liveArena.ts";
+import type { ArenaState } from "./game/liveArena.ts";
+import { LiveArenaPanel } from "./components/LiveArenaPanel.tsx";
+import { mulberry32 } from "./game/rng.ts";
 import { createLiveTransport } from "./game/liveTransport.ts";
 import type { LiveTransport } from "./game/liveTransport.ts";
 
@@ -715,7 +719,16 @@ export default function App() {
   const liveBattleKindRef = useRef<string>("monster");
   const appliedLiveRoundRef = useRef(1);
   const resultSentAtRef = useRef<number | null>(null);
-  const [arenaBest, setArenaBest] = useState<number>(() => { try { return Math.max(0, parseInt(localStorage.getItem("isekai-arena-best") || "0", 10) || 0); } catch { return 0; } });
+  const [arenaPanelOpen, setArenaPanelOpen] = useState(false);
+  const [arenaUi, setArenaUi] = useState<ArenaState | null>(null);
+  const [arenaTransportKind, setArenaTransportKind] = useState("");
+  const arenaSessionRef = useRef<LiveArenaSession | null>(null);
+  const arenaTransportRef = useRef<LiveTransport | null>(null);
+  const arenaPhaseRef = useRef<string>("lobby");
+  const arenaBattleRoundRef = useRef(0);
+  const arenaAppliedRoundRef = useRef(1);
+  const arenaBattleInfoRef = useRef<{ kind: string; partnerId: string | null; canonicalIsMe: boolean; ghostOf: string | null }>({ kind: "monster", partnerId: null, canonicalIsMe: true, ghostOf: null });
+  const arenaResultSentAtRef = useRef<number | null>(null);
   const updateDeckSlot = (i: number, slot: DeckSlot | null): void => {
     const slots = [...deckData.slots]; slots[i] = slot;
     setDeckData({ slots, equipped: deckData.equipped }); saveDecks(slots, deckData.equipped);
@@ -752,6 +765,9 @@ export default function App() {
   const inBattle = phase === "battle";
   const weapons = placedWeapons(placed);
   const battle = battleRef.current;
+  const isLiveMode = mode === "live" || (mode === "arena" && arenaUi != null);
+  const arenaMe = arenaUi?.localId ? arenaUi.players[arenaUi.localId] : undefined;
+  const arenaLocked = !!arenaUi && arenaMe?.alive === true && arenaMe.lockedRound === arenaUi.round;
 
   // ---------- Held item ----------
   const pickUpFromStash = (uid: any): void => {
@@ -972,22 +988,157 @@ export default function App() {
     const start = startingBackpack(uidRef.current++);
     setPlaced(start.placed); setStash(start.stash); setHeld(null); setHoverDef(null);
   };
-  const startArena = (): void => {
-    if (inBattle) return;
-    resetRunState();
-    setMode("arena"); setOpponent(makeMonster(1)); setArenaChest(null);
-    setScreen("game");
-    setNotice("Arena: survive endless waves. Every 5th round you face another player's build — wins open a Magic Chest!");
-  };
-  const loadArenaOpponent = async (nextRound: number): Promise<void> => {
-    const ghost = await fetchRandomGhost();
-    if (ghost) {
-      setOpponent(ghost);
-      setNotice(`Arena PvP round ${nextRound}! You face ${ghost.name}'s build (★ ${ghost.rating}).`);
+  // ---------- Live Arena (last player standing, 2-4 players) ----------
+  const startArenaBattle = (state: ArenaState): void => {
+    const round = state.round;
+    const localId = state.localId ?? "";
+    const session = arenaSessionRef.current;
+    const myBuild = session?.myBuild(round) ?? startingBackpack(0).placed;
+    const pairing = pairingsForRound(session?.aliveIds ?? [], round).find((pr) => pr.a === localId || pr.b === localId)
+      ?? { kind: "monster" as const, a: localId, b: null, ghostOf: null };
+    if (pairing.kind === "pvp" && pairing.b) {
+      // Canonical orientation: lower sorted id (pairing.a) is battle.player on both clients.
+      const canonicalPlaced = session?.buildFor(pairing.a, round) ?? startingBackpack(0).placed;
+      const otherPlaced = session?.buildFor(pairing.b, round) ?? startingBackpack(0).placed;
+      const oppDef = combatantFromPlaced(otherPlaced, {
+        name: pairing.b === localId ? (ghostName || "You") : (state.players[pairing.b]?.name || "Opponent"),
+        icon: "GH", maxHp: PLAYER_MAX_HP,
+      });
+      arenaBattleInfoRef.current = { kind: "pvp", partnerId: pairing.b, canonicalIsMe: pairing.a === localId, ghostOf: null };
+      setOpponent(oppDef);
+      battleRef.current = createBattle(canonicalPlaced, oppDef, { seed: seedForArenaPvP(state.code, round) });
+    } else if (pairing.kind === "ghost" && pairing.ghostOf) {
+      const ghostBuild = session?.buildFor(pairing.ghostOf, round) ?? startingBackpack(0).placed;
+      const oppDef = combatantFromPlaced(ghostBuild, {
+        name: `${state.players[pairing.ghostOf]?.name || "Opponent"} (ghost)`,
+        icon: "GH", maxHp: PLAYER_MAX_HP,
+      });
+      arenaBattleInfoRef.current = { kind: "ghost", partnerId: pairing.ghostOf, canonicalIsMe: true, ghostOf: pairing.ghostOf };
+      setOpponent(oppDef);
+      battleRef.current = createBattle(myBuild, oppDef, { seed: seedForArenaPvP(state.code, round) });
     } else {
-      setOpponent(makeMonster(nextRound));
-      setNotice(`Arena PvP round ${nextRound}! No ghost builds found — a boss monster takes their place.`);
+      const opp = makeMonster(round, mulberry32(seedForArenaMonsterBattle(state.code, round, localId)));
+      arenaBattleInfoRef.current = { kind: "monster", partnerId: null, canonicalIsMe: true, ghostOf: null };
+      setOpponent(opp);
+      battleRef.current = createBattle(myBuild, opp, { seed: seedForArenaMonsterBattle(state.code, round, localId) });
     }
+    setBattlePaused(false); setBattleSpeed(1);
+    setPhase("battle");
+    setUiTick((t) => t + 1);
+  };
+  const syncArenaState = (state: ArenaState): void => {
+    const prevPhase = arenaPhaseRef.current;
+    const session = arenaSessionRef.current;
+    if (state.phase === "battle" && arenaBattleRoundRef.current !== state.round && session?.amAlive) {
+      arenaBattleRoundRef.current = state.round;
+      startArenaBattle(state);
+    }
+    if (state.phase === "prep") {
+      if (state.round < arenaAppliedRoundRef.current) {
+        arenaAppliedRoundRef.current = state.round;
+        arenaBattleRoundRef.current = 0;
+        resetRunState();
+        setPrepSeconds(PREP_SECONDS);
+        battleRef.current = null;
+        setPhase("shop");
+      } else if (state.round > arenaAppliedRoundRef.current) {
+        arenaAppliedRoundRef.current = state.round;
+        const entered = shopEnteredEffects(placed);
+        setShop(carryReservedShop(shop));
+        setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
+        setRound(state.round);
+        setGold((g) => g + goldForRound(state.round) + entered.gold);
+        if (entered.gems.length) setStash((prev) => [...prev, ...entered.gems.map((defId) => ({ uid: uidRef.current++, defId, rot: 0 }))]);
+        setPrepSeconds(PREP_SECONDS);
+        battleRef.current = null;
+        setPhase("shop");
+      }
+    }
+    if (state.phase === "match-end" && prevPhase !== "match-end") {
+      setPhase("result");
+      playSfx(state.winnerId === state.localId ? "win" : "death");
+    }
+    arenaPhaseRef.current = state.phase;
+  };
+  const syncArenaRef = useRef(syncArenaState);
+  syncArenaRef.current = syncArenaState;
+  const startArenaRoom = async (codeRaw: string, role: "host" | "guest", name: string): Promise<void> => {
+    const code = normalizeRoomCode(codeRaw);
+    if (!isValidRoomCode(code)) { setNotice("Invalid room code — use 4-6 letters/digits from the shared alphabet."); return; }
+    arenaTransportRef.current?.close();
+    liveTransportRef.current?.close();
+    liveSessionRef.current = null;
+    setMatchUi(null);
+    resetRunState();
+    setMode("arena"); setArenaChest(null);
+    const playerId = livePlayerIdRef.current;
+    const session = new LiveArenaSession({ code, playerId, name: name || ghostName || "You", hostId: role === "host" ? playerId : undefined });
+    arenaSessionRef.current = session;
+    arenaAppliedRoundRef.current = 1;
+    arenaBattleRoundRef.current = 0;
+    arenaPhaseRef.current = session.state.phase;
+    arenaResultSentAtRef.current = null;
+    setArenaUi({ ...session.state });
+    setPrepSeconds(PREP_SECONDS);
+    setOpponent({ ...makeMonster(1), name: "Waiting for players…", monogram: "…" } as CombatantDef);
+    setScreen("game");
+    setArenaPanelOpen(false);
+    const transport = await createLiveTransport(code, playerId);
+    arenaTransportRef.current = transport;
+    setArenaTransportKind(transport.kind);
+    transport.onMessage((msg: any) => {
+      const knownBefore = session.state.localId ? Object.keys(session.state.players) : [];
+      const isNewHello = msg?.type === "hello" && typeof msg.from === "string" && msg.from !== playerId && !knownBefore.includes(msg.from);
+      session.dispatch(msg);
+      setArenaUi({ ...session.state });
+      if (isNewHello) {
+        const reply = session.hello(name || ghostName || "You");
+        if (reply) transport.send(reply);
+      }
+      syncArenaRef.current(session.state);
+    });
+    transport.onPeerLeave((pid: string) => {
+      if (session.state.phase !== "match-end") {
+        session.dispatch({ type: "leave", from: pid });
+        setArenaUi({ ...session.state });
+        syncArenaRef.current(session.state);
+      }
+    });
+    const hello = session.hello(name || ghostName || "You");
+    if (hello) transport.send(hello);
+    playSfx("confirm");
+  };
+  const leaveArena = (): void => {
+    const transport = arenaTransportRef.current;
+    const session = arenaSessionRef.current;
+    if (transport && session) { const m = session.leave(); transport.send(m); }
+    transport?.close();
+    arenaTransportRef.current = null;
+    arenaSessionRef.current = null;
+    setArenaUi(null);
+    setArenaPanelOpen(false);
+    setMode("monster");
+    setOpponent(makeMonster(round));
+    setNotice("Left the arena.");
+  };
+  const lockArenaBuild = (): void => {
+    const session = arenaSessionRef.current;
+    if (!session || inBattle || held) return;
+    const msg = session.lock(placed);
+    if (!msg) { setNotice("Place a weapon before locking your build."); playSfx("denied", { volume: 0.3 }); return; }
+    arenaTransportRef.current?.send(msg);
+    setArenaUi({ ...session.state });
+    playSfx("confirm", { volume: 0.4 });
+    syncArenaState(session.state);
+  };
+  const startArenaMatch = (): void => {
+    const session = arenaSessionRef.current;
+    if (!session) return;
+    const msg = session.start();
+    if (!msg) { setNotice("Need 2-4 players in the lobby before starting."); return; }
+    arenaTransportRef.current?.send(msg);
+    setArenaUi({ ...session.state });
+    syncArenaState(session.state);
   };
   const loadGhostOpponent = async () => {
     if (inBattle || mode === "arena" || mode === "live") return;
@@ -1056,24 +1207,48 @@ export default function App() {
       }
       return;
     }
-    playSfx("death");
-    if (outcome === "win") setTimeout(() => playSfx("win"), 350);
-    if (outcome === "win") {
-      setWins((w) => w + 1); setLives((l) => Math.min(RUN_MAX_HP, l + RUN_WIN_HEAL));
-      if (mode === "arena") {
+    if (mode === "arena" && arenaSessionRef.current) {
+      const session = arenaSessionRef.current;
+      const info = arenaBattleInfoRef.current;
+      const canonicalWin = outcome === "win";
+      let localWin: boolean;
+      let localHp: number;
+      let localMax: number;
+      let winnerRemainingHp: number;
+      if (info.kind === "pvp") {
+        localWin = info.canonicalIsMe ? canonicalWin : !canonicalWin;
+        localHp = info.canonicalIsMe ? b.player.hp : b.enemy.hp;
+        localMax = info.canonicalIsMe ? b.player.maxHp : b.enemy.maxHp;
+        winnerRemainingHp = canonicalWin ? b.player.hp : b.enemy.hp;
+      } else {
+        // monster / ghost: local player is battle.player, outcome is direct
+        localWin = canonicalWin;
+        localHp = b.player.hp;
+        localMax = b.player.maxHp;
+        winnerRemainingHp = canonicalWin ? 0 : b.enemy.hp;
+      }
+      playSfx("death");
+      if (localWin) setTimeout(() => playSfx("win"), 350);
+      const msg = session.submitResult(localWin ? "win" : "loss", Math.max(0, localHp) / Math.max(1, localMax), Math.max(0, winnerRemainingHp));
+      if (msg) arenaTransportRef.current?.send(msg);
+      arenaResultSentAtRef.current = Date.now();
+      if (info.kind === "monster" && localWin) {
         const picks = new Set<string>();
         let guard = 0;
         while (picks.size < 3 && guard++ < 60) picks.add(randomShopDef());
         setArenaChest([...picks]);
       }
+      setArenaUi({ ...session.state });
+      setPhase("result");
+      syncArenaRef.current(session.state);
+      return;
+    }
+    playSfx("death");
+    if (outcome === "win") setTimeout(() => playSfx("win"), 350);
+    if (outcome === "win") {
+      setWins((w) => w + 1); setLives((l) => Math.min(RUN_MAX_HP, l + RUN_WIN_HEAL));
     } else {
-      const poolAfter = Math.max(0, lives - runLossDamage(round, b.enemy.hp));
-      setLives(poolAfter);
-      if (mode === "arena" && poolAfter <= 0) {
-        const best = Math.max(arenaBest, round);
-        setArenaBest(best);
-        try { localStorage.setItem("isekai-arena-best", String(best)); } catch { /* ignore */ }
-      }
+      setLives(Math.max(0, lives - runLossDamage(round, b.enemy.hp)));
     }
     setPhase("result");
     saveMatchResult({ playerName: ghostName.trim() || "You", opponent, result: outcome, mode });
@@ -1103,6 +1278,20 @@ export default function App() {
     else setPrepSeconds((s) => s - 1);
   }, 1000);
   // Live result timeout: advance without the peer's result after the grace period.
+  // Live Arena prep countdown: auto-lock when it runs out.
+  useInterval(mode === "arena" && arenaUi?.phase === "prep" && !!arenaUi.localId && arenaUi.players[arenaUi.localId]?.alive === true && arenaUi.players[arenaUi.localId]?.lockedRound !== arenaUi.round, () => {
+    if (prepSeconds <= 1) lockArenaBuild();
+    else setPrepSeconds((s) => s - 1);
+  }, 1000);
+  // Live Arena result timeout: advance without a missing player's result.
+  useInterval(mode === "arena" && arenaUi?.phase === "round-result", () => {
+    const s = arenaSessionRef.current;
+    if (s && arenaResultSentAtRef.current && Date.now() - arenaResultSentAtRef.current > RESULT_TIMEOUT_MS) {
+      s.dispatch({ type: "result-timeout", from: s.state.localId });
+      setArenaUi({ ...s.state });
+      syncArenaRef.current(s.state);
+    }
+  }, 1000);
   useInterval(mode === "live" && matchUi?.phase === "round-result", () => {
     const s = liveSessionRef.current;
     if (s && resultSentAtRef.current && Date.now() - resultSentAtRef.current > RESULT_TIMEOUT_MS) {
@@ -1118,10 +1307,9 @@ export default function App() {
     setPhase("shop");
     if (lives <= 0) {
       // New run: fresh shop (reserves do not carry into a restart), wiki start gold.
-      const wasArena = mode === "arena";
       resetRunState();
-      setOpponent(makeMonster(1)); setMode(wasArena ? "arena" : "monster"); setArenaChest(null);
-      setNotice(wasArena ? `Arena run over — best round ${Math.max(arenaBest, round)}. A new arena run starts with your starter dagger. Good luck!` : "New run started — your starter dagger is in the bag. Good luck!");
+      setOpponent(makeMonster(1)); setMode("monster"); setArenaChest(null);
+      setNotice("New run started — your starter dagger is in the bag. Good luck!");
       return;
     }
     const next = round + 1;
@@ -1134,17 +1322,14 @@ export default function App() {
     setGold(gold + goldForRound(next) + entered.gold + extraGold);
     if (entered.gems.length) setStash((prev) => [...prev, ...entered.gems.map((defId) => ({ uid: uidRef.current++, defId, rot: 0 }))]);
     if (mode === "ghost") loadGhostOpponent();
-    else if (mode === "arena") {
-      if (next % 5 === 0) void loadArenaOpponent(next);
-      else setOpponent(makeMonster(next));
-    }
     else setOpponent(makeMonster(next));
   };
   const claimArenaChest = (defId: string | null): void => {
     if (defId) setStash((prev) => [...prev, { uid: uidRef.current++, defId, rot: 0 }]);
+    else if (arenaUi) setGold((g) => g + 8); // live arena: round advance is sync-driven, not handleNextRound
     playSfx("buy");
     setArenaChest(null);
-    handleNextRound(defId ? 0 : 8);
+    if (!arenaUi) handleNextRound(defId ? 0 : 8);
   };
 
   // ---------- Live 1v1 (15 synchronized rounds, seeded battles) ----------
@@ -1347,7 +1532,7 @@ export default function App() {
           <li><b>Star patterns:</b> Teal = affected, purple = in range only, blue = socket target.</li>
           <li><b>Recipes:</b> When all pieces of a recipe are on your board, the game asks if you want to combine — answer Combine now, or Later and merge anytime from the Recipe Book (top bar; its badge shows how many recipes you can merge). Result goes to stash.</li>
           <li><b>Decks:</b> In the menu's Build Builder, fill 3 deck slots (your own build or a recommended deck) and equip one. Shop items that are part of your equipped deck get a ★ RECOMMENDED tag — including the components of combined items in your deck, until you've made them.</li>
-          <li><b>Arena:</b> Endless waves that scale forever. Wins open a Magic Chest — pick 1 of 3 free items (or 8 gold). Every 5th round you face another player's build instead of a monster.</li>
+          <li><b>Arena:</b> Live last-man-standing for 2-4 players (menu Arena banner → create/join a room, host starts). Synchronized rounds: monster rounds, PvP pairings every 5th round. Losing costs pool damage (round base + winner's remaining HP, like TFT); at 0 pool you're out and spectate — last alive wins. Monster-round wins open a Magic Chest in the next prep.</li>
           <li><b>Live 1v1:</b> From the menu's Live 1v1 banner, create or join a room by code (second tab in this browser works locally; online via Supabase when configured). 15 synchronized rounds — build simultaneously, then Lock Build within 60s.</li>
           <li><b>Battle:</b> Pick a monster or ghost, then Start Battle. Stamina gates attacks; fatigue begins at 17s. No weapon placed? You fight bare-handed (1–2 dmg every 1.4s, 90% acc, 1 stamina) — weaker than any real weapon.</li>
           <li><b>Ghosts:</b> Save Ghost shares your backpack. Ctrl+1–3 saves a loadout, 1–3 restores it.</li>
@@ -1537,8 +1722,8 @@ export default function App() {
                     {mode === "live" ? "Result sent — waiting for opponent…" : lives <= 0 ? "Run health depleted - start a new run." : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : `Defeat - you took ${runLossDamage(round, battle.enemy.hp)} run damage.`}
                   </p>
                 </div>
-                <button onClick={mode === "live" ? undefined : () => handleNextRound()} disabled={mode === "live"} className="mt-3 px-6 py-3 rounded-xl btn-primary text-lg font-black shadow-xl disabled:opacity-70">
-                  {mode === "live" ? "Waiting for opponent…" : lives <= 0 ? "Restart Run" : "Next Round"}
+                <button onClick={isLiveMode ? undefined : () => handleNextRound()} disabled={isLiveMode} className="mt-3 px-6 py-3 rounded-xl btn-primary text-lg font-black shadow-xl disabled:opacity-70">
+                  {isLiveMode ? "Waiting for opponent…" : lives <= 0 ? "Restart Run" : "Next Round"}
                 </button>
               </div>
             </div>
@@ -1645,13 +1830,13 @@ export default function App() {
                 <span className="banner-sub block mt-1.5">Decks & blueprints</span>
               </span>
             </button>
-            <button type="button" onClick={startArena} className="menu-banner banner-violet">
+            <button type="button" onClick={() => setArenaPanelOpen(true)} className="menu-banner banner-violet">
               <span className="banner-inner banner-violet">
                 <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#FFF1CF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a2 2 0 0 0 0 4h3M17 6h3a2 2 0 0 1 0 4h-3" />
                 </svg>
                 <span className="banner-label block text-2xl font-black leading-tight">Arena</span>
-                <span className="banner-sub block mt-1.5">{arenaBest > 0 ? `Best round ${arenaBest}` : "Endless waves"}</span>
+                <span className="banner-sub block mt-1.5">Last player standing</span>
               </span>
             </button>
             <button type="button" onClick={() => setLivePanelOpen(true)} className="menu-banner banner-violet">
@@ -1700,6 +1885,15 @@ export default function App() {
             onCreate={(code) => void startLiveRoom(code, "host")}
             onJoin={(code) => void startLiveRoom(code, "guest")}
             onLeave={leaveLive} onClose={() => setLivePanelOpen(false)} />
+        )}
+
+        {arenaPanelOpen && (
+          <LiveArenaPanel arenaUi={arenaUi} transportKind={arenaTransportKind} playerName={ghostName}
+            onCreate={(code, name) => void startArenaRoom(code, "host", name)}
+            onJoin={(code, name) => void startArenaRoom(code, "guest", name)}
+            onStart={startArenaMatch} onLock={lockArenaBuild}
+            onRematch={() => { const s = arenaSessionRef.current; if (!s) return; const m = s.requestRematch(); if (m) arenaTransportRef.current?.send(m); setArenaUi({ ...s.state }); syncArenaRef.current(s.state); }}
+            onLeave={leaveArena} onClose={() => setArenaPanelOpen(false)} />
         )}
 
         {guideDrawer}
@@ -2022,8 +2216,23 @@ export default function App() {
                 </div>
               </div>
             )}
-            {mode === "arena" && (
-              <p className="text-sm text-[#CFC6EC] mt-1">Arena round {round} · best {arenaBest}{round % 5 === 0 ? " · PvP round vs another player!" : " · PvP every 5th round"}</p>
+            {mode === "arena" && arenaUi && (
+              <div className="text-sm text-[#CFC6EC] mt-1 space-y-0.5">
+                <p>Live Arena round {arenaUi.round} · {arenaUi.round % 5 === 0 ? "PvP round" : "Monster round"} · {arenaTransportKind === "supabase" ? "online" : "local tabs"} · room <b className="tracking-widest text-[#FFC94D]">{arenaUi.code}</b></p>
+                <p>
+                  You: pool {arenaMe?.pool ?? 100}{arenaMe?.alive ? "" : " · eliminated — spectating"}
+                  {" | "}Alive: {Object.values(arenaUi.players).filter((p) => p.alive).length}/{Object.keys(arenaUi.players).length}
+                </p>
+                <ul className="text-xs space-y-0.5">
+                  {arenaStandings(arenaUi).map((p) => (
+                    <li key={p.id}>{p.place != null ? `#${p.place} ` : ""}{p.name}{p.id === arenaUi.localId ? " (you)" : ""} — pool {p.pool}{p.alive ? "" : " · OUT"}</li>
+                  ))}
+                </ul>
+                <div className="flex gap-2 pt-1">
+                  <button type="button" onClick={() => setArenaPanelOpen(true)} className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Arena room</button>
+                  <button type="button" onClick={leaveArena} className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Leave arena</button>
+                </div>
+              </div>
             )}
             {opponent.kind === "ghost" && opponent.placed?.length > 0 && (
               <MiniBackpack placed={opponent.placed} flashKey={enemyFlashKey} style={{ maxWidth: 300, marginTop: 8 }}
@@ -2075,17 +2284,21 @@ export default function App() {
           {/* Pinned battle actions: always visible, never covered by scrolling content */}
           <div className="shrink-0 mt-3 pt-3 border-t-2 border-[#8B7BB8]/60 bg-[#17102E]/70 rounded-b-xl px-1 pb-1">
             {phase !== "result" && (
-              <button id="battle-start-btn" onClick={mode === "live" ? lockLiveBuild : startBattle}
-                disabled={mode === "live" ? (!matchUi || matchUi.phase !== "prep" || matchUi.myLocked || !!held) : inBattle || !!held}
+              <button id="battle-start-btn" onClick={mode === "arena" ? lockArenaBuild : mode === "live" ? lockLiveBuild : startBattle}
+                disabled={mode === "arena"
+                  ? (!arenaUi || arenaUi.phase !== "prep" || arenaMe?.alive !== true || arenaLocked || !!held)
+                  : mode === "live" ? (!matchUi || matchUi.phase !== "prep" || matchUi.myLocked || !!held) : inBattle || !!held}
                 className="w-full py-3.5 rounded-xl btn-primary disabled:opacity-70 disabled:cursor-not-allowed text-lg font-black">
-                {mode === "live"
-                  ? (matchUi?.phase === "lobby" ? "Waiting for opponent…" : matchUi?.myLocked ? "Locked ✓ — waiting…" : `Lock Build · ${prepSeconds}s`)
-                  : "Start Battle"}
+                {mode === "arena"
+                  ? (!arenaUi || arenaUi.phase === "lobby" ? "Waiting to start…" : arenaMe && !arenaMe.alive ? "Spectating" : arenaLocked ? "Locked ✓ — waiting…" : `Lock Build · ${prepSeconds}s`)
+                  : mode === "live"
+                    ? (matchUi?.phase === "lobby" ? "Waiting for opponent…" : matchUi?.myLocked ? "Locked ✓ — waiting…" : `Lock Build · ${prepSeconds}s`)
+                    : "Start Battle"}
               </button>
             )}
             {phase === "result" && (
-              <button id="battle-start-btn" onClick={mode === "live" ? undefined : () => handleNextRound()} disabled={mode === "live"} className="w-full py-3.5 rounded-xl btn-primary text-lg font-black disabled:opacity-70">
-                {mode === "live" ? (matchUi?.phase === "match-end" ? "Match over" : "Waiting for opponent…") : lives <= 0 ? "Restart Run" : "Next Round"}
+              <button id="battle-start-btn" onClick={isLiveMode ? undefined : () => handleNextRound()} disabled={isLiveMode} className="w-full py-3.5 rounded-xl btn-primary text-lg font-black disabled:opacity-70">
+                {isLiveMode ? ((mode === "arena" ? arenaUi?.phase : matchUi?.phase) === "match-end" ? "Match over" : "Waiting for opponent…") : lives <= 0 ? "Restart Run" : "Next Round"}
               </button>
             )}
             <p className="text-[#FFF1CF]/90 text-sm mt-2">
@@ -2093,7 +2306,7 @@ export default function App() {
             </p>
             {phase === "result" && battle && (
               <div className={`mt-3 p-4 rounded-2xl text-center text-xl font-black border-2 ${battle.result === "win" ? "bg-[#17102E] border-[#58D68D] text-[#FFF1CF]" : "bg-[#17102E] border-[#FF6B81] text-[#FFF1CF]"}`}>
-                {mode === "live" ? (matchUi?.phase === "match-end" ? "Match over" : "Result sent — waiting for opponent…") : lives <= 0 ? "Game over - run health depleted!" : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : `Defeat! You took ${runLossDamage(round, battle.enemy.hp)} run damage.`}
+                {isLiveMode ? ((mode === "arena" ? arenaUi?.phase : matchUi?.phase) === "match-end" ? "Match over" : "Result sent — waiting for opponent…") : lives <= 0 ? "Game over - run health depleted!" : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : `Defeat! You took ${runLossDamage(round, battle.enemy.hp)} run damage.`}
               </div>
             )}
           </div>
@@ -2194,6 +2407,42 @@ export default function App() {
           onLeave={leaveLive} onClose={() => setLivePanelOpen(false)} />
       )}
 
+      {arenaPanelOpen && (
+        <LiveArenaPanel arenaUi={arenaUi} transportKind={arenaTransportKind} playerName={ghostName}
+          onCreate={(code, name) => void startArenaRoom(code, "host", name)}
+          onJoin={(code, name) => void startArenaRoom(code, "guest", name)}
+          onStart={startArenaMatch} onLock={lockArenaBuild}
+          onRematch={() => { const s = arenaSessionRef.current; if (!s) return; const m = s.requestRematch(); if (m) arenaTransportRef.current?.send(m); setArenaUi({ ...s.state }); syncArenaRef.current(s.state); }}
+          onLeave={leaveArena} onClose={() => setArenaPanelOpen(false)} />
+      )}
+
+      {mode === "arena" && arenaUi?.phase === "match-end" && (
+        <>
+          <div className="fixed inset-0 bg-black/60 z-[72]" aria-hidden="true" />
+          <div className="fixed inset-0 z-[73] flex items-center justify-center pointer-events-none px-4">
+            <div className="panel pointer-events-auto max-w-md w-full p-5 text-center" role="dialog" aria-label="Arena result">
+              <h3 className="font-black text-2xl text-[#FFF1CF]">
+                {arenaUi.draw ? "Draw!" : arenaUi.winnerId === arenaUi.localId ? "You are the last player standing — arena champion!" : `${arenaUi.winnerId ? (arenaUi.players[arenaUi.winnerId]?.name || "Opponent") : "Opponent"} wins the arena`}
+              </h3>
+              <ul className="text-left text-sm text-[#CFC6EC] space-y-1 mt-3">
+                {arenaStandings(arenaUi).map((p) => (
+                  <li key={p.id}>{p.place != null ? `#${p.place} ` : ""}{p.name}{p.id === arenaUi.localId ? " (you)" : ""} — pool {p.pool}</li>
+                ))}
+              </ul>
+              <div className="flex gap-2 justify-center mt-4">
+                <button type="button" disabled={!!arenaUi.localId && !!arenaUi.players[arenaUi.localId]?.rematch}
+                  onClick={() => { const s = arenaSessionRef.current; if (!s) return; const m = s.requestRematch(); if (m) arenaTransportRef.current?.send(m); setArenaUi({ ...s.state }); syncArenaRef.current(s.state); }}
+                  className="px-4 py-2 rounded-lg btn-primary font-black disabled:opacity-60">
+                  {arenaUi.localId && arenaUi.players[arenaUi.localId]?.rematch ? "Rematch voted ✓" : "Vote rematch"}
+                </button>
+                <button type="button" onClick={() => { leaveArena(); setScreen("menu"); }}
+                  className="px-4 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm text-[#FFF1CF]">Leave to menu</button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
       {mode === "live" && matchUi?.phase === "match-end" && (
         <>
           <div className="fixed inset-0 bg-black/60 z-[72]" aria-hidden="true" />
@@ -2220,7 +2469,7 @@ export default function App() {
         </>
       )}
 
-      {arenaChest && phase === "result" && (
+      {arenaChest && (phase === "result" || (mode === "arena" && arenaUi?.phase === "prep")) && (
         <>
           <div className="fixed inset-0 bg-black/60 z-[72]" aria-hidden="true" />
           <div className="fixed inset-0 z-[73] flex items-center justify-center pointer-events-none px-4">

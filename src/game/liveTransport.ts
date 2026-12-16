@@ -10,7 +10,7 @@ export interface LiveTransport {
   kind: "supabase" | "broadcast";
   send(msg: any): void;
   onMessage(cb: (msg: any) => void): void;
-  onPeerLeave(cb: () => void): void;
+  onPeerLeave(cb: (playerId: string) => void): void;
   close(): void;
 }
 
@@ -18,7 +18,7 @@ class BroadcastTransport implements LiveTransport {
   kind = "broadcast" as const;
   private bc: BroadcastChannel | null;
   private msgCb: ((msg: any) => void) | null = null;
-  private leaveCb: (() => void) | null = null;
+  private leaveCb: ((playerId: string) => void) | null = null;
   private closed = false;
   private onPageHide: () => void;
 
@@ -28,7 +28,7 @@ class BroadcastTransport implements LiveTransport {
       this.bc.onmessage = (e: MessageEvent) => {
         const d = e.data;
         if (!d || d.from === this.playerId) return;
-        if (d.msg?.type === "leave") this.leaveCb?.();
+        if (d.msg?.type === "leave") this.leaveCb?.(d.from);
         else this.msgCb?.(d.msg);
       };
     }
@@ -42,7 +42,7 @@ class BroadcastTransport implements LiveTransport {
     try { this.bc?.postMessage({ from: this.playerId, msg }); } catch { /* channel closed */ }
   }
   onMessage(cb: (msg: any) => void): void { this.msgCb = cb; }
-  onPeerLeave(cb: () => void): void { this.leaveCb = cb; }
+  onPeerLeave(cb: (playerId: string) => void): void { this.leaveCb = cb; }
   close(): void {
     this.closed = true;
     if (typeof window !== "undefined") window.removeEventListener("pagehide", this.onPageHide);
@@ -56,19 +56,21 @@ async function createSupabaseTransport(code: string, playerId: string): Promise<
   const client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
   const channel = client.channel(`live-room-${code}`, { config: { presence: { key: playerId } } });
   let msgCb: ((msg: any) => void) | null = null;
-  let leaveCb: (() => void) | null = null;
+  let leaveCb: ((playerId: string) => void) | null = null;
   let closed = false;
-  let hadPeer = false;
   channel.on("broadcast", { event: "msg" }, ({ payload }: { payload: any }) => {
     if (closed || !payload || payload.from === playerId) return;
-    if (payload.msg?.type === "leave") leaveCb?.();
+    if (payload.msg?.type === "leave") leaveCb?.(payload.from);
     else msgCb?.(payload.msg);
   });
+  const knownPeerIds = new Set<string>();
   channel.on("presence", { event: "sync" }, () => {
-    const keys = Object.keys(channel.presenceState());
-    const peerPresent = keys.some((k) => k !== playerId);
-    if (peerPresent) hadPeer = true;
-    else if (hadPeer && !closed) leaveCb?.();
+    const keys = new Set(Object.keys(channel.presenceState()).filter((k) => k !== playerId));
+    for (const id of [...knownPeerIds]) {
+      if (!keys.has(id) && !closed) leaveCb?.(id);
+    }
+    knownPeerIds.clear();
+    keys.forEach((k) => knownPeerIds.add(k));
   });
   channel.subscribe(async (status: string) => {
     if (status === "SUBSCRIBED") {
@@ -82,7 +84,7 @@ async function createSupabaseTransport(code: string, playerId: string): Promise<
       void channel.send({ type: "broadcast", event: "msg", payload: { from: playerId, msg } });
     },
     onMessage(cb: (msg: any) => void): void { msgCb = cb; },
-    onPeerLeave(cb: () => void): void { leaveCb = cb; },
+    onPeerLeave(cb: (playerId: string) => void): void { leaveCb = cb; },
     close(): void {
       closed = true;
       void channel.unsubscribe();
