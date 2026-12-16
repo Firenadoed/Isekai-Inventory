@@ -17,7 +17,7 @@ export interface AvatarOpponent {
 import {
   COLS, ROWS, ITEM_DEFS, defById, dimsOf, cellsOf, canPlace, maskOf,
   weaponStats, placedWeapons, countDef, makeShop, makeMonster, sellPriceOf, PLAYER_MAX_HP,
-  goldForRound, rerollCostForCount, rerollShopSlots, shopHasRerollableSlot, carryReservedShop, priceForSlot, resolveBuyPrice, hasFirstBuyFree, shopEnteredEffects,
+  goldForRound, rerollCostForCount, rerollShopSlots, shopHasRerollableSlot, carryReservedShop, priceForSlot, resolveBuyPrice, hasFirstBuyFree, shopEnteredEffects, RUN_MAX_HP, RUN_WIN_HEAL, runDamageForRound,
   RECIPES, canMerge, applyRecipe, readyPlacedRecipes, startingBackpack, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
 } from "./game/items.ts";
 import { createBattle, tickBattle, TICK } from "./game/battle.ts";
@@ -614,7 +614,7 @@ export default function App() {
   const [rerollsUsedThisRound, setRerollsUsedThisRound] = useState(0);
   const [customerFreeUsed, setCustomerFreeUsed] = useState(false); // Customer Card adaptation: first buy free per round
   const [round, setRound] = useState(1);
-  const [lives, setLives] = useState(5);
+  const [lives, setLives] = useState(RUN_MAX_HP); // run HP pool (was 5 hearts): losses deal round-scaled damage, wins restore a little
   const [wins, setWins] = useState(0);
   const [phase, setPhase] = useState("shop"); // shop | battle | result
   const [placed, setPlaced] = useState<PlacedItem[]>(() => startingBackpack(0).placed); // starter dagger, always in the bag
@@ -935,7 +935,8 @@ export default function App() {
     b._finished = true;
     playSfx("death");
     if (outcome === "win") setTimeout(() => playSfx("win"), 350);
-    if (outcome === "win") setWins((w) => w + 1); else setLives((l) => l - 1);
+    if (outcome === "win") { setWins((w) => w + 1); setLives((l) => Math.min(RUN_MAX_HP, l + RUN_WIN_HEAL)); }
+    else setLives((l) => Math.max(0, l - runDamageForRound(round)));
     setPhase("result");
     saveMatchResult({ playerName: ghostName.trim() || "You", opponent, result: outcome, mode });
   };
@@ -967,7 +968,7 @@ export default function App() {
       // New run: fresh shop (reserves do not carry into a restart), wiki start gold.
       setShop(makeShop());
       setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
-      setLives(5); setWins(0); setRound(1); setGold(goldForRound(1));
+      setLives(RUN_MAX_HP); setWins(0); setRound(1); setGold(goldForRound(1));
       const start = startingBackpack(uidRef.current++);
       setPlaced(start.placed); setStash(start.stash); setHeld(null);
       setOpponent(makeMonster(1)); setMode("monster");
@@ -1062,8 +1063,12 @@ export default function App() {
   const header = (
       <header className="relative z-20 shrink-0 w-full max-w-[1600px] mx-auto flex items-center justify-between gap-3 px-4 pt-3 pb-2">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="flex items-center" role="img" aria-label={`${Math.max(0, lives)} lives`}>
-            {Array.from({ length: 5 }, (_, i) => <HeartIcon key={i} filled={i < Math.max(0, lives)} className="w-5 h-5 -ml-0.5 first:ml-0" />)}
+          <span className="flex items-center gap-1.5" role="img" aria-label={`${Math.max(0, lives)} of ${RUN_MAX_HP} run health`}>
+            <HeartIcon filled={lives > 0} className="w-5 h-5" />
+            <span className="inline-block w-24 h-3 rounded-full bg-black/40 border border-[#241B35] overflow-hidden align-middle">
+              <span className="block h-full hp-bar" style={{ width: `${Math.max(0, Math.min(100, (lives / RUN_MAX_HP) * 100))}%` }} />
+            </span>
+            <b className="text-sm text-[#FFF1CF] [text-shadow:0_1px_3px_#17102E]">{Math.max(0, lives)}<span className="opacity-60">/{RUN_MAX_HP}</span></b>
           </span>
           <span className="text-sm font-bold text-[#FFF1CF] [text-shadow:0_1px_3px_#17102E]">Round {round}</span>
           <span className="text-sm font-black text-[#FFC94D] inline-flex items-center gap-1.5 [text-shadow:0_1px_3px_#17102E]">
@@ -1224,7 +1229,7 @@ export default function App() {
                     {lives <= 0 ? "Game over" : battle.result === "win" ? "Victory!" : "Defeat"}
                   </div>
                   <p className="font-bold text-sm">
-                    {lives <= 0 ? "Out of lives — start a new run." : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : "Defeat — you lost a life."}
+                    {lives <= 0 ? "Run health depleted - start a new run." : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : "Defeat — you took run damage."}
                   </p>
                 </div>
                 <button onClick={handleNextRound} className="mt-3 px-6 py-3 rounded-xl btn-primary text-lg font-black shadow-xl">
@@ -1736,7 +1741,7 @@ export default function App() {
             </p>
             {phase === "result" && battle && (
               <div className={`mt-3 p-4 rounded-2xl text-center text-xl font-black border-2 ${battle.result === "win" ? "bg-[#17102E] border-[#58D68D] text-[#FFF1CF]" : "bg-[#17102E] border-[#FF6B81] text-[#FFF1CF]"}`}>
-                {lives <= 0 ? "Game over — out of lives!" : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : "Defeat! You lost a life."}
+                {lives <= 0 ? "Game over - run health depleted!" : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : "Defeat! You took run damage."}
               </div>
             )}
           </div>

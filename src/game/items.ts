@@ -6,6 +6,17 @@
 export const COLS = 6;
 export const ROWS = 4;
 export const PLAYER_MAX_HP = 30;
+
+/** Run lives pool (replaces the old 5 hearts): a lost battle deals
+ *  round-scaled damage to this pool — light early (8 at round 1) so an
+ *  unlucky start doesn't end the run instantly, heavier late (25 by
+ *  round 18). Winning a battle restores a little. Game over at 0. */
+export const RUN_MAX_HP = 100;
+export const RUN_WIN_HEAL = 3;
+export function runDamageForRound(round: number): number {
+  const r = Math.min(18, Math.max(1, Math.round(round) || 1));
+  return Math.min(25, 8 + (r - 1));
+}
 export const TICK = 0.1;
 // Fullness (food build): one stack per Food-effect firing, capped at 20, and
 // each new stack also grants +1 Block (see battle.js incrementFullness).
