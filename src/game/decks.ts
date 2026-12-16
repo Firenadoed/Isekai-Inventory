@@ -3,7 +3,7 @@
 // system only — it never grants items. Its sole gameplay effect is the
 // ★ RECOMMENDED signifier on matching shop cards during prep, so the player
 // can spot the pieces they're collecting toward their build.
-import { defById, sanitizeLayout } from "./items.ts";
+import { defById, sanitizeLayout, RECIPES } from "./items.ts";
 import type { PlacedItem } from "./items.ts";
 
 export interface DeckItem { defId: string; x: number; y: number; rot: number }
@@ -88,6 +88,29 @@ export function saveDecks(slots: Array<DeckSlot | null>, equipped: number): void
 /** Unique defIds in a deck slot (the shop signifier checks membership). */
 export function deckDefIds(slot: DeckSlot | null | undefined): Set<string> {
   return new Set((slot?.items ?? []).map((it) => it.defId));
+}
+
+/**
+ * Shop signifier set for an equipped deck: the deck's own defIds, plus —
+ * for every combined (recipe-result) item in the deck that the player
+ * doesn't have yet this run — all of that recipe's components (recursively),
+ * so the shop recommends the ingredients until the combined item is made.
+ */
+export function recommendedDefIds(slot: DeckSlot | null | undefined, owned: Iterable<string>): Set<string> {
+  const out = deckDefIds(slot);
+  const ownedSet = new Set(owned);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const r of RECIPES) {
+      if (out.has(r.result) && !ownedSet.has(r.result)) {
+        for (const c of r.components) {
+          if (!out.has(c)) { out.add(c); changed = true; }
+        }
+      }
+    }
+  }
+  return out;
 }
 
 /** Rough total shop value of a deck's items (recipe results count at def price). */

@@ -2,7 +2,7 @@ import { Fragment, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
 import type { ItemDef, PlacedItem, StashItem, ShopSlot, CombatantDef, WeaponStats, Recipe } from "./game/items.ts";
 import type { Battle, BattleSide, AttackEvent, SideKey } from "./game/battle.ts";
-import { PRESET_DECKS, loadDecks, saveDecks, deckDefIds, deckCost } from "./game/decks.ts";
+import { PRESET_DECKS, loadDecks, saveDecks, recommendedDefIds, deckCost } from "./game/decks.ts";
 import type { DeckSlot } from "./game/decks.ts";
 
 export interface HeldItem {
@@ -353,6 +353,20 @@ export function clampTooltipPos(cx: number, cy: number, opts: TooltipOpts = {}):
 }
 /* tooltip-clamp:end */
 
+type PaletteCategoryId = "all" | "weapons" | "combined" | "healing" | "modifiers" | "gems" | "food" | "defense";
+const isHealingDef = (d: ItemDef): boolean =>
+  d.passive?.heal != null || d.passive?.regen != null || !!d.triggers?.some((t) => t.heal != null || t.regen != null) || !!d.tags?.includes("healing");
+const PALETTE_CATEGORIES: Array<{ id: PaletteCategoryId; label: string; test: (d: ItemDef) => boolean }> = [
+  { id: "all", label: "All", test: () => true },
+  { id: "weapons", label: "Weapons", test: (d) => d.type === "weapon" },
+  { id: "combined", label: "Combined", test: (d) => !!d.recipeOnly },
+  { id: "healing", label: "Healing", test: isHealingDef },
+  { id: "modifiers", label: "Modifiers", test: (d) => (d.buff != null || d.passive != null) && !isHealingDef(d) },
+  { id: "gems", label: "Gems", test: (d) => !!d.gem },
+  { id: "food", label: "Food", test: (d) => !!d.tags?.includes("food") },
+  { id: "defense", label: "Defense", test: (d) => !!d.tags?.includes("defence") },
+];
+
 interface BuildBuilderProps {
   slots: Array<DeckSlot | null>;
   equipped: number;
@@ -366,6 +380,11 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
   const [paletteDef, setPaletteDef] = useState<string | null>(null);
   const [rotSteps, setRotSteps] = useState(0);
   const [search, setSearch] = useState("");
+  const [category, setCategory] = useState<PaletteCategoryId>("all");
+  const [dragGhost, setDragGhost] = useState<{ defId: string; x: number; y: number } | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const dragSessionRef = useRef<{ kind: "palette" | "move"; defId: string; fromIdx: number; rot: number; startX: number; startY: number; moved: boolean } | null>(null);
+  const justDraggedRef = useRef(false);
   const slot = slots[active];
   const items = slot?.items ?? [];
   const placedView: PlacedItem[] = items.map((it, i) => ({ uid: i, ...it }));
@@ -407,8 +426,52 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
     playSfx("confirm", { volume: 0.4 });
   };
 
+  const cellFromClient = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const el = gridRef.current;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const x = Math.floor(((clientX - r.left) / r.width) * COLS);
+    const y = Math.floor(((clientY - r.top) / r.height) * ROWS);
+    return x >= 0 && y >= 0 && x < COLS && y < ROWS ? { x, y } : null;
+  };
+  const beginBuilderDrag = (session: { kind: "palette" | "move"; defId: string; fromIdx: number; rot: number }, ev: ReactPointerEvent): void => {
+    dragSessionRef.current = { ...session, startX: ev.clientX, startY: ev.clientY, moved: false };
+    const onMove = (e: PointerEvent): void => {
+      const s = dragSessionRef.current;
+      if (!s) return;
+      if (!s.moved && Math.hypot(e.clientX - s.startX, e.clientY - s.startY) > 6) s.moved = true;
+      if (s.moved) setDragGhost({ defId: s.defId, x: e.clientX, y: e.clientY });
+    };
+    const onUp = (e: PointerEvent): void => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      const s = dragSessionRef.current;
+      dragSessionRef.current = null;
+      setDragGhost(null);
+      if (!s?.moved) return;
+      justDraggedRef.current = true;
+      setTimeout(() => { justDraggedRef.current = false; }, 80);
+      const cell = cellFromClient(e.clientX, e.clientY);
+      if (!cell) return;
+      if (s.kind === "palette") {
+        if (!canPlace(placedView, s.defId, s.rot, cell.x, cell.y)) { playSfx("denied", { volume: 0.3 }); return; }
+        commit([...items, { defId: s.defId, x: cell.x, y: cell.y, rot: s.rot }]);
+      } else {
+        const others = placedView.filter((_, i) => i !== s.fromIdx);
+        if (!canPlace(others, s.defId, s.rot, cell.x, cell.y)) { playSfx("denied", { volume: 0.3 }); return; }
+        commit(items.map((it, i) => (i === s.fromIdx ? { ...it, x: cell.x, y: cell.y } : it)));
+      }
+      playSfx("place", { volume: 0.35 });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  const categoryTest = PALETTE_CATEGORIES.find((c) => c.id === category)?.test ?? ((): boolean => true);
   const palette = ITEM_DEFS
-    .filter((d) => !d.recipeOnly && (d.name.toLowerCase().includes(search.toLowerCase()) || d.id.includes(search.toLowerCase())))
+    .filter((d) => categoryTest(d) && (d.name.toLowerCase().includes(search.toLowerCase()) || d.id.includes(search.toLowerCase())))
     .sort((a, b) => ((a.type === "weapon" ? 0 : 1) - (b.type === "weapon" ? 0 : 1)) || a.name.localeCompare(b.name));
 
   return (
@@ -420,7 +483,7 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
             <h3 className="font-black text-xl text-[#FFF1CF]">🛠 Build Builder</h3>
             <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm">Close</button>
           </div>
-          <p className="text-sm text-[#CFC6EC] mb-3">Design a target build in a slot (or load a recommended deck), then equip it. In the shop, pieces of your equipped deck are tagged <b className="text-[#FFC94D]">★ RECOMMENDED</b> so you can spot them. Equipping a deck only highlights items — it doesn't grant them.</p>
+          <p className="text-sm text-[#CFC6EC] mb-3">Design a target build in a slot (or load a recommended deck), then equip it. In the shop, pieces of your equipped deck are tagged <b className="text-[#FFC94D]">★ RECOMMENDED</b> so you can spot them. Equipping a deck only highlights items — it doesn't grant them. Combined items in your deck also tag all their components in the shop until you've made the combined item.</p>
 
           <div className="flex gap-2 flex-wrap mb-3">
             {slots.map((s, i) => (
@@ -449,12 +512,21 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
                 className="w-full mb-1.5 px-2.5 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">
                 ↻ New item rotation: {rotSteps * 90}° (R / Shift+R)
               </button>
+              <div className="flex gap-1 flex-wrap mb-1.5" role="tablist" aria-label="Item categories">
+                {PALETTE_CATEGORIES.map((c) => (
+                  <button key={c.id} type="button" role="tab" aria-selected={category === c.id} onClick={() => setCategory(c.id)}
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${category === c.id ? "bg-[#FFC94D] text-[#241B35] border-[#FFC94D]" : "bg-[#17102E]/85 text-[#CFC6EC] border-[#8B7BB8]/60 hover:bg-[#3D3170]"}`}>
+                    {c.label}
+                  </button>
+                ))}
+              </div>
               <div className="max-h-72 overflow-y-auto space-y-1 pr-1">
                 {palette.map((d) => (
-                  <button key={d.id} type="button" onClick={() => setPaletteDef(paletteDef === d.id ? null : d.id)}
-                    className={`w-full flex items-center gap-2 px-2 py-1 rounded-lg text-left text-xs border ${paletteDef === d.id ? "bg-[#FFC94D] text-[#241B35] border-[#FFC94D] font-bold" : "bg-[#17102E]/85 text-[#FFF1CF] border-[#8B7BB8]/50 hover:bg-[#3D3170]"}`}>
+                  <button key={d.id} type="button" onClick={() => { if (justDraggedRef.current) { justDraggedRef.current = false; return; } setPaletteDef(paletteDef === d.id ? null : d.id); }}
+                    onPointerDown={(ev) => beginBuilderDrag({ kind: "palette", defId: d.id, fromIdx: -1, rot: rotSteps }, ev)}
+                    className={`w-full flex items-center gap-2 px-2 py-1 rounded-lg text-left text-xs border touch-none cursor-grab active:cursor-grabbing ${paletteDef === d.id ? "bg-[#FFC94D] text-[#241B35] border-[#FFC94D] font-bold" : "bg-[#17102E]/85 text-[#FFF1CF] border-[#8B7BB8]/50 hover:bg-[#3D3170]"}`}>
                     <ItemIcon def={d} />
-                    <span className="flex-1 leading-tight">{d.name}<span className="block opacity-75">{d.w}×{d.h} · {d.price}g</span></span>
+                    <span className="flex-1 leading-tight">{d.name}{d.recipeOnly && <span className="ml-1 px-1 rounded bg-[#A06BFF] text-white text-[9px] font-black align-middle">COMBINED</span>}<span className="block opacity-75">{d.w}×{d.h} · {d.price}g</span></span>
                   </button>
                 ))}
                 {palette.length === 0 && <p className="text-xs text-[#CFC6EC] italic">No items match.</p>}
@@ -468,7 +540,7 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
                   className="bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-1.5 w-48 font-bold text-sm" />
                 <span className="text-xs text-[#CFC6EC]">{items.length} items · ~{deckCost(items)}g of gear</span>
               </div>
-              <div className="bp-grid w-full max-w-[420px]">
+              <div ref={gridRef} className="bp-grid w-full max-w-[420px]">
                 {Array.from({ length: ROWS * COLS }, (_, i) => {
                   const x = i % COLS, y = Math.floor(i / COLS);
                   return <button key={i} type="button" aria-label={`Cell ${x + 1},${y + 1}`} onClick={() => placeAt(x, y)}
@@ -478,10 +550,11 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
                   const def = defById(it.defId);
                   const { w, h } = dimsOf(def, it.rot);
                   return (
-                    <div key={idx} title={`${def.name} — click to remove, right-click to rotate`}
-                      className="placed-item rarity-common"
+                    <div key={idx} title={`${def.name} — drag to move, click to delete, right-click to rotate`}
+                      className="placed-item rarity-common cursor-grab active:cursor-grabbing touch-none"
                       style={{ left: (it.x * 100) / COLS + "%", top: (it.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%", background: "transparent", borderColor: "#FFC94D" }}
-                      onClick={(ev) => { ev.stopPropagation(); if (paletteDef) placeAt(it.x, it.y); else removeAt(idx); }}
+                      onPointerDown={(ev) => beginBuilderDrag({ kind: "move", defId: it.defId, fromIdx: idx, rot: it.rot }, ev)}
+                      onClick={(ev) => { ev.stopPropagation(); if (justDraggedRef.current) { justDraggedRef.current = false; return; } removeAt(idx); }}
                       onContextMenu={(ev) => { ev.preventDefault(); rotateItemAt(idx); }}>
                       <ItemIcon def={def} />
                     </div>
@@ -489,8 +562,13 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
                 })}
               </div>
               <p className="text-xs text-[#CFC6EC] mt-2">
-                {paletteDef ? `Placing: ${defById(paletteDef).name} — click a cell to put it down.${rotSteps ? ` Rotated ${rotSteps * 90}°.` : ""}` : "Pick an item on the left, then click a cell. Click a placed item to remove it; right-click rotates it."}
+                {paletteDef ? `Placing: ${defById(paletteDef).name} — drag it onto the grid or click a cell.${rotSteps ? ` Rotated ${rotSteps * 90}°.` : ""}` : "Drag items onto the grid (or pick one, then click a cell). Drag a placed item to move it, click it to delete instantly, right-click to rotate it."}
               </p>
+              {dragGhost && (
+                <div className="fixed z-[95] pointer-events-none" style={{ left: dragGhost.x, top: dragGhost.y, transform: "translate(-50%,-50%)" }}>
+                  <span className="text-4xl drop-shadow-[0_4px_6px_rgba(0,0,0,0.6)]"><ItemIcon def={defById(dragGhost.defId)} /></span>
+                </div>
+              )}
               <div className="flex gap-2 mt-3 flex-wrap">
                 <button type="button" onClick={() => { onEquip(active); playSfx("confirm", { volume: 0.4 }); }} disabled={!slot?.items.length || equipped === active}
                   className="px-4 py-2 rounded-lg btn-primary font-black disabled:opacity-60 text-sm">
@@ -545,7 +623,7 @@ export default function App() {
   const equipDeck = (i: number): void => {
     setDeckData({ slots: deckData.slots, equipped: i }); saveDecks(deckData.slots, i);
   };
-  const equippedDeckIds = deckDefIds(deckData.slots[deckData.equipped]);
+  const equippedDeckIds = recommendedDefIds(deckData.slots[deckData.equipped], [...placed, ...stash].map((i) => i.defId));
   const [dismissedReadyKey, setDismissedReadyKey] = useState(""); // ready-recipe set the player answered "Later" to
   const [guideOpen, setGuideOpen] = useState(false); // top-right guide drawer
   const [menuPhoto, setMenuPhoto] = useState("loading"); // loading | ok | error — user's own menu-hut.jpg when present
@@ -951,7 +1029,7 @@ export default function App() {
           <li><b>Synergies:</b> Neighbours matter. Hold a gem over a weapon to socket it; click its chip to unsocket.</li>
           <li><b>Star patterns:</b> Teal = affected, purple = in range only, blue = socket target.</li>
           <li><b>Recipes:</b> When all pieces of a recipe are on your board, the game asks if you want to combine — answer Combine now, or Later and merge anytime from the Recipe Book (top bar; its badge shows how many recipes you can merge). Result goes to stash.</li>
-          <li><b>Decks:</b> In the menu's Build Builder, fill 3 deck slots (your own build or a recommended deck) and equip one. Shop items that are part of your equipped deck get a ★ RECOMMENDED tag.</li>
+          <li><b>Decks:</b> In the menu's Build Builder, fill 3 deck slots (your own build or a recommended deck) and equip one. Shop items that are part of your equipped deck get a ★ RECOMMENDED tag — including the components of combined items in your deck, until you've made them.</li>
           <li><b>Battle:</b> Pick a monster or ghost, then Start Battle. Stamina gates attacks; fatigue begins at 17s. No weapon placed? You fight bare-handed (👊 1–2 dmg every 1.4s, 90% acc, 1 stamina) — weaker than any real weapon.</li>
           <li><b>Ghosts:</b> Save Ghost shares your backpack. Ctrl+1–3 saves a loadout, 1–3 restores it.</li>
         </ul>
