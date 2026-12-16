@@ -3,8 +3,8 @@
 // shape's bounding box) plus optional `sockets: [gemDefId, ...]` (only gem defs
 // socketed into this item; absent = none, so old saved ghosts stay valid).
 
-export const COLS = 6;
-export const ROWS = 4;
+export const COLS = 9;
+export const ROWS = 7;
 export const PLAYER_MAX_HP = 30;
 
 /** Run lives pool (replaces the old 5 hearts): losing a battle deals
@@ -54,8 +54,18 @@ export interface PassiveDef {
   atStart?: boolean; regen?: number; damageReduction?: number; critResist?: number; blockChance?: number;
   [key: string]: any;
 }
+export interface BagEffect {
+  damage?: number; crit?: number; accuracy?: number; poison?: number;
+  speedPct?: number; staminaDiscount?: number; maxStamina?: number;
+  startBlockPerItem?: number; startManaPerItem?: number; regenPerFood?: number;
+  shopGoldIfFilled?: number;
+}
 export interface BuffDef { damage?: number; poison?: number; crit?: number; accuracy?: number; [key: string]: any }
-export interface EconomyDef { firstBuyFree?: boolean; shopEnteredGold?: number; shopEnteredGems?: number; [key: string]: any }
+export interface EconomyDef {
+  firstBuyFree?: boolean; shopEnteredGold?: number; shopEnteredGems?: number;
+  shopRarityUpgrades?: number; tradeChance?: number; starGoldSpeedPct?: boolean;
+  [key: string]: any;
+}
 export interface ItemDef {
   id: string; name: string; icon: string; asset?: string;
   w: number; h: number; price: number; sellValue?: number;
@@ -65,13 +75,16 @@ export interface ItemDef {
   damage?: number; damageMin?: number; damageMax?: number; accuracy?: number;
   staminaCost?: number; sockets?: number; cooldown?: number; ranged?: boolean;
   gem?: boolean; recipeOnly?: boolean; crit?: number;
+  isBag?: boolean; unsellable?: boolean; bagEffect?: BagEffect;
   buff?: BuffDef; passive?: PassiveDef; triggers?: TriggerDef[];
   scaling?: { tag: string; per?: number }; economy?: EconomyDef;
   [key: string]: any;
 }
 export interface PlacedItem { uid?: any; defId: string; x: number; y: number; rot: number; sockets?: string[] }
 export interface StashItem { uid?: any; defId: string; rot: number; sockets?: string[] }
-export interface ShopSlot { defId: string; sold: boolean; reserved: boolean; sale: boolean }
+export interface CarriedItem { item: PlacedItem; dx: number; dy: number }
+export interface ShopSlot { defId: string; sold: boolean; reserved: boolean; sale: boolean; upgraded?: boolean }
+export interface TradeOffer { wantDefId: string; giveDefId: string }
 export interface Recipe { result: string; components: string[]; catalysts?: string[]; note?: string }
 export interface MonsterEntry {
   id: string; name: string; monogram: string; minRound: number; attack: string;
@@ -712,25 +725,165 @@ if (!ITEM_DEFS.some((d) => d.id === "superior-ring")) {
   });
 }
 
+// --- Real Bag Containers (slots + per-bag effects for items inside) ----------
+interface BagConfig {
+  w: number; h: number; mask?: Array<[number, number]>;
+  price: number; rarity: string; desc: string; bagEffect?: BagEffect;
+}
+const BAG_CONFIGS: Record<string, BagConfig> = {
+  "leather-bag":             { w: 2, h: 2, price: 4, rarity: "common", desc: "Bag (2×2): adds 4 inventory slots." },
+  "fanny-pack":              { w: 2, h: 1, price: 4, rarity: "rare",   desc: "Bag (2×1): items inside trigger 10% faster.", bagEffect: { speedPct: 10 } },
+  "ranger-bag":              { w: 2, h: 2, price: 5, rarity: "rare",   desc: "Bag (2×2): weapons inside gain +10% Crit.", bagEffect: { crit: 0.1 } },
+  "potion-belt":             { w: 2, h: 1, price: 4, rarity: "rare",   desc: "Bag (2×1): +2 Block at battle start per item inside.", bagEffect: { startBlockPerItem: 2 } },
+  "stamina-sack":            { w: 2, h: 1, price: 4, rarity: "common", desc: "Bag (2×1): +1 max Stamina; weapons inside cost 0.2 less Stamina.", bagEffect: { maxStamina: 1, staminaDiscount: 0.2 } },
+  "protective-purse":        { w: 1, h: 2, price: 4, rarity: "common", desc: "Bag (1×2): +2 Block at battle start per item inside.", bagEffect: { startBlockPerItem: 2 } },
+  "scholar-bag":             { w: 2, h: 2, price: 5, rarity: "rare",   desc: "Bag (2×2): +1 Mana at battle start per item inside.", bagEffect: { startManaPerItem: 1 } },
+  "storage-coffin":          { w: 2, h: 2, price: 5, rarity: "rare",   desc: "Bag (2×2): weapons inside inflict +1 Poison on hit.", bagEffect: { poison: 1 } },
+  "fire-pit":                { w: 2, h: 1, price: 5, rarity: "rare",   desc: "Bag (2×1): weapons inside +1 dmg and trigger 5% faster.", bagEffect: { damage: 1, speedPct: 5 } },
+  "duffle-bag":              { w: 2, h: 2, price: 4, rarity: "common", desc: "Bag (2×2): weapons inside +1 dmg.", bagEffect: { damage: 1 } },
+  "holdall":                 { w: 2, h: 2, price: 4, rarity: "common", desc: "Bag (2×2): weapons inside +5% Accuracy.", bagEffect: { accuracy: 5 } },
+  "utility-pouch":           { w: 1, h: 2, price: 3, rarity: "common", desc: "Bag (1×2): items inside trigger 5% faster.", bagEffect: { speedPct: 5 } },
+  "relic-case":              { w: 2, h: 1, price: 5, rarity: "rare",   desc: "Bag (2×1): weapons inside +1 dmg and +5% Crit.", bagEffect: { damage: 1, crit: 0.05 } },
+  "sewing-case":             { w: 1, h: 2, price: 8, rarity: "legendary", desc: "Bag (1×2): items inside trigger 15% faster.", bagEffect: { speedPct: 15 } },
+  "vineweave-basket":        { w: 2, h: 2, price: 4, rarity: "common", desc: "Bag (2×2): +1 Regen stack per Food item inside.", bagEffect: { regenPerFood: 1 } },
+  "box-of-prosperity":       { w: 2, h: 1, price: 5, rarity: "rare",   desc: "Bag (2×1): +1g on shop entry if an item is inside.", bagEffect: { shopGoldIfFilled: 1 } },
+  "sack-of-surprises":       { w: 2, h: 1, price: 5, rarity: "rare",   desc: "Bag (2×1): weapons inside +8% Crit.", bagEffect: { crit: 0.08 } },
+  "offering-bowl":           { w: 2, h: 1, price: 5, rarity: "rare",   desc: "Bag (2×1): +1 Mana at battle start per item inside.", bagEffect: { startManaPerItem: 1 } },
+  "port-o-charger":          { w: 2, h: 1, price: 6, rarity: "epic",   desc: "Bag (2×1): items inside trigger 12% faster.", bagEffect: { speedPct: 12 } },
+  "box-of-cogs":             { w: 2, h: 2, price: 9, rarity: "legendary", desc: "Bag (2×2): items inside trigger 12% faster, weapons +1 dmg.", bagEffect: { speedPct: 12, damage: 1 } },
+  "bag-of-giving":           { w: 2, h: 2, price: 9, rarity: "legendary", desc: "Bag (2×2): weapons inside +2 dmg.", bagEffect: { damage: 2 } },
+  "puzzlebox":               { w: 2, h: 2, mask: [[0, 0], [1, 0], [0, 1]], price: 4, rarity: "common", desc: "L-Bag (3 slots): weapons inside +5% Accuracy.", bagEffect: { accuracy: 5 } },
+  "puzzlebag-of-endurance":  { w: 2, h: 2, mask: [[0, 0], [1, 0], [0, 1]], price: 4, rarity: "common", desc: "L-Bag (3 slots): +2 Block at battle start per item inside.", bagEffect: { startBlockPerItem: 2 } },
+  "puzzlebag-of-energy":     { w: 2, h: 2, mask: [[0, 0], [1, 0], [0, 1]], price: 9, rarity: "legendary", desc: "L-Bag (3 slots): items inside trigger 12% faster.", bagEffect: { speedPct: 12 } },
+  "puzzlebag-of-improvement":{ w: 2, h: 2, mask: [[0, 0], [1, 0], [0, 1]], price: 5, rarity: "rare",   desc: "L-Bag (3 slots): weapons inside +1 dmg.", bagEffect: { damage: 1 } },
+  "puzzlebag-of-love":       { w: 2, h: 2, mask: [[0, 0], [1, 0], [0, 1]], price: 4, rarity: "common", desc: "L-Bag (3 slots): +1 Regen stack per Food item inside.", bagEffect: { regenPerFood: 1 } },
+  "puzzlebag-of-ruin":       { w: 2, h: 2, mask: [[0, 0], [1, 0], [0, 1]], price: 6, rarity: "epic",   desc: "L-Bag (3 slots): weapons inside +10% Crit and +1 Poison.", bagEffect: { crit: 0.1, poison: 1 } },
+};
+for (const [id, cfg] of Object.entries(BAG_CONFIGS)) {
+  const def = ITEM_DEFS.find((d) => d.id === id);
+  if (!def) continue;
+  def.isBag = true;
+  def.type = "bag";
+  def.tags = ["bag"];
+  def.star = "self";
+  def.affects = [];
+  delete def.buff;
+  delete def.passive;
+  def.w = cfg.w;
+  def.h = cfg.h;
+  if (cfg.mask) def.mask = cfg.mask;
+  else delete def.mask;
+  def.price = cfg.price;
+  def.rarity = cfg.rarity;
+  def.desc = cfg.desc;
+  if (cfg.bagEffect) def.bagEffect = cfg.bagEffect;
+}
+
+// Starter Backpack (fixed 4×3 = 12 tiles, cannot be sold) + Li'l Chestnut (trade pet).
+if (!ITEM_DEFS.some((d) => d.id === "starter-backpack")) {
+  ITEM_DEFS.push({
+    id: "starter-backpack", name: "Starter Backpack", icon: "BAG", asset: "/assets/items/leather-bag.png",
+    w: 4, h: 3, price: 0, rarity: "common", type: "bag", tags: ["bag"],
+    star: "self", affects: [], isBag: true, unsellable: true, recipeOnly: true,
+    desc: "Starter Backpack (4×3): holds your items. Buy more bags to expand your board.",
+  });
+}
+if (!ITEM_DEFS.some((d) => d.id === "lil-chestnut")) {
+  ITEM_DEFS.push({
+    id: "lil-chestnut", name: "Li'l Chestnut", icon: "LC", asset: "/assets/items/squirrel.png",
+    w: 1, h: 1, price: 7, rarity: "epic", type: "support", tags: ["pet", "support", "gold"],
+    star: "plus", affects: ["weapon", "support"],
+    economy: { tradeChance: 0.4, starGoldSpeedPct: true },
+    desc: "While placed: +40% Trade Offer chance. Adjacent items trigger +1% faster per gold they cost (max +30%).",
+  });
+}
+
+// Customer Card, Platinum Customer Card, and Scale: real rarity-upgrade & Trade Offer effects.
+const TRADE_DEF_UPDATES: Record<string, Partial<ItemDef>> = {
+  "customer-card": {
+    rarity: "rare", price: 4, tags: ["support", "gold"], star: "self", affects: ["owner"],
+    economy: { shopRarityUpgrades: 1, tradeChance: 0.1 },
+    desc: "While placed: upgrades 1 shop item's rarity on shop entry or reroll; +10% Trade Offer chance.",
+  },
+  "platinum-customer-card": {
+    rarity: "legendary", price: 8, recipeOnly: true, tags: ["support", "gold"], star: "self", affects: ["owner"],
+    buff: undefined,
+    economy: { shopRarityUpgrades: 2, tradeChance: 0.25 },
+    desc: "While placed: upgrades 2 shop items' rarity on shop entry or reroll; +25% Trade Offer chance.",
+  },
+  "scale": {
+    rarity: "rare", price: 4, tags: ["support", "gold"], star: "plus", affects: ["weapon"],
+    buff: { crit: 0.1 },
+    economy: { tradeChance: 0.15 },
+    desc: "Adjacent weapons +10% Crit; +15% Trade Offer chance while placed.",
+  },
+};
+for (const [id, patch] of Object.entries(TRADE_DEF_UPDATES)) {
+  const def = ITEM_DEFS.find((d) => d.id === id);
+  if (!def) continue;
+  Object.assign(def, patch);
+  if (patch.buff === undefined && "buff" in patch) delete def.buff;
+}
+
+// --- Higher rarities: promote top epics & recipe results to Legendary / Godly ---
+const LEGENDARY_IDS = new Set([
+  "greatsword", "gemshield", "kusanagi", "searing-pan", "frostbite", "blood-harvester",
+  "burning-torch", "cupdrake", "emerald-whelp", "jynx-staff", "ripsaw-blade", "snow-stick",
+  "war-scythe", "spiked-wall", "cap-of-resilience", "gloves-of-power", "cauldron",
+  "dark-lantern", "shaman-mask", "stable-recombobulator", "piggy-of-riches",
+  "superior-ring", "platinum-customer-card",
+]);
+const GODLY_IDS = new Set([
+  "obsidian-dragon", "thor-s-hammer", "magitecc-armor", "lightning-in-a-bottle",
+  "rainbow-goobert-fluffyloaf-prismacrust", "turbo-shelly",
+  "akuma-oni-cleaver", "archstaff", "blazing-spear", "molten-greatsword",
+  "enraged-phoenix", "prismatic-orb",
+]);
+for (const def of ITEM_DEFS) {
+  if (LEGENDARY_IDS.has(def.id)) {
+    def.rarity = "legendary";
+    if (def.price > 0 && def.price < 10 && !def.isBag) def.price = 10;
+  } else if (GODLY_IDS.has(def.id)) {
+    def.rarity = "godly";
+    if (def.price > 0 && def.price < 13 && !def.isBag) def.price = 13;
+  }
+}
+
+export const RARITY_ORDER = ["common", "rare", "epic", "legendary", "godly"] as const;
+export type Rarity = typeof RARITY_ORDER[number];
+
 export const defById = (id: string): ItemDef => ITEM_DEFS.find((d) => d.id === id) as ItemDef;
-// Shop weighting (parity-expansion balance pass, §8e): with 425 shop-pool
-// defs (278 common / 101 rare / 46 epic incl. the legendary-mapped epics; no
-// def currently carries rarity "legendary"), the old PER-DEF weights
-// (70/25/5 per def) would draw a slot as common ~88% / rare ~11% / epic ~1%
-// and flood commons. Instead: pick a rarity TIER first with slot weights
-// {common 70, rare 25, epic 5, legendary 5} (renormalised over tiers that
-// have defs), then pick uniformly at random among that tier's non-recipeOnly
-// defs. Per-def chance is therefore tierWeight/tierCount (e.g. a given common
-// ≈ 70%/278 ≈ 0.25% per slot, a given epic ≈ 5%/46 ≈ 0.11% per slot) — every
-// tier and every def stays obtainable, shop odds no longer shift as the pool
-// grows, and the reroll slot-refresh behaviour is unchanged.
-export const SHOP_TIER_WEIGHTS: Record<string, number> = { common: 70, rare: 25, epic: 5, legendary: 5 };
+export const isBagDef = (def?: ItemDef | null): boolean => !!def?.isBag;
+export const isGemDef = (def?: ItemDef | null): boolean => !!def?.gem;
+
+// Per-round shop rarity odds (Backpack Battles curve: Common 90% -> 20%,
+// Epic unlocks at round 2, Legendary at round 4, Godly at round 6; all 20% by r12).
+export const SHOP_ODDS_BY_ROUND: Array<Record<Rarity, number>> = [
+  { common: 90, rare: 10, epic: 0,  legendary: 0,  godly: 0  }, // r1
+  { common: 75, rare: 20, epic: 5,  legendary: 0,  godly: 0  }, // r2
+  { common: 65, rare: 25, epic: 10, legendary: 0,  godly: 0  }, // r3
+  { common: 50, rare: 30, epic: 15, legendary: 5,  godly: 0  }, // r4
+  { common: 40, rare: 30, epic: 20, legendary: 10, godly: 0  }, // r5
+  { common: 35, rare: 25, epic: 22, legendary: 13, godly: 5  }, // r6
+  { common: 30, rare: 25, epic: 22, legendary: 15, godly: 8  }, // r7
+  { common: 25, rare: 25, epic: 22, legendary: 18, godly: 10 }, // r8
+  { common: 22, rare: 23, epic: 22, legendary: 20, godly: 13 }, // r9
+  { common: 20, rare: 22, epic: 22, legendary: 20, godly: 16 }, // r10
+  { common: 20, rare: 20, epic: 22, legendary: 20, godly: 18 }, // r11
+  { common: 20, rare: 20, epic: 20, legendary: 20, godly: 20 }, // r12+
+];
+export function shopOddsForRound(round = 1): Record<Rarity, number> {
+  const r = Math.max(1, Math.floor(round) || 1);
+  return SHOP_ODDS_BY_ROUND[Math.min(r, SHOP_ODDS_BY_ROUND.length) - 1];
+}
+export const SHOP_TIER_WEIGHTS: Record<string, number> = { common: 70, rare: 25, epic: 5, legendary: 5, godly: 5 };
 const SHOP_POOL_BY_RARITY: Record<string, string[]> = {};
+const EARLY_BAG_POOL: string[] = [];
 for (const d of ITEM_DEFS) {
   if (d.recipeOnly) continue;
   (SHOP_POOL_BY_RARITY[d.rarity] ||= []).push(d.id);
+  if (d.isBag && (d.rarity === "common" || d.rarity === "rare")) EARLY_BAG_POOL.push(d.id);
 }
-export const isGemDef = (def?: ItemDef | null): boolean => !!def?.gem;
 
 // Footprint mask: list of [dx,dy] cell offsets. Defs may carry an explicit
 // `mask` (L/T shapes); absent = the full w×h rectangle (back-compat, so every
@@ -818,11 +971,19 @@ export const SHOP_ENTERED_GEM_IDS = GEM_FAMILIES.map((g) => `chipped-${g}`);
 export function shopEnteredEffects(placed: PlacedItem[], drawGem: () => string = () => SHOP_ENTERED_GEM_IDS[(Math.random() * SHOP_ENTERED_GEM_IDS.length) | 0]): { gold: number; gems: string[] } {
   let gold = 0;
   const gems: string[] = [];
+  const items = placedItems(placed || []);
   for (const p of placed || []) {
-    const eco = defById(p.defId)?.economy;
-    if (!eco) continue;
-    gold += eco.shopEnteredGold || 0;
-    for (let i = 0; i < (eco.shopEnteredGems || 0); i++) gems.push(drawGem());
+    const def = defById(p.defId);
+    const eco = def?.economy;
+    if (eco) {
+      gold += eco.shopEnteredGold || 0;
+      for (let i = 0; i < (eco.shopEnteredGems || 0); i++) gems.push(drawGem());
+    }
+    if (def?.isBag && def.bagEffect?.shopGoldIfFilled) {
+      const bagSet = new Set(cellsOf(p).map((c) => c.x + "," + c.y));
+      const hasAnyInside = items.some((it) => cellsOf(it).some((c) => bagSet.has(c.x + "," + c.y)));
+      if (hasAnyInside) gold += def.bagEffect.shopGoldIfFilled;
+    }
   }
   return { gold, gems };
 }
@@ -832,16 +993,124 @@ export function cellsOf(item: PlacedItem): Array<{ x: number; y: number }> {
   return maskOf(def, item.rot).map(([dx, dy]) => ({ x: item.x + dx, y: item.y + dy }));
 }
 
-export function canPlace(placed: PlacedItem[], defId: string, rot: number | boolean, x: number, y: number, ignoreUid: any = null): boolean {
-  const wanted = new Set();
-  for (const [dx, dy] of maskOf(defById(defId), rot)) {
+export const placedBags = (placed: PlacedItem[]): PlacedItem[] =>
+  (placed || []).filter((p) => isBagDef(defById(p.defId)));
+
+export const placedItems = (placed: PlacedItem[]): PlacedItem[] =>
+  (placed || []).filter((p) => !isBagDef(defById(p.defId)));
+
+export function bagCellsOf(placed: PlacedItem[], ignoreUid: any = null): Set<string> {
+  const out = new Set<string>();
+  for (const b of placedBags(placed)) {
+    if (b.uid === ignoreUid) continue;
+    for (const c of cellsOf(b)) out.add(c.x + "," + c.y);
+  }
+  return out;
+}
+
+/** Bags whose cells overlap at least one cell of `item` (deduped per bag). */
+export function bagsContainingItem(placed: PlacedItem[], item: PlacedItem): PlacedItem[] {
+  if (isBagDef(defById(item.defId))) return [];
+  const itemSet = new Set(cellsOf(item).map((c) => c.x + "," + c.y));
+  return placedBags(placed).filter((b) => cellsOf(b).some((c) => itemSet.has(c.x + "," + c.y)));
+}
+
+/** Partition non-bag items relative to a placed bag: `inside` = all cells inside
+ *  this bag; `straddling` = some cells inside this bag and some outside it. */
+export function itemsInsideBag(placed: PlacedItem[], bag: PlacedItem): { inside: PlacedItem[]; straddling: PlacedItem[] } {
+  const bagSet = new Set(cellsOf(bag).map((c) => c.x + "," + c.y));
+  const inside: PlacedItem[] = [];
+  const straddling: PlacedItem[] = [];
+  for (const it of placedItems(placed)) {
+    const cells = cellsOf(it);
+    let inCount = 0;
+    for (const c of cells) if (bagSet.has(c.x + "," + c.y)) inCount++;
+    if (inCount === cells.length && cells.length > 0) inside.push(it);
+    else if (inCount > 0) straddling.push(it);
+  }
+  return { inside, straddling };
+}
+
+export function canPlace(
+  placed: PlacedItem[],
+  defId: string,
+  rot: number | boolean,
+  x: number,
+  y: number,
+  ignoreUid: any = null,
+  opts?: { ignoreBags?: boolean },
+): boolean {
+  const def = defById(defId);
+  if (!def) return false;
+  const wanted = new Set<string>();
+  for (const [dx, dy] of maskOf(def, rot)) {
     const cx = x + dx, cy = y + dy;
     if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return false;
     wanted.add(cx + "," + cy);
   }
-  return placed.every(
+  if (isBagDef(def)) {
+    return placedBags(placed).every(
+      (b) => b.uid === ignoreUid || cellsOf(b).every((c) => !wanted.has(c.x + "," + c.y))
+    );
+  }
+  if (!opts?.ignoreBags) {
+    const allowed = bagCellsOf(placed);
+    for (const k of wanted) if (!allowed.has(k)) return false;
+  }
+  return placedItems(placed).every(
     (p) => p.uid === ignoreUid || cellsOf(p).every((c) => !wanted.has(c.x + "," + c.y))
   );
+}
+
+/** Check whether a held bag AND its carried items fit at (x, y) on `placed`
+ *  (where `placed` already has the bag and its carried items removed). */
+export function canPlaceBagWithCarried(
+  placed: PlacedItem[],
+  bagDefId: string,
+  bagRot: number | boolean,
+  x: number,
+  y: number,
+  carried: CarriedItem[],
+  ignoreUid: any = null,
+): boolean {
+  if (!canPlace(placed, bagDefId, bagRot, x, y, ignoreUid)) return false;
+  if (!carried.length) return true;
+  const virtualBag: PlacedItem = { uid: "__vbag", defId: bagDefId, x, y, rot: normalizeRot(bagRot) };
+  const sim: PlacedItem[] = [...placed, virtualBag];
+  for (const c of carried) {
+    const nx = x + c.dx, ny = y + c.dy;
+    if (!canPlace(sim, c.item.defId, c.item.rot, nx, ny)) return false;
+    sim.push({ ...c.item, x: nx, y: ny });
+  }
+  return true;
+}
+
+/** Rotate a held bag by `dir` (+1 CW, -1 CCW) and rotate all carried items
+ *  around the bag's bounding box so they remain inside the rotated bag. */
+export function rotateCarriedWithBag(
+  bagDef: ItemDef,
+  bagRot: number,
+  carried: CarriedItem[],
+  dir: number,
+): { rot: number; carried: CarriedItem[] } {
+  const steps = ((dir % 4) + 4) % 4;
+  let curRot = normalizeRot(bagRot);
+  let curCarried = carried.map((c) => ({ item: { ...c.item }, dx: c.dx, dy: c.dy }));
+  for (let s = 0; s < steps; s++) {
+    const bagMask = maskOf(bagDef, curRot);
+    const maxY = Math.max(...bagMask.map((o) => o[1]));
+    curCarried = curCarried.map((c) => {
+      const idef = defById(c.item.defId);
+      const nextItemRot = (normalizeRot(c.item.rot) + 1) % 4;
+      const oldCells = maskOf(idef, c.item.rot).map(([ox, oy]) => [c.dx + ox, c.dy + oy]);
+      const rotCells = oldCells.map(([bx, by]) => [maxY - by, bx]);
+      const newMinX = Math.min(...rotCells.map((p) => p[0]));
+      const newMinY = Math.min(...rotCells.map((p) => p[1]));
+      return { item: { ...c.item, rot: nextItemRot }, dx: newMinX, dy: newMinY };
+    });
+    curRot = (curRot + 1) % 4;
+  }
+  return { rot: curRot, carried: curCarried };
 }
 
 // Validate socketed gems on a raw layout entry. Returns the sanitized sockets
@@ -859,19 +1128,25 @@ export function sanitizeSockets(raw: any): string[] | null {
 }
 
 // Validate a layout coming from the database / localStorage before trusting it.
-// Invalid entries are SKIPPED (unknown defs, items that no longer fit after
-// footprint changes, overlaps) rather than rejecting the whole build, so
-// legacy saves/ghosts degrade gracefully; returns null only if nothing valid
-// remains. Bad socket lists are dropped (item kept, unsocketed).
+// Bags are placed first, then non-bag items. Legacy layouts that contain NO
+// bag entries (old ghosts, preset decks, older loadouts) are validated with
+// `ignoreBags: true` so they keep working seamlessly.
 export function sanitizeLayout(layout: any): PlacedItem[] | null {
   if (!Array.isArray(layout)) return null;
+  const validEntries = layout
+    .map((raw, i) => ({ raw, i }))
+    .filter(({ raw }) => raw && ITEM_DEFS.some((d) => d.id === raw.defId));
+  const hasAnyBag = validEntries.some(({ raw }) => isBagDef(defById(raw.defId)));
+  const ordered = [
+    ...validEntries.filter(({ raw }) => isBagDef(defById(raw.defId))),
+    ...validEntries.filter(({ raw }) => !isBagDef(defById(raw.defId))),
+  ];
   const placed: PlacedItem[] = [];
-  for (const [i, raw] of layout.entries()) {
-    if (!raw || !ITEM_DEFS.some((d) => d.id === raw.defId)) continue;
+  for (const { raw, i } of ordered) {
     const sockets = sanitizeSockets(raw) ?? [];
     const item: PlacedItem = { uid: "g" + i, defId: raw.defId, x: raw.x | 0, y: raw.y | 0, rot: normalizeRot(raw.rot) };
     if (sockets.length) item.sockets = sockets;
-    if (!canPlace(placed, item.defId, item.rot, item.x, item.y)) continue;
+    if (!canPlace(placed, item.defId, item.rot, item.x, item.y, null, { ignoreBags: !hasAnyBag })) continue;
     placed.push(item);
   }
   return placed.length ? placed : null;
@@ -925,19 +1200,36 @@ export function targetsForItem(placed: PlacedItem[], source: PlacedItem): Placed
   return placed.filter(
     (p) =>
       p.uid !== source.uid &&
+      !isBagDef(defById(p.defId)) &&
       matchesAffects(defById(p.defId), def.affects) &&
       cellsOf(p).some((c) => squares.has(c.x + "," + c.y))
   );
 }
 
-// Effective stats for a placed weapon including support buffs, its own generic
-// `scaling` rule (e.g. Pan: +per per distinct star-target item with the given
-// tag), its def crit field, and socketed-gem effects (ruby: +1 dmg/+20% crit;
-// topaz: cooldown ×0.85 & +5 acc each; sapphire: +1 Cold on hit each).
-// Data-driven: no def-id counting here.
+/** Bonus trigger speed % for a placed item from bags it sits inside + adjacent Li'l Chestnut. */
+export function itemSpeedBonusPct(placed: PlacedItem[], item: PlacedItem): number {
+  const def = defById(item.defId);
+  if (!def || isBagDef(def)) return 0;
+  let speedPct = 0;
+  for (const bag of bagsContainingItem(placed, item)) {
+    speedPct += defById(bag.defId)?.bagEffect?.speedPct || 0;
+  }
+  for (const source of placed) {
+    const sdef = defById(source.defId);
+    if (!sdef?.economy?.starGoldSpeedPct) continue;
+    if (!targetsForItem(placed, source).some((t) => t.uid === item.uid)) continue;
+    speedPct += Math.min(30, Math.max(0, def.price || 0));
+  }
+  return speedPct;
+}
+
+// Effective stats for a placed weapon including support buffs, bag effects,
+// Li'l Chestnut star-gold speed, its own generic `scaling` rule, its def crit
+// field, and socketed-gem effects. Data-driven: no def-id counting here.
 export function weaponStats(placed: PlacedItem[], item: PlacedItem): WeaponStats {
   const def = defById(item.defId);
   let bonusDmg = 0, poison = 0, critRaw = def.crit || 0, accBonus = 0;
+  let staminaDiscount = 0;
   for (const source of placed) {
     const sdef = defById(source.defId);
     if (!sdef?.buff) continue;
@@ -946,6 +1238,16 @@ export function weaponStats(placed: PlacedItem[], item: PlacedItem): WeaponStats
     poison += sdef.buff.poison || 0;
     critRaw += sdef.buff.crit || 0;
     accBonus += sdef.buff.accuracy || 0;
+  }
+  // Bag effects for every bag whose tiles touch this weapon (deduped per bag).
+  for (const bag of bagsContainingItem(placed, item)) {
+    const eff = defById(bag.defId)?.bagEffect;
+    if (!eff) continue;
+    bonusDmg += eff.damage || 0;
+    poison += eff.poison || 0;
+    critRaw += eff.crit || 0;
+    accBonus += eff.accuracy || 0;
+    staminaDiscount += eff.staminaDiscount || 0;
   }
   // Self-scaling weapons (Pan family): +per per DISTINCT star-pattern target
   // carrying scaling.tag (targetsForItem already de-duplicates per pair).
@@ -957,6 +1259,8 @@ export function weaponStats(placed: PlacedItem[], item: PlacedItem): WeaponStats
     bonusDmg += targets.length * (scaling.per || 1);
   }
   let cooldownFactor = 1, coldOnHit = 0;
+  const speedPct = itemSpeedBonusPct(placed, item);
+  if (speedPct > 0) cooldownFactor /= (1 + speedPct / 100);
   const socketedGems = [...(item.sockets || [])];
   for (const gemId of socketedGems) {
     const info = gemInfo(gemId);
@@ -975,11 +1279,11 @@ export function weaponStats(placed: PlacedItem[], item: PlacedItem): WeaponStats
     damageMin: min + bonusDmg,
     damageMax: max + bonusDmg,
     accuracy: Math.min(100, Math.max(0, (def.accuracy ?? 100) + accBonus)),
-    staminaCost: def.staminaCost ?? 0,
+    staminaCost: Math.max(0, +((def.staminaCost ?? 0) - staminaDiscount).toFixed(2)),
     sockets: def.sockets ?? 0,
     socketedGems,
     ranged: !!def.ranged,
-    cooldown: (def.cooldown ?? 1) * cooldownFactor,
+    cooldown: Math.max(0.25, +((def.cooldown ?? 1) * cooldownFactor).toFixed(2)),
     poison,
     coldOnHit,
     crit: Math.min(0.6, critRaw),
@@ -988,19 +1292,29 @@ export function weaponStats(placed: PlacedItem[], item: PlacedItem): WeaponStats
   };
 }
 
-// Resolve every placed def's `passive` self-aura. Returns the battle-ready
-// supports object: legacy counts keyed by def id, per-def aggregates
-// (`<defId><Field>` summed, `<defId>Interval` from the def), generic totals
-// (regenStacks / totalDamageReduction / totalCritResist / totalBlockChance),
-// and `auras` (kept for compatibility; the trigger engine consumes
-// `triggerInstancesForPlaced`).
+// Resolve every placed def's `passive` self-aura + placed bag effects.
 export function resolveSupports(placed: PlacedItem[]): Record<string, any> {
   const supports: Record<string, any> = {
     auras: [], regenStacks: 0, totalDamageReduction: 0, totalCritResist: 0, totalBlockChance: 0,
+    bagStartBlock: 0, bagStartMana: 0, bagMaxStamina: 0,
   };
   for (const item of placed) {
     const def = defById(item.defId);
-    if (!def?.passive) continue;
+    if (!def) continue;
+    if (def.isBag && def.bagEffect) {
+      const eff = def.bagEffect;
+      supports.bagMaxStamina += eff.maxStamina || 0;
+      const bagSet = new Set(cellsOf(item).map((c) => c.x + "," + c.y));
+      const inside = placedItems(placed).filter((it) => cellsOf(it).some((c) => bagSet.has(c.x + "," + c.y)));
+      if (eff.startBlockPerItem) supports.bagStartBlock += inside.length * eff.startBlockPerItem;
+      if (eff.startManaPerItem) supports.bagStartMana += inside.length * eff.startManaPerItem;
+      if (eff.regenPerFood) {
+        const foods = inside.filter((it) => (defById(it.defId)?.tags || []).includes("food")).length;
+        supports.regenStacks += foods * eff.regenPerFood;
+      }
+      continue;
+    }
+    if (!def.passive) continue;
     const passive = def.passive;
     supports[item.defId] = (supports[item.defId] || 0) + 1;
     supports.auras.push({
@@ -1023,17 +1337,14 @@ export function resolveSupports(placed: PlacedItem[]): Record<string, any> {
 }
 
 // Build trigger-engine instances for a placed backpack (battle start).
-// Sources: explicit def `triggers`, converted self-aura passives (Block ticks,
-// potion at-start heal), spellbook's dynamic per-adjacent-arcane amount, and
-// synthetic onHit Cold triggers for sapphires socketed into weapons. Each
-// instance is uid-keyed to its source item; battle.js keeps per-instance
-// ICD/tick state keyed by instanceId.
 export function triggerInstancesForPlaced(placed: PlacedItem[]): TriggerInstance[] {
   const instances: TriggerInstance[] = [];
   const push = (inst: TriggerInstance): number => instances.push({ ...inst, instanceId: `${inst.uid}:${instances.length}` });
   for (const item of placed) {
     const def = defById(item.defId);
-    if (!def) continue;
+    if (!def || def.isBag) continue;
+    const speedPct = itemSpeedBonusPct(placed, item);
+    const speedDiv = speedPct > 0 ? 1 + speedPct / 100 : 1;
     const templates = [...(def.triggers || [])];
     if (def.passive) {
       const p = def.passive;
@@ -1044,6 +1355,12 @@ export function triggerInstancesForPlaced(placed: PlacedItem[]): TriggerInstance
     }
     for (const t of templates) {
       const inst = { ...t, uid: item.uid, defId: def.id, label: def.name, icon: def.icon };
+      if (speedDiv > 1 && inst.trigger === "onTick" && typeof inst.interval === "number") {
+        inst.interval = Math.max(0.4, +(inst.interval / speedDiv).toFixed(2));
+        if (typeof inst.internalCooldown === "number" && inst.internalCooldown < 100) {
+          inst.internalCooldown = Math.max(0.4, +(inst.internalCooldown / speedDiv).toFixed(2));
+        }
+      }
       if (t.manaPerAdjacentArcane) {
         const arcane = targetsForItem(placed, item).filter((p) =>
           (defById(p.defId).tags || []).includes("arcane")
@@ -1067,41 +1384,121 @@ export function triggerInstancesForPlaced(placed: PlacedItem[]): TriggerInstance
 export const placedWeapons = (placed: PlacedItem[]): PlacedItem[] =>
   placed.filter((p) => defById(p.defId).type === "weapon");
 
-/** Every run starts with a weak dagger (Rule Breaker) already placed, so the
- *  player never has to fight weaponless (the Bare Hands fallback in battle.ts
- *  only applies if the dagger is sold/moved to the stash). */
+/** Every run starts with a fixed 4×3 Starter Backpack (12 tiles) centered on
+ *  the 9×7 board and a weak dagger (Rule Breaker) inside it. */
 export function startingBackpack(uid: any = 0): { placed: PlacedItem[]; stash: StashItem[] } {
-  return { placed: [{ uid, defId: "dagger", x: 0, y: 0, rot: 0 }], stash: [] };
+  return {
+    placed: [
+      { uid: "starter-bag", defId: "starter-backpack", x: 2, y: 2, rot: 0 },
+      { uid, defId: "dagger", x: 2, y: 2, rot: 0 },
+    ],
+    stash: [],
+  };
 }
 export const countDef = (placed: PlacedItem[], id: string): number => placed.filter((p) => p.defId === id).length;
 
-export function randomShopDef(): string {
-  // Tier-first draw (see SHOP_TIER_WEIGHTS above): recipeOnly results are
-  // never in the pool, so recipes stay plans, not purchases. Any rarity not
-  // listed in SHOP_TIER_WEIGHTS is treated with the common weight.
-  const tiers = Object.keys(SHOP_POOL_BY_RARITY).filter((t) => SHOP_POOL_BY_RARITY[t].length);
-  const total = tiers.reduce((s, t) => s + (SHOP_TIER_WEIGHTS[t] ?? SHOP_TIER_WEIGHTS.common), 0);
-  let r = Math.random() * total;
-  let tier = tiers[tiers.length - 1];
+export function randomShopDef(round = 1, rng: () => number = Math.random): string {
+  // Per-round tier-first draw (Backpack Battles odds table): recipeOnly results
+  // are never in the pool, so recipes stay plans, not purchases.
+  const odds = shopOddsForRound(round);
+  const tiers = RARITY_ORDER.filter((t) => (odds[t] || 0) > 0 && (SHOP_POOL_BY_RARITY[t]?.length || 0) > 0);
+  const total = tiers.reduce((s, t) => s + (odds[t] || 0), 0);
+  let r = rng() * total;
+  let tier: string = tiers[tiers.length - 1] || "common";
   for (const t of tiers) {
-    r -= SHOP_TIER_WEIGHTS[t] ?? SHOP_TIER_WEIGHTS.common;
+    r -= odds[t] || 0;
     if (r <= 0) { tier = t; break; }
   }
-  const pool = SHOP_POOL_BY_RARITY[tier];
-  return pool[(Math.random() * pool.length) | 0];
+  const pool = SHOP_POOL_BY_RARITY[tier] || SHOP_POOL_BY_RARITY.common;
+  return pool[(rng() * pool.length) | 0];
 }
+
+/** Early-round bag-aware shop drawer: rounds 1-4 while the player has <= 16 bag
+ *  tiles get a 20% chance per slot to surface a common/rare bag so expansion
+ *  feels natural. */
+export function drawShopDefForRound(round = 1, bagTileCount = 12, rng: () => number = Math.random): string {
+  if (round <= 4 && bagTileCount <= 16 && EARLY_BAG_POOL.length && rng() < 0.2) {
+    return EARLY_BAG_POOL[(rng() * EARLY_BAG_POOL.length) | 0];
+  }
+  return randomShopDef(round, rng);
+}
+
+/** Upgrade up to N random non-reserved, non-sold shop slots by +1 rarity tier
+ *  (Customer Card = +1, Platinum Customer Card = +2). Pure. */
+export function upgradeShopSlots(shop: ShopSlot[], placed: PlacedItem[], rng: () => number = Math.random): ShopSlot[] {
+  let upgrades = 0;
+  for (const p of placed || []) {
+    upgrades += defById(p.defId)?.economy?.shopRarityUpgrades || 0;
+  }
+  if (upgrades <= 0) return shop;
+  const out = shop.map((s) => ({ ...s }));
+  const eligible = out
+    .map((s, idx) => ({ s, idx }))
+    .filter(({ s }) => !s.sold && !s.reserved && RARITY_ORDER.indexOf((defById(s.defId)?.rarity || "common") as Rarity) < RARITY_ORDER.length - 1);
+  for (let k = 0; k < upgrades && eligible.length > 0; k++) {
+    const pickIdx = (rng() * eligible.length) | 0;
+    const { s, idx } = eligible.splice(pickIdx, 1)[0];
+    const curRank = RARITY_ORDER.indexOf((defById(s.defId)?.rarity || "common") as Rarity);
+    const nextTier = RARITY_ORDER[Math.min(RARITY_ORDER.length - 1, curRank + 1)];
+    const pool = SHOP_POOL_BY_RARITY[nextTier];
+    if (!pool?.length) continue;
+    out[idx] = { ...s, defId: pool[(rng() * pool.length) | 0], upgraded: true };
+  }
+  return out;
+}
+
+/** Trade offer chance from placed items (5% base + Customer Card / Platinum / Scale / Li'l Chestnut, cap 90%). */
+export function tradeChanceForPlaced(placed: PlacedItem[]): number {
+  let bonus = 0;
+  for (const p of placed || []) bonus += defById(p.defId)?.economy?.tradeChance || 0;
+  return Math.min(0.9, 0.05 + bonus);
+}
+
+/** Roll a shopkeeper Trade Offer: swap one owned non-starter-backpack item for
+ *  a random shop-pool item of the same or +1 rarity tier (worth >= the wanted
+ *  item's price). Returns null if no trade rolls or player owns no tradable item. */
+export function rollTradeOffer(
+  placed: PlacedItem[],
+  stash: StashItem[],
+  round = 1,
+  rng: () => number = Math.random,
+): TradeOffer | null {
+  const chance = tradeChanceForPlaced(placed);
+  if (rng() >= chance) return null;
+  const ownedIds = [...placed, ...stash]
+    .map((it) => it.defId)
+    .filter((id) => {
+      const d = defById(id);
+      return d && !d.unsellable;
+    });
+  if (!ownedIds.length) return null;
+  const wantDefId = ownedIds[(rng() * ownedIds.length) | 0];
+  const wantDef = defById(wantDefId);
+  const curRank = Math.max(0, RARITY_ORDER.indexOf((wantDef.rarity || "common") as Rarity));
+  const maxUnlockedRank = round >= 6 ? 4 : round >= 4 ? 3 : round >= 2 ? 2 : 1;
+  const targetRank = Math.min(RARITY_ORDER.length - 1, Math.max(curRank, Math.min(curRank + (rng() < 0.6 ? 1 : 0), maxUnlockedRank + 1)));
+  const targetTier = RARITY_ORDER[targetRank];
+  const pool = (SHOP_POOL_BY_RARITY[targetTier] || SHOP_POOL_BY_RARITY.common)
+    .filter((id) => id !== wantDefId && (defById(id)?.price || 0) >= wantDef.price);
+  const fallbackPool = (SHOP_POOL_BY_RARITY[targetTier] || SHOP_POOL_BY_RARITY.common).filter((id) => id !== wantDefId);
+  const finalPool = pool.length ? pool : fallbackPool;
+  if (!finalPool.length) return null;
+  const giveDefId = finalPool[(rng() * finalPool.length) | 0];
+  return { wantDefId, giveDefId };
+}
+
 // Shop stays at 3 slots by user direction (wiki offers 5 - deliberate deviation).
 export const SHOP_SLOTS = 3;
 export const SALE_CHANCE = 0.1;
 const freshSlot = (drawFn: () => string, roll: () => number): ShopSlot => ({ defId: drawFn(), sold: false, reserved: false, sale: roll() < SALE_CHANCE });
-export function makeShop(drawFn: () => string = randomShopDef, roll: () => number = Math.random): ShopSlot[] {
+export function makeShop(drawFn: () => string = () => randomShopDef(1), roll: () => number = Math.random): ShopSlot[] {
   return Array.from({ length: SHOP_SLOTS }, () => freshSlot(drawFn, roll));
 }
 // Reroll replaces every slot except RESERVED ones: sold (empty) slots refill,
 // and unsold items the player doesn't want are replaced too (Reserve is the
 // opt-out that keeps a liked item through rerolls). Bought slots stay sold
 // until rerolled (no immediate refill on buy).
-export function rerollShopSlots(shop: ShopSlot[], drawFn: () => string = randomShopDef, roll: () => number = Math.random): ShopSlot[] {
+export function rerollShopSlots(shop: ShopSlot[], drawFn: () => string = () => randomShopDef(1), roll: () => number = Math.random): ShopSlot[] {
   return (shop || []).map((s) => (!s.reserved ? freshSlot(drawFn, roll) : { ...s }));
 }
 // True when a reroll would actually change something (at least one slot is
@@ -1109,7 +1506,7 @@ export function rerollShopSlots(shop: ShopSlot[], drawFn: () => string = randomS
 export const shopHasRerollableSlot = (shop?: ShopSlot[] | null): boolean => (shop || []).some((s) => !s.reserved);
 // Next-round shop: reserved slots carry over in place (sold=false, reserve kept,
 // sale flag kept); every other slot is fresh. Pure; input never mutated.
-export function carryReservedShop(prevShop: ShopSlot[], drawFn: () => string = randomShopDef, roll: () => number = Math.random): ShopSlot[] {
+export function carryReservedShop(prevShop: ShopSlot[], drawFn: () => string = () => randomShopDef(1), roll: () => number = Math.random): ShopSlot[] {
   const prev = prevShop || [];
   return Array.from({ length: SHOP_SLOTS }, (_, i) => {
     const s = prev[i];
@@ -1529,16 +1926,20 @@ export function makeMonster(round: number, rng: () => number = Math.random): Com
 
 // Convert a placed backpack (player or ghost) into battle-ready weapons/supports.
 export function combatantFromPlaced(placed: PlacedItem[], { name, icon, maxHp, asset, monogram }: { name: string; icon?: string; maxHp: number; asset?: string | null; monogram?: string }): CombatantDef {
+  const supports = resolveSupports(placed);
   return {
     kind: "ghost",
     name, icon, maxHp,
     asset: asset || null,
     monogram: monogram || icon || null,
+    block: supports.bagStartBlock || 0,
+    maxStamina: 5 + (supports.bagMaxStamina || 0),
+    buffs: supports.bagStartMana ? { mana: supports.bagStartMana } : undefined,
     weapons: placedWeapons(placed).map((p) => {
       const def = defById(p.defId), s = weaponStats(placed, p);
       return { uid: p.uid, id: def.id, tags: def.tags || [], label: def.name, icon: def.icon, asset: def.asset || null, damage: s.damage, damageMin: s.damageMin, damageMax: s.damageMax, accuracy: s.accuracy, staminaCost: s.staminaCost, sockets: s.sockets, socketedGems: s.socketedGems, ranged: s.ranged, cooldown: s.cooldown, poison: s.poison, cold: s.coldOnHit, crit: s.crit };
     }),
-    supports: resolveSupports(placed),
+    supports,
     hasFood: placed.some((p) => (defById(p.defId).tags || []).includes("food")),
     // Per-item trigger instances (uid-keyed) for the battle trigger engine.
     triggers: triggerInstancesForPlaced(placed),

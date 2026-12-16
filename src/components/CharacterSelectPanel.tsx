@@ -31,7 +31,9 @@ export function CharacterSelectPanel({ selectedId, onSelect, onClose }: Characte
                 aria-pressed={selected}
                 className={`rounded-xl border-2 p-3 flex flex-col items-center gap-1.5 transition-colors ${selected ? "border-[#FFC94D] bg-[#FFC94D]/15" : "border-[#8B7BB8]/60 bg-black/30 hover:border-[#FFC94D] hover:bg-black/50"}`}
               >
-                <CharSprite char={c} height={64} />
+                <div className="h-[70px] w-full flex items-end justify-center">
+                  <CharSprite char={c} height={64} maxWidth={108} />
+                </div>
                 <span className="font-black text-sm text-[#FFF1CF] leading-tight">{c.name}</span>
                 <span className="text-[11px] text-[#CFC6EC] leading-tight">{c.title}</span>
                 {selected && <span className="text-[10px] font-black text-[#FFC94D]">SELECTED</span>}

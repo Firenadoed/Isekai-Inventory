@@ -465,13 +465,13 @@ Wooden Sword, Ranger, Mage). Key facts agents should design against:
 
 | Area | Real game | Ours today |
 |---|---|---|
-| Backpack | 63 tiles, irregular shapes, bags-as-containers | Fixed 6×4; irregular L-masks landed (§8b), bags/63 tiles not yet |
+| Backpack | 63 tiles, irregular shapes, bags-as-containers | 9×7 (63-tile) board with real bag containers landed 2026-12-16: start with 4×3 Starter Backpack (12 tiles), buy bags to expand, moving/rotating a bag carries items inside, per-bag `bagEffect` applies to items inside, legacy bagless ghosts still sanitize |
 | Weapon stats | range + accuracy + stamina + sockets | ✅ range/accuracy/stamina/real socketing landed §8+§8b |
 | Crit | 0% base, external sources, cap 100% | Ruby adjacency/socket +20%, def crit (Kusanagi/Cleaver), loose Sapphire +10% (cap 60%) + Crit Resist layer (Gem Aegis) |
 | Poison | 1/stack/2s, no decay | ✅ aligned (2s, no decay, bypasses Block/DR) |
 | Defense | block stacks + shield chance + DR% last + resists | ✅ Block stacks + shield Block-chance + DR%/CritResist + Fullness→Block; reflect/resist/dodge stacks not yet |
 | Buffs/debuffs | full stack system | ✅ containers + pipeline + trigger-engine sources (Mana/Fullness/Cold live; Empower/Heat/Luck/Spikes/Vampirism/Blind wired, few item sources yet) |
-| Economy | per-round gold/HP tables, reserve, sales | ✅ wiki round-only gold table (13 start, clamp 16 after r18), carry-over, no interest/win bonus, progressive reroll (1g x4 then 2g), reserve/lock, 10% sales + ceil-half sell, gold-item subset — all landed 2026-12-16 (§8h); still ours: 3 shop slots (wiki 5), fixed tier weights (wiki odds are per-round), flat 30 HP (wiki HP-by-round not adopted), 5 lives |
+| Economy | per-round gold/HP tables, reserve, sales | round-only gold table, carry-over, progressive reroll, reserve/lock, 10% sales + ceil-half sell, per-round rarity odds (Common 90%→20%, Epic r2, Legendary r4, Godly r6), Legendary/Godly tiers, Customer Card / Platinum Customer Card rarity upgrades, and Truck-kun Trade Offers (with Scale & Li'l Chestnut) all landed; still ours: 3 shop slots (wiki 5), flat 30 HP |
 | Recipes/sockets/classes | central systems | ✅ recipes (9, `RECIPES` + pure helpers + book UI) and real socketing landed §8b, +4 expansion recipes §8e; classes/bags not built |
 | Enemies/art | monster roster + sprites | ✅ tiered Slime→Demon Lord roster + boss rounds + 15 licensed PNGs landed §8d; wild-boar sprite landed §8j (Pixel Farm Animals, reodesuxz); roster expanded 17→85 entries with 70 new licence-verified variant/new-type sprites §8n (TrulyMalicious Set #2 CC-BY + Pixemith CC0 + Malvasol commercial), orc-brute/oni gaps filled — no monogram-only enemies remain. ✅ Item art complete §8f: all 434 defs have a PNG `asset` (46 Antahonist + 138 CC0 + 185 licence-verified pack icons §8g + 40 fallback-bundle pack icons §8j + 25 generated), zero emoji icons |
 | Item count | 459 type-listings / 434 unique grid items (researched 2026-12-15, §8e; 58 skills + classes excluded as separate systems) | ✅ 434 live defs in `src/game/items.js` (26 original + 408 expansion merged §8e; staged file deleted); shop is tier-first weighted so the big pool does not flood commons (§8e) |
@@ -1444,6 +1444,16 @@ not finished — go back and do it before reporting.
 ```
 
 ### Changelog (newest first)
+
+### 2026-12-16 — 9×7 Bag Containers, Legendary/Godly Tiers + Round Odds, and Trade Offers
+- Session/agent: main session.
+- Files: `src/game/items.ts`, `src/App.tsx`, `src/index.css`, `CONTEXT.md`.
+- Behaviour:
+  - **9×7 Bag Board (`COLS=9, ROWS=7`, 63 tiles):** runs start with a fixed, unsellable 4×3 `starter-backpack` (12 tiles) centered on the board with the starter dagger inside. Items can only be placed on bag-covered tiles; all 27 bag defs are real containers (`isBag: true`) with distinct `bagEffect` bonuses (speed %, crit, damage, accuracy, poison, stamina discount/maxStamina, start Block/Mana, Regen per food, shop gold if filled) applied to items sitting inside them. Picking up/rotating a bag carries all items fully inside it (straddling items safely return to stash); Move Bags toggle lets players grab even 100%-full bags. Legacy bagless ghosts/presets/loadouts stay valid via `sanitizeLayout`.
+  - **Legendary & Godly Rarities + Per-Round Shop Odds:** strongest epics and top recipe results promoted to `legendary` and `godly`. `SHOP_ODDS_BY_ROUND` / `shopOddsForRound` replaces fixed weights (Common 90%→20%, Epic unlocks r2, Legendary r4, Godly r6, all 20% by r12), shown live in the shop header, with a 20% early-round bag helper for rounds 1–4 when the player has ≤ 16 bag tiles.
+  - **Trade Offers & Card Effects:** `Customer Card` upgrades 1 non-reserved shop slot's rarity by +1 tier on shop entry/reroll and adds +10% trade chance; `Platinum Customer Card` upgrades 2 slots and adds +25% trade chance; `Scale` adds +15% trade chance; new `Li'l Chestnut` (`lil-chestnut`) adds +40% trade chance and +1% trigger speed per gold of adjacent star items (cap +30%). Active Trade Offers appear in Truck-kun's Shop — drag (or click while holding) the wanted item onto the trade box to swap for a random item of the same or +1 rarity tier; rerolling cancels the offer.
+- Verification: `npm.cmd run typecheck` (0 errors), `npm.cmd run lint` (0 errors), `npm.cmd run build` ✓, 16-check headless Node suite ✓.
+- Known issues / next: classes/subclasses and skills remain separate future systems.
 
 ### 2026-12-16 — Pokemon-derived names replaced with creative originals; monster variants landed
 - Session/agent: main session (renames); monster-pack agent reported separately above (§8n).

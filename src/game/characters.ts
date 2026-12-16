@@ -13,16 +13,16 @@ export interface GameCharacter {
 }
 
 export const CHARACTERS: GameCharacter[] = [
-  { id: "knight", name: "Knight", title: "Red Crusader", src: "/assets/characters/knight.png", frames: 12, frameW: 108, frameH: 72 },
-  { id: "mahou-shoujo", name: "Mahou Shoujo", title: "Magic Girl", src: "/assets/characters/mahou-shoujo.png", frames: 8, frameW: 36, frameH: 44 },
-  { id: "demon", name: "Demon", title: "Icy Demon", src: "/assets/characters/demon.png", frames: 3, frameW: 28, frameH: 28 },
-  { id: "witch", name: "Witch", title: "Sorceress", src: "/assets/characters/witch.png", frames: 4, frameW: 56, frameH: 56 },
-  { id: "skeleton", name: "Skeleton", title: "Mr. Skelliton", src: "/assets/characters/skeleton.png", frames: 3, frameW: 32, frameH: 64 },
-  { id: "golem", name: "Golem", title: "Stone Golem", src: "/assets/characters/golem.png", frames: 5, frameW: 127, frameH: 96 },
-  { id: "dragon", name: "Dragon", title: "Ancient Wyrm", src: "/assets/characters/dragon.png", frames: 4, frameW: 156, frameH: 96 },
-  { id: "ninja", name: "Ninja", title: "Shadow Ninja", src: "/assets/characters/ninja.png", frames: 4, frameW: 32, frameH: 32 },
-  { id: "samurai", name: "Samurai", title: "Wandering Swordsman", src: "/assets/characters/samurai.png", frames: 4, frameW: 40, frameH: 29 },
-  { id: "robot", name: "Robot", title: "Daxbot", src: "/assets/characters/robot.png", frames: 2, frameW: 64, frameH: 68 },
+  { id: "knight", name: "Knight", title: "Red Crusader", src: "/assets/characters/knight.png", frames: 12, frameW: 39, frameH: 43 },
+  { id: "mahou-shoujo", name: "Mahou Shoujo", title: "Magic Girl", src: "/assets/characters/mahou-shoujo.png", frames: 8, frameW: 38, frameH: 45 },
+  { id: "demon", name: "Demon", title: "Icy Demon", src: "/assets/characters/demon.png", frames: 4, frameW: 13, frameH: 18 },
+  { id: "witch", name: "Witch", title: "Sorceress", src: "/assets/characters/witch.png", frames: 4, frameW: 21, frameH: 53 },
+  { id: "skeleton", name: "Skeleton", title: "Mr. Skelliton", src: "/assets/characters/skeleton.png", frames: 4, frameW: 22, frameH: 48 },
+  { id: "golem", name: "Golem", title: "Stone Golem", src: "/assets/characters/golem.png", frames: 5, frameW: 131, frameH: 82 },
+  { id: "dragon", name: "Dragon", title: "Ancient Wyrm", src: "/assets/characters/dragon.png", frames: 4, frameW: 103, frameH: 65 },
+  { id: "ninja", name: "Ninja", title: "Shadow Ninja", src: "/assets/characters/ninja.png", frames: 4, frameW: 94, frameH: 98 },
+  { id: "samurai", name: "Samurai", title: "Wandering Swordsman", src: "/assets/characters/samurai.png", frames: 4, frameW: 28, frameH: 19 },
+  { id: "robot", name: "Robot", title: "Daxbot", src: "/assets/characters/robot.png", frames: 4, frameW: 34, frameH: 60 },
 ];
 
 const SELECTED_KEY = "isekai-selected-character";

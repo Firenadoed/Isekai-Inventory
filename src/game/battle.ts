@@ -35,7 +35,7 @@ export interface BattleWeapon {
   key: any; id: string | null; tags: string[]; label: string; icon: string; asset: string | null;
   damage: number; damageMin: number; damageMax: number; accuracy: number; staminaCost: number;
   sockets: number; socketedGems: string[]; ranged: boolean; cooldown: number;
-  poison: number; cold: number; crit: number; timer: number;
+  poison: number; cold: number; crit: number; timer: number; maxTimer?: number;
 }
 export interface BattleTrigger extends TriggerInstance {
   instanceId: string; nextAt: number; readyAt: number; fired: number;
@@ -127,6 +127,7 @@ function makeSide(def: CombatantDef, isPlayer: boolean): BattleSide {
     ranged: !!w.ranged,
     cooldown: w.cooldown, poison: w.poison || 0, cold: w.cold || 0, crit: w.crit || 0,
     timer: w.cooldown,
+    maxTimer: w.cooldown,
   }));
   const s = def.supports || { shield: 0, gemshield: 0, carrot: 0, potion: 0 };
   const maxStamina = def.maxStamina ?? 5;
@@ -192,11 +193,13 @@ function log(b: Battle, msg: string, cls = ""): void {
   b.logs.push({ msg, cls });
   if (b.logs.length > 70) b.logs.shift();
 }
-function floater(b: Battle, side: SideKey, text: string, cls: string): void {
+function floater(b: Battle, side: SideKey, text: string, cls: string, meta?: { crit?: boolean; amount?: number }): void {
   const rng = battleRng(b);
   b.floaters.push({
     id: b.nextFloaterId++,
     text, cls, side,
+    crit: !!meta?.crit,
+    amount: meta?.amount ?? 0,
     left: side === "player" ? 5 + rng() * 18 : 72 + rng() * 20,
     top: side === "player" ? 58 + rng() * 14 : 58 + rng() * 14,
     createdAt: Date.now(),
@@ -321,7 +324,7 @@ export function fireTriggers(b: Battle, sideKey: SideKey, triggerName: string, c
 }
 
 // Returns actual HP damage dealt (after Block + Damage Reduction).
-function damage(b: Battle, atkSide: SideKey, amount: number, weapon: BattleWeapon | null): number {
+function damage(b: Battle, atkSide: SideKey, amount: number, weapon: BattleWeapon | null, isCrit = false): number {
   const defSide = otherSide(atkSide);
   const d = b[defSide];
   let remaining = amount;
@@ -343,7 +346,7 @@ function damage(b: Battle, atkSide: SideKey, amount: number, weapon: BattleWeapo
   if (remaining > 0) {
     dealt = remaining;
     d.hp -= remaining;
-    floater(b, defSide, "-" + remaining, "dmg");
+    floater(b, defSide, "-" + remaining, "dmg", { crit: isCrit, amount: remaining });
   }
   const atk = b[atkSide];
   const who = atkSide === "player" ? "You" : atk.name;
@@ -401,6 +404,7 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
     const cost = w.staminaCost || 0;
     if (atk.stamina < cost) {
       w.timer = effCD;
+      w.maxTimer = effCD;
       const msg = `${atk.name}'s ${w.label} fizzles (no stamina)`;
       const last = b.logs[b.logs.length - 1];
       if (!last || last.msg !== msg) log(b, msg, "info");
@@ -408,6 +412,7 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
     }
     atk.stamina -= cost;
     w.timer = effCD;
+    w.maxTimer = effCD;
     b.flash = { side: atkSide, key: w.key, at: Date.now() };
 
     // onAttack: stamina-paid attempt (staff mana payoff adds bonus damage
@@ -464,7 +469,7 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
       dmg, crit, effectKind, effectElement, createdAt: Date.now(),
     });
     if (crit) log(b, `Critical hit!`, "good");
-    const dealt = damage(b, atkSide, dmg, w);
+    const dealt = damage(b, atkSide, dmg, w, crit);
 
     // onHit: the hit landed (wand mana, searing poison, socketed sapphire
     // Cold from its synthetic instance; a hand-built weapon.cold with no
@@ -482,7 +487,7 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
       if ((def.buffs.spikes || 0) > 0 && !w.ranged) {
         const spike = Math.min(def.buffs.spikes, dealt);
         atk.hp -= spike;
-        floater(b, atkSide, "-" + spike, "dmg");
+        floater(b, atkSide, "-" + spike, "dmg", { amount: spike });
         log(b, `${def.name}'s Spikes deal ${spike} back to ${atk.name}.`, atkSide === "player" ? "bad" : "good");
       }
     }
@@ -509,7 +514,7 @@ export function createBattle(playerPlaced: PlacedItem[], opponentDef: CombatantD
     seed,
     rng: seed != null ? mulberry32(seed) : Math.random,
   };
-  log(b, `Battle vs ${b.enemy.icon} ${b.enemy.name} (${b.enemy.maxHp} HP) begins!`, "info");
+  log(b, `Battle vs ${b.enemy.name} (${b.enemy.maxHp} HP) begins!`, "info");
   for (const [sideKey, side] of ([["player", b.player], ["enemy", b.enemy]] as Array<[SideKey, BattleSide]>)) {
     if (side.weapons[0]?.id === DEFAULT_ATTACK.id) {
       log(b, `${sideKey === "player" ? "You have" : `${side.name} has`} no weapon — fighting bare-handed (${DEFAULT_ATTACK.icon} ${DEFAULT_ATTACK.damageMin}–${DEFAULT_ATTACK.damageMax} dmg every ${DEFAULT_ATTACK.cooldown}s).`, "info");

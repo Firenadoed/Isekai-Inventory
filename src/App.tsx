@@ -1,14 +1,15 @@
 import { Fragment, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
-import type { ItemDef, PlacedItem, StashItem, ShopSlot, CombatantDef, WeaponStats, Recipe } from "./game/items.ts";
-import type { Battle, BattleSide, AttackEvent, SideKey } from "./game/battle.ts";
+import type { ItemDef, PlacedItem, StashItem, ShopSlot, CombatantDef, WeaponStats, Recipe, CarriedItem, TradeOffer } from "./game/items.ts";
+import type { Battle, BattleWeapon, AttackEvent, SideKey } from "./game/battle.ts";
 import { PRESET_DECKS, loadDecks, saveDecks, recommendedDefIds, deckCost } from "./game/decks.ts";
 import type { DeckSlot } from "./game/decks.ts";
 
 export interface HeldItem {
   uid?: any; defId: string; rot: number; sockets?: string[];
+  carried?: CarriedItem[];
   source: "stash" | "backpack";
-  from: { x: number; y: number; rot: number; sockets?: string[] } | null;
+  from: { x: number; y: number; rot: number; sockets?: string[]; carried?: CarriedItem[] } | null;
 }
 export interface AvatarOpponent {
   asset?: string | null; name?: string; monogram?: string | null; pixelArt?: boolean;
@@ -16,6 +17,8 @@ export interface AvatarOpponent {
 }
 import {
   COLS, ROWS, ITEM_DEFS, defById, dimsOf, cellsOf, canPlace, maskOf,
+  isBagDef, placedBags, placedItems, bagCellsOf, itemsInsideBag, canPlaceBagWithCarried, rotateCarriedWithBag,
+  shopOddsForRound, drawShopDefForRound, upgradeShopSlots, rollTradeOffer, tradeChanceForPlaced, RARITY_ORDER,
   weaponStats, placedWeapons, countDef, makeShop, makeMonster, randomShopDef, sellPriceOf, PLAYER_MAX_HP,
   goldForRound, rerollCostForCount, rerollShopSlots, shopHasRerollableSlot, carryReservedShop, priceForSlot, resolveBuyPrice, hasFirstBuyFree, shopEnteredEffects, RUN_MAX_HP, RUN_WIN_HEAL, runLossDamage,
   RECIPES, canMerge, applyRecipe, readyPlacedRecipes, startingBackpack, combatantFromPlaced, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
@@ -31,6 +34,9 @@ import { travelMsForSpeed } from "./game/effects.ts";
 import { useWindowPointerTracking } from "./lib/hooks/useWindowPointerTracking.ts";
 import { useDocumentKeydown } from "./lib/hooks/useDocumentKeydown.ts";
 import { useInterval } from "./lib/hooks/useInterval.ts";
+import { useTimeout } from "./lib/hooks/useTimeout.ts";
+import { BattleStatPlate } from "./components/BattleStatPlate.tsx";
+import { BattleResultCard } from "./components/BattleResultCard.tsx";
 import AttackEffects from "./components/AttackEffects.tsx";
 import { fetchRandomGhost, saveGhost, saveMatchResult, supabaseConfigured } from "./game/ghosts.ts";
 import { LiveMatchSession, generateRoomCode, normalizeRoomCode, isValidRoomCode, roundKind, seedForPvP, seedForMonsterBattle, monsterForLiveRound, PREP_SECONDS, SOLO_PREP_SECONDS, normalizePrepSeconds, RESULT_TIMEOUT_MS } from "./game/liveMatch.ts";
@@ -119,8 +125,41 @@ function footprintMaskStyle(
   };
 }
 
-function MiniBackpack({ placed, flashKey, style, onItemEnter, onItemMove, onItemLeave }: { placed: PlacedItem[]; flashKey?: any; style?: CSSProperties; onItemEnter?: (item: PlacedItem, def: ItemDef, ev: ReactMouseEvent) => void; onItemMove?: (ev: ReactMouseEvent) => void; onItemLeave?: () => void }) {
-  const occupied = new Set(placed.flatMap((p) => cellsOf(p).map((c) => c.x + "," + c.y)));
+function MiniBackpack({
+  placed,
+  flashKey,
+  activeKeys,
+  weapons,
+  battleOver = false,
+  style,
+  onItemEnter,
+  onItemMove,
+  onItemLeave,
+}: {
+  placed: PlacedItem[];
+  flashKey?: any;
+  activeKeys?: Set<string>;
+  weapons?: BattleWeapon[];
+  battleOver?: boolean;
+  style?: CSSProperties;
+  onItemEnter?: (item: PlacedItem, def: ItemDef, ev: ReactMouseEvent) => void;
+  onItemMove?: (ev: ReactMouseEvent) => void;
+  onItemLeave?: () => void;
+}) {
+  const bags = placedBags(placed);
+  const items = placedItems(placed);
+  const bagCells = bagCellsOf(placed);
+  const hasBags = bags.length > 0;
+  const occupied = new Set(items.flatMap((p) => cellsOf(p).map((c) => c.x + "," + c.y)));
+  const isItemActive = (uid: any): boolean =>
+    (flashKey != null && String(uid) === String(flashKey)) || !!activeKeys?.has(String(uid));
+  const activeCells = new Set(
+    items.filter((p) => isItemActive(p.uid)).flatMap((p) => cellsOf(p).map((c) => c.x + "," + c.y)),
+  );
+  const weaponByKey = new Map<string, BattleWeapon>();
+  if (weapons) {
+    for (const w of weapons) weaponByKey.set(String(w.key), w);
+  }
   const tipHandlers = (item: PlacedItem, def: ItemDef) => (onItemEnter ? {
     onMouseEnter: (ev: ReactMouseEvent) => onItemEnter(item, def, ev),
     onMouseMove: onItemMove,
@@ -128,18 +167,51 @@ function MiniBackpack({ placed, flashKey, style, onItemEnter, onItemMove, onItem
   } : {});
   return (
     <div className={`bp-grid ${onItemEnter ? "" : "pointer-events-none"}`} style={{ ...style }}>
-      {Array.from({ length: ROWS * COLS }, (_, i) => (
-        <div key={i} className={"bp-cell" + (occupied.has((i % COLS) + "," + Math.floor(i / COLS)) ? " occupied" : "")} />
-      ))}
-      {placed.map((item) => {
+      {Array.from({ length: ROWS * COLS }, (_, i) => {
+        const k = (i % COLS) + "," + Math.floor(i / COLS);
+        const cls = "bp-cell"
+          + (hasBags ? (bagCells.has(k) ? " unlocked" : " locked") : "")
+          + (occupied.has(k) ? " occupied" : "")
+          + (activeCells.has(k) ? " cell-active" : "");
+        return <div key={i} className={cls} />;
+      })}
+      {bags.map((bag) => {
+        const def = defById(bag.defId);
+        const { w, h } = dimsOf(def, bag.rot);
+        if (def.mask) {
+          return (
+            <Fragment key={bag.uid}>
+              {cellsOf(bag).map((c, ci) => (
+                <div key={bag.uid + ":" + ci} className={`placed-bag rarity-${def.rarity}`}
+                  style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%", pointerEvents: "none" }} />
+              ))}
+            </Fragment>
+          );
+        }
+        return (
+          <div key={bag.uid} className={`placed-bag rarity-${def.rarity}`}
+            style={{ left: (bag.x * 100) / COLS + "%", top: (bag.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%", pointerEvents: "none" }} />
+        );
+      })}
+      {items.map((item) => {
         const def = defById(item.defId);
         const { w, h } = dimsOf(def, item.rot);
-        const attacking = flashKey != null && String(item.uid) === String(flashKey);
+        const attacking = isItemActive(item.uid);
+        const bw = weaponByKey.get(String(item.uid));
+        const cdTotal = bw ? (bw.maxTimer || bw.cooldown || 1) : 0;
+        const cdPct = bw && !battleOver && cdTotal > 0
+          ? Math.max(0, Math.min(100, ((cdTotal - Math.max(0, bw.timer)) / cdTotal) * 100))
+          : null;
+        const cdBar = cdPct !== null ? (
+          <div className="item-cd-track" aria-hidden="true">
+            <div className={"item-cd-fill" + (cdPct >= 90 ? " ready" : "")} style={{ width: `${cdPct}%` }} />
+          </div>
+        ) : null;
         if (def.mask) {
           const cells = cellsOf(item);
           const minX = Math.min(...cells.map((c) => c.x)), maxX = Math.max(...cells.map((c) => c.x));
           const minY = Math.min(...cells.map((c) => c.y)), maxY = Math.max(...cells.map((c) => c.y));
-          const bw = maxX - minX + 1, bh = maxY - minY + 1;
+          const bwSpan = maxX - minX + 1, bhSpan = maxY - minY + 1;
           return (
             <Fragment key={item.uid}>
               {cells.map((c, ci) => (
@@ -148,12 +220,13 @@ function MiniBackpack({ placed, flashKey, style, onItemEnter, onItemMove, onItem
                   style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%" }}
                   {...tipHandlers(item, def)} />
               ))}
-              <div className="placed-item-asset"
-                style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bw * 100) / COLS + "%", height: (bh * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bw, bh) }}>
+              <div className={`placed-item-asset ${attacking ? "attacking" : ""}`}
+                style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bwSpan * 100) / COLS + "%", height: (bhSpan * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bwSpan, bhSpan) }}>
                 <ItemIcon def={def} />
                 {(item.sockets || []).length > 0 && (
                   <span className="socket-dots">{(item.sockets || []).map((g: string, gi: number) => <span key={gi}>{defById(g)?.icon}</span>)}</span>
                 )}
+                {cdBar}
               </div>
             </Fragment>
           );
@@ -167,6 +240,7 @@ function MiniBackpack({ placed, flashKey, style, onItemEnter, onItemMove, onItem
             {(item.sockets || []).length > 0 && (
               <span className="socket-dots">{(item.sockets || []).map((g: string, gi: number) => <span key={gi}>{defById(g)?.icon}</span>)}</span>
             )}
+            {cdBar}
           </div>
         );
       })}
@@ -174,12 +248,17 @@ function MiniBackpack({ placed, flashKey, style, onItemEnter, onItemMove, onItem
   );
 }
 
-const BUFF_LABELS = [
-  ["empower", "Empower"], ["heat", "Heat"], ["luck", "Luck"],
-  ["regen", "Regen"], ["spikes", "Spikes"], ["vampirism", "Vampirism"], ["mana", "Mana"], ["fullness", "Fullness"],
-];
-const DEBUFF_LABELS = [
-  ["blind", "Blind"], ["cold", "❄Cold"], ["poison", "☠Poison"], ["fatigue", "Fatigue"],
+const DEATH_PARTICLES = [
+  { x: -58, y: -42, c: "#4DE8D8", s: 9, d: 0 },
+  { x: -34, y: -68, c: "#FF7EB6", s: 8, d: 30 },
+  { x: 10, y: -74, c: "#FFC94D", s: 10, d: 15 },
+  { x: 48, y: -56, c: "#9B6BFF", s: 8, d: 45 },
+  { x: 66, y: -14, c: "#FFF1CF", s: 7, d: 25 },
+  { x: 54, y: 34, c: "#4DE8D8", s: 9, d: 55 },
+  { x: 12, y: 52, c: "#FF7EB6", s: 8, d: 35 },
+  { x: -38, y: 44, c: "#FFC94D", s: 9, d: 20 },
+  { x: -64, y: 8, c: "#9B6BFF", s: 7, d: 50 },
+  { x: 0, y: -32, c: "#FFF1CF", s: 11, d: 10 },
 ];
 // Weapon stat line from a def (shop/stash) or a weaponStats() result.
 const weaponStatLine = (s: ItemDef | WeaponStats | { damage?: number; damageMin?: number; damageMax?: number; accuracy?: number; staminaCost?: number; sockets?: number }): string =>
@@ -320,50 +399,6 @@ function HeartIcon({ filled = true, className = "w-5 h-5" }: { filled?: boolean;
       <path d="M12 21s-7.5-4.9-10-9.3C.4 8 2.4 4.5 6 4.5c2 0 3.4 1.1 4.2 2.3h3.6C14.6 5.6 16 4.5 18 4.5c3.6 0 5.6 3.5 4 7.2C19.5 16.1 12 21 12 21z"
         fill={filled ? "#FF5277" : "none"} stroke="#241B35" strokeWidth="1.6" strokeLinejoin="round" />
     </svg>
-  );
-}
-
-function StatPlate({ side, name, icon, buffChips = [], speed = 1, paused = false }: { side: { hp: number; maxHp: number; buffs?: Record<string, number>; status?: { damageReduction?: number; critResist?: number }; debuffs?: Record<string, number>; fatigue?: number; stamina?: number; maxStamina?: number; block?: number }; name: string; icon: ReactNode; buffChips?: string[]; speed?: number; paused?: boolean }) {
-  const spd = Math.max(1, speed || 1);
-  const fillMs = paused ? 0 : Math.round(450 / spd);
-  const ghostMs = paused ? 0 : Math.round(1200 / spd);
-  const shown = Math.max(0, Math.ceil(side.hp));
-  const pct = (v: number, m: number): number => Math.max(0, Math.min(100, (v / (m || 1)) * 100));
-  const buffs = [
-    ...BUFF_LABELS.filter(([k]) => (side.buffs?.[k] || 0) > 0).map(([k, label]) => `${label} ${side.buffs?.[k]}`),
-    ...((side.status?.damageReduction || 0) > 0 ? [`DR ${Math.round((side.status?.damageReduction || 0) * 100)}%`] : []),
-    ...((side.status?.critResist || 0) > 0 ? [`Crit Resist ${Math.round((side.status?.critResist || 0) * 100)}%`] : []),
-    ...buffChips,
-  ];
-  const debuffs = DEBUFF_LABELS
-    .map(([k, label]): [number, string] => [k === "fatigue" ? (side.fatigue || 0) : (side.debuffs?.[k] || 0), label])
-    .filter(([v]) => (v || 0) > 0)
-    .map(([v, label]) => `${label} ${v}`);
-  const stam = side.stamina ?? 0, maxStam = side.maxStamina ?? 5;
-  return (
-    <div className="plate overflow-hidden text-left">
-      <div className="ribbon text-center font-black py-1 px-2 truncate">{icon} {name}</div>
-      <div className="p-2 space-y-1 text-[12px] font-semibold">
-        <div className="flex items-center gap-1.5">
-          <span className="w-12 shrink-0">Health</span>
-          <div className="flex-1 h-3.5 bg-black/35 rounded-full overflow-hidden border border-[#241B35] relative">
-            <div className="hp-ghost absolute inset-y-0 left-0 h-full" style={{ width: pct(shown, side.maxHp) + "%", transitionDuration: ghostMs + "ms" }} aria-hidden="true" />
-            <div className="hp-fill hp-bar absolute inset-y-0 left-0 h-full" style={{ width: pct(shown, side.maxHp) + "%", transitionDuration: fillMs + "ms" }} />
-          </div>
-          <b className="w-14 text-right">{shown}/{side.maxHp}</b>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="w-12 shrink-0">Stamina</span>
-          <div className="flex-1 h-3.5 bg-black/35 rounded-full overflow-hidden border border-[#241B35]">
-            <div className="hp-fill h-full stamina-bar" style={{ width: pct(stam, maxStam) + "%", transitionDuration: fillMs + "ms" }} />
-          </div>
-          <b className="w-14 text-right">⚡ {Math.floor(stam)}/{maxStam}</b>
-        </div>
-        <div className="flex gap-1.5"><span className="w-12 shrink-0">Guard</span><span className="guard-text font-bold">{side.block || 0}</span></div>
-        <div className="flex gap-1.5"><span className="w-12 shrink-0">Buffs</span><span>{buffs.length ? buffs.join(" ") : "—"}</span></div>
-        <div className="flex gap-1.5"><span className="w-12 shrink-0">Debuffs</span><span>{debuffs.length ? debuffs.join(" ") : "—"}</span></div>
-      </div>
-    </div>
   );
 }
 
@@ -526,7 +561,7 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
   };
   const placeAt = (x: number, y: number): void => {
     if (!paletteDef) return;
-    if (!canPlace(placedView, paletteDef, rotSteps, x, y)) { playSfx("denied", { volume: 0.3 }); return; }
+    if (!canPlace(placedView, paletteDef, rotSteps, x, y, null, { ignoreBags: true })) { playSfx("denied", { volume: 0.3 }); return; }
     commit([...items, { defId: paletteDef, x, y, rot: rotSteps }]);
     playSfx("place", { volume: 0.35 });
   };
@@ -538,7 +573,7 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
     const it = items[idx];
     const nextRot = (((it.rot + 1) % 4) + 4) % 4;
     const others = placedView.filter((_, i) => i !== idx);
-    if (!canPlace(others, it.defId, nextRot, it.x, it.y)) { playSfx("denied", { volume: 0.3 }); return; }
+    if (!canPlace(others, it.defId, nextRot, it.x, it.y, null, { ignoreBags: true })) { playSfx("denied", { volume: 0.3 }); return; }
     commit(items.map((x, i) => (i === idx ? { ...x, rot: nextRot } : x)));
     playSfx("place", { volume: 0.3 });
   };
@@ -578,11 +613,11 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
       const cell = cellFromClient(e.clientX, e.clientY);
       if (!cell) return;
       if (s.kind === "palette") {
-        if (!canPlace(placedView, s.defId, s.rot, cell.x, cell.y)) { playSfx("denied", { volume: 0.3 }); return; }
+        if (!canPlace(placedView, s.defId, s.rot, cell.x, cell.y, null, { ignoreBags: true })) { playSfx("denied", { volume: 0.3 }); return; }
         commit([...items, { defId: s.defId, x: cell.x, y: cell.y, rot: s.rot }]);
       } else {
         const others = placedView.filter((_, i) => i !== s.fromIdx);
-        if (!canPlace(others, s.defId, s.rot, cell.x, cell.y)) { playSfx("denied", { volume: 0.3 }); return; }
+        if (!canPlace(others, s.defId, s.rot, cell.x, cell.y, null, { ignoreBags: true })) { playSfx("denied", { volume: 0.3 }); return; }
         commit(items.map((it, i) => (i === s.fromIdx ? { ...it, x: cell.x, y: cell.y } : it)));
       }
       playSfx("place", { volume: 0.35 });
@@ -742,9 +777,11 @@ export default function App() {
   const [lives, setLives] = useState(RUN_MAX_HP); // run HP pool (was 5 hearts): losses deal round-scaled damage, wins restore a little
   const [wins, setWins] = useState(0);
   const [phase, setPhase] = useState("shop"); // shop | battle | result
-  const [placed, setPlaced] = useState<PlacedItem[]>(() => startingBackpack(0).placed); // starter dagger, always in the bag
+  const [placed, setPlaced] = useState<PlacedItem[]>(() => startingBackpack(0).placed); // starter bag (4x3) + starter dagger
   const [stash, setStash] = useState<StashItem[]>(() => startingBackpack(0).stash);
-  const [shop, setShop] = useState<ShopSlot[]>(makeShop);
+  const [shop, setShop] = useState<ShopSlot[]>(() => makeShop(() => drawShopDefForRound(1, 12)));
+  const [tradeOffer, setTradeOffer] = useState<TradeOffer | null>(null);
+  const [moveBagsMode, setMoveBagsMode] = useState(false);
   const [held, setHeld] = useState<HeldItem | null>(null);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [hoverDef, setHoverDef] = useState<ItemDef | null>(null); // item def for the floating tooltip card
@@ -846,6 +883,7 @@ export default function App() {
   const [menuPhoto, setMenuPhoto] = useState("loading"); // loading | ok | error — user's own menu-hut.jpg when present
   const [battlePaused, setBattlePaused] = useState(false);
   const [battleSpeed, setBattleSpeed] = useState(1);
+  const [resultCardVisible, setResultCardVisible] = useState(false);
   const battleRef = useRef<Battle | null>(null);
   const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
   const [soundVolumes, setSoundVolumesState] = useState<SoundVolumes>(() => getSoundVolumes());
@@ -879,6 +917,7 @@ export default function App() {
   const uidRef = useRef(1);
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null); // {x,y} client coords while dragging an item
   const [dragOverStash, setDragOverStash] = useState(false); // dragging over the stash drop target
+  const [dragOverTrade, setDragOverTrade] = useState(false); // dragging over Truck-kun's Trade Offer box
   const stashDropAtRef = useRef(0); // timestamp of a drag-drop onto the stash (guards the trailing click)
   const dragRef = useRef<{ pointerId: number | null; startX: number; startY: number; moved: boolean }>({ pointerId: null, startX: 0, startY: 0, moved: false });
   const inBattle = phase === "battle";
@@ -901,6 +940,26 @@ export default function App() {
     if (inBattle || held) return;
     const item = placed.find((p) => p.uid === uid);
     if (!item) return;
+    const def = defById(item.defId);
+    if (isBagDef(def)) {
+      const { inside, straddling } = itemsInsideBag(placed, item);
+      const liftUids = new Set([item.uid, ...inside.map((it) => it.uid), ...straddling.map((it) => it.uid)]);
+      const carried: CarriedItem[] = inside.map((it) => ({ item: it, dx: it.x - item.x, dy: it.y - item.y }));
+      setPlaced(placed.filter((p) => !liftUids.has(p.uid)));
+      if (straddling.length) {
+        setStash((prev) => [
+          ...prev,
+          ...straddling.map((it) => ({ uid: it.uid, defId: it.defId, rot: it.rot, ...(it.sockets?.length ? { sockets: [...it.sockets] } : {}) })),
+        ]);
+        setNotice(`${straddling.length} straddling item(s) returned to your stash.`);
+      }
+      setHeld({
+        uid: item.uid, defId: item.defId, rot: item.rot, carried, source: "backpack",
+        from: { x: item.x, y: item.y, rot: item.rot, carried },
+      });
+      playSfx("pickup", { volume: 0.25 });
+      return;
+    }
     setPlaced(placed.filter((p) => p.uid !== uid));
     setHeld({ uid: item.uid, defId: item.defId, rot: item.rot, sockets: [...(item.sockets || [])], source: "backpack", from: { x: item.x, y: item.y, rot: item.rot, sockets: [...(item.sockets || [])] } });
     playSfx("pickup", { volume: 0.25 });
@@ -908,7 +967,25 @@ export default function App() {
   const cancelHeld = () => {
     if (!held) return;
     const h = held;
-    setHeld(null); setHover(null); setDragOverStash(false);
+    const hdef = defById(h.defId);
+    setHeld(null); setHover(null); setDragOverStash(false); setDragOverTrade(false);
+    if (isBagDef(hdef)) {
+      const carriedOrig = h.from?.carried ?? h.carried ?? [];
+      if (h.from && canPlaceBagWithCarried(placed, h.defId, h.from.rot, h.from.x, h.from.y, carriedOrig)) {
+        setPlaced([
+          ...placed,
+          { uid: h.uid, defId: h.defId, x: h.from.x, y: h.from.y, rot: h.from.rot },
+          ...carriedOrig.map((c) => ({ ...c.item, x: h.from!.x + c.dx, y: h.from!.y + c.dy })),
+        ]);
+      } else {
+        setStash([
+          ...stash,
+          ...(hdef.unsellable ? [] : [{ uid: h.uid, defId: h.defId, rot: h.from ? h.from.rot : h.rot }]),
+          ...carriedOrig.map((c) => ({ uid: c.item.uid, defId: c.item.defId, rot: c.item.rot, ...(c.item.sockets?.length ? { sockets: [...c.item.sockets] } : {}) })),
+        ]);
+      }
+      return;
+    }
     if (h.from && canPlace(placed, h.defId, h.from.rot, h.from.x, h.from.y))
       setPlaced([...placed, { uid: h.uid, defId: h.defId, x: h.from.x, y: h.from.y, rot: h.from.rot, ...(h.from.sockets?.length ? { sockets: h.from.sockets } : {}) }]);
     else
@@ -919,14 +996,54 @@ export default function App() {
   const returnHeldToStash = () => {
     if (!held || inBattle) return;
     const h = held;
+    const hdef = defById(h.defId);
+    if (hdef.unsellable) {
+      setNotice("Starter Backpack stays on the board.");
+      playSfx("denied", { volume: 0.3 });
+      cancelHeld();
+      return;
+    }
     const sockets = h.sockets || h.from?.sockets;
-    setHeld(null); setHover(null); setDragOverStash(false);
-    setStash([...stash, { uid: h.uid, defId: h.defId, rot: h.from ? h.from.rot : h.rot, ...(sockets?.length ? { sockets: [...sockets] } : {}) }]);
+    const carried = h.carried || [];
+    setHeld(null); setHover(null); setDragOverStash(false); setDragOverTrade(false);
+    setStash([
+      ...stash,
+      { uid: h.uid, defId: h.defId, rot: h.from ? h.from.rot : h.rot, ...(sockets?.length ? { sockets: [...sockets] } : {}) },
+      ...carried.map((c) => ({ uid: c.item.uid, defId: c.item.defId, rot: c.item.rot, ...(c.item.sockets?.length ? { sockets: [...c.item.sockets] } : {}) })),
+    ]);
     playSfx("stash", { volume: 0.35 });
-    if (h.source === "backpack") setNotice(`${defById(h.defId).name} returned to your stash.`);
+    if (h.source === "backpack") setNotice(`${hdef.name} returned to your stash.`);
   };
   const isOverStash = (clientX: number, clientY: number): boolean =>
     document.elementFromPoint(clientX, clientY)?.closest?.("[data-stash-drop]") != null;
+  const isOverTrade = (clientX: number, clientY: number): boolean =>
+    document.elementFromPoint(clientX, clientY)?.closest?.("[data-trade-drop]") != null;
+  const acceptTradeWithHeld = (): void => {
+    if (!tradeOffer || !held || inBattle) return;
+    const wantDef = defById(tradeOffer.wantDefId);
+    const giveDef = defById(tradeOffer.giveDefId);
+    if (held.defId !== tradeOffer.wantDefId) {
+      playSfx("denied", { volume: 0.35 });
+      setNotice(`Truck-kun wants ${wantDef.name} for this trade.`);
+      cancelHeld();
+      return;
+    }
+    const returnedGems = (held.sockets || []).map((gemId) => ({ uid: uidRef.current++, defId: gemId, rot: 0 }));
+    const returnedCarried = (held.carried || []).map((c) => ({
+      uid: c.item.uid, defId: c.item.defId, rot: c.item.rot,
+      ...(c.item.sockets?.length ? { sockets: [...c.item.sockets] } : {}),
+    }));
+    setHeld(null); setHover(null); setDragOverStash(false); setDragOverTrade(false);
+    setStash([
+      ...stash,
+      ...returnedGems,
+      ...returnedCarried,
+      { uid: uidRef.current++, defId: tradeOffer.giveDefId, rot: 0 },
+    ]);
+    setTradeOffer(null);
+    playSfx("buy");
+    setNotice(`Traded ${wantDef.name} for ${giveDef.name}! Check your stash.`);
+  };
   // ---------- Socketing ----------
   const heldIsGem = held ? isGemDef(defById(held.defId)) : false;
   const weaponAtCell = (x: number, y: number): PlacedItem | undefined =>
@@ -955,17 +1072,54 @@ export default function App() {
   };
   const sellHeld = () => {
     if (!held || inBattle) return;
-    setGold(gold + sellPriceOf(defById(held.defId)));
+    const hdef = defById(held.defId);
+    if (hdef.unsellable) {
+      playSfx("denied", { volume: 0.3 });
+      setNotice("Starter Backpack cannot be sold.");
+      return;
+    }
+    const extraToStash = [
+      ...(held.sockets || []).map((g) => ({ uid: uidRef.current++, defId: g, rot: 0 })),
+      ...(held.carried || []).map((c) => ({ uid: c.item.uid, defId: c.item.defId, rot: c.item.rot, ...(c.item.sockets?.length ? { sockets: [...c.item.sockets] } : {}) })),
+    ];
+    if (extraToStash.length) setStash((prev) => [...prev, ...extraToStash]);
+    setGold(gold + sellPriceOf(hdef));
     playSfx("sell");
-    setHeld(null); setHover(null);
+    setHeld(null); setHover(null); setDragOverStash(false); setDragOverTrade(false);
   };
-  const rotateHeld = (dir = 1): void => { if (held && !inBattle) setHeld({ ...held, rot: (((held.rot + dir) % 4) + 4) % 4 }); };
+  const rotateHeld = (dir = 1): void => {
+    if (!held || inBattle) return;
+    const hdef = defById(held.defId);
+    if (isBagDef(hdef) && held.carried?.length) {
+      const rotated = rotateCarriedWithBag(hdef, held.rot, held.carried, dir);
+      setHeld({ ...held, rot: rotated.rot, carried: rotated.carried });
+      return;
+    }
+    setHeld({ ...held, rot: (((held.rot + dir) % 4) + 4) % 4 });
+  };
   const tryPlaceAt = (x: number, y: number): void => {
     if (!held || inBattle) return;
     // A held gem placed onto a friendly weapon with a free socket sockets in.
     if (heldIsGem) {
       const target = weaponAtCell(x, y);
       if (target && canSocketInto(target)) { socketHeldInto(target.uid); return; }
+    }
+    const hdef = defById(held.defId);
+    if (isBagDef(hdef)) {
+      const carried = held.carried || [];
+      if (!canPlaceBagWithCarried(placed, held.defId, held.rot, x, y, carried)) {
+        const el = document.getElementById("backpack-grid");
+        if (el) { el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
+        return;
+      }
+      setPlaced([
+        ...placed,
+        { uid: held.uid, defId: held.defId, x, y, rot: held.rot },
+        ...carried.map((c) => ({ ...c.item, x: x + c.dx, y: y + c.dy })),
+      ]);
+      playSfx("place", { volume: 0.4 });
+      setHeld(null); setHover(null);
+      return;
     }
     if (!canPlace(placed, held.defId, held.rot, x, y)) {
       const el = document.getElementById("backpack-grid");
@@ -999,14 +1153,20 @@ export default function App() {
       setDragPos({ x: ev.clientX, y: ev.clientY });
       setHover(cellFromClient(ev.clientX, ev.clientY));
       setDragOverStash(isOverStash(ev.clientX, ev.clientY));
+      setDragOverTrade(!!tradeOffer && isOverTrade(ev.clientX, ev.clientY));
     }
   };
   const dragOnUp = (ev: PointerEvent): void => {
     const d = dragRef.current;
     if (ev.pointerId !== d.pointerId) return;
     const wasDrag = d.moved;
-    d.moved = false; d.pointerId = null; setDragPos(null); setDragOverStash(false);
+    d.moved = false; d.pointerId = null; setDragPos(null); setDragOverStash(false); setDragOverTrade(false);
     if (!wasDrag) return; // plain click: item stays held for click-to-place
+    if (tradeOffer && isOverTrade(ev.clientX, ev.clientY)) {
+      stashDropAtRef.current = Date.now();
+      acceptTradeWithHeld();
+      return;
+    }
     if (isOverStash(ev.clientX, ev.clientY)) {
       stashDropAtRef.current = Date.now(); // the click after this pointerup must not return it twice
       returnHeldToStash();
@@ -1014,7 +1174,11 @@ export default function App() {
     }
     const cell = cellFromClient(ev.clientX, ev.clientY);
     if (!held) return;
-    if (cell && canPlace(placed, held.defId, held.rot, cell.x, cell.y)) tryPlaceAt(cell.x, cell.y);
+    const hdef = defById(held.defId);
+    const fits = cell && (isBagDef(hdef)
+      ? canPlaceBagWithCarried(placed, held.defId, held.rot, cell.x, cell.y, held.carried || [])
+      : canPlace(placed, held.defId, held.rot, cell.x, cell.y));
+    if (cell && (fits || (heldIsGem && canSocketInto(weaponAtCell(cell.x, cell.y))))) tryPlaceAt(cell.x, cell.y);
     else cancelHeld(); // dropped elsewhere / on invalid cells: back to origin (or stash)
   };
   useWindowPointerTracking(!!held, dragOnMove, dragOnUp);
@@ -1087,12 +1251,18 @@ export default function App() {
   const reroll = () => {
     // Shop carries 3 items; reroll replaces every non-reserved slot (sold
     // slots refill, unwanted unsold items are replaced; Reserve keeps a slot).
-    // Cost: 1g x2, then 2g x2, then 3g per reroll (rebalanced curve).
+    // Rerolling cancels any active Trade Offer (Backpack Battles rule).
     if (inBattle || gold < currentRerollCost || !shopHasRerollableSlot(shop)) return;
     setGold(gold - currentRerollCost);
     playSfx("click");
     setRerollsUsedThisRound(rerollsUsedThisRound + 1);
-    setShop(rerollShopSlots(shop));
+    const bagTiles = bagCellsOf(placed).size;
+    const nextShop = upgradeShopSlots(rerollShopSlots(shop, () => drawShopDefForRound(round, bagTiles)), placed);
+    setShop(nextShop);
+    if (tradeOffer) {
+      setTradeOffer(null);
+      setNotice("Rerolled shop — Truck-kun withdrew the trade offer.");
+    }
   };
 
   // ---------- Opponents & ghosts ----------
@@ -1101,7 +1271,8 @@ export default function App() {
     setOpponent(makeMonster(round)); setMode("monster"); setNotice("");
   };
   const resetRunState = (): void => {
-    setShop(makeShop());
+    setShop(makeShop(() => drawShopDefForRound(1, 12)));
+    setTradeOffer(null);
     setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
     setLives(RUN_MAX_HP); setWins(0); setRound(1); setGold(goldForRound(1));
     const start = startingBackpack(uidRef.current++);
@@ -1142,7 +1313,7 @@ export default function App() {
       setOpponent(opp);
       battleRef.current = createBattle(myBuild, opp, { seed: seedForArenaMonsterBattle(state.code, round, localId) });
     }
-    setBattlePaused(false); setBattleSpeed(1);
+    setBattlePaused(false); setBattleSpeed(1); setResultCardVisible(false);
     setPhase("battle");
     setUiTick((t) => t + 1);
   };
@@ -1164,7 +1335,9 @@ export default function App() {
       } else if (state.round > arenaAppliedRoundRef.current) {
         arenaAppliedRoundRef.current = state.round;
         const entered = shopEnteredEffects(placed);
-        setShop(carryReservedShop(shop));
+        const bagTiles = bagCellsOf(placed).size;
+        setShop(upgradeShopSlots(carryReservedShop(shop, () => drawShopDefForRound(state.round, bagTiles)), placed));
+        setTradeOffer(rollTradeOffer(placed, stash, state.round));
         setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
         setRound(state.round);
         setGold((g) => g + goldForRound(state.round) + entered.gold);
@@ -1315,7 +1488,7 @@ export default function App() {
   const startBattle = () => {
     if (inBattle || phase === "result" || held) return; // no weapon placed: default Bare Hands attack applies
     battleRef.current = createBattle(placed, opponent);
-    setBattlePaused(false); setBattleSpeed(1);
+    setBattlePaused(false); setBattleSpeed(1); setResultCardVisible(false);
     setPhase("battle");
     setUiTick((t) => t + 1);
   };
@@ -1381,7 +1554,7 @@ export default function App() {
       if (info.kind === "monster" && localWin) {
         const picks = new Set<string>();
         let guard = 0;
-        while (picks.size < 3 && guard++ < 60) picks.add(randomShopDef());
+        while (picks.size < 3 && guard++ < 60) picks.add(randomShopDef(round));
         setArenaChest([...picks]);
       }
       setArenaUi({ ...session.state });
@@ -1459,6 +1632,7 @@ export default function App() {
   const handleNextRound = (extraGold = 0): void => {
     if (phase !== "result") return;
     battleRef.current = null;
+    setResultCardVisible(false);
     setPhase("shop");
     if (lives <= 0) {
       // New run: fresh shop (reserves do not carry into a restart), wiki start gold.
@@ -1471,7 +1645,9 @@ export default function App() {
     // Wiki economy: round-only income (no interest, no win bonus), unspent gold
     // carries over, plus shop-entered effects from PLACED gold items.
     const entered = shopEnteredEffects(placed);
-    setShop(carryReservedShop(shop));
+    const bagTiles = bagCellsOf(placed).size;
+    setShop(upgradeShopSlots(carryReservedShop(shop, () => drawShopDefForRound(next, bagTiles)), placed));
+    setTradeOffer(rollTradeOffer(placed, stash, next));
     setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
     setRound(next);
     setGold(gold + goldForRound(next) + entered.gold + extraGold);
@@ -1515,7 +1691,7 @@ export default function App() {
       const myPlaced = (state.localId && state.builds[state.localId]) || placed;
       battleRef.current = createBattle(myPlaced, opp, { seed: seedForMonsterBattle(state.code, round, state.localId ?? "") });
     }
-    setBattlePaused(false); setBattleSpeed(1);
+    setBattlePaused(false); setBattleSpeed(1); setResultCardVisible(false);
     setPhase("battle");
     setUiTick((t) => t + 1);
   };
@@ -1537,7 +1713,9 @@ export default function App() {
       } else if (state.round > appliedLiveRoundRef.current) {
         appliedLiveRoundRef.current = state.round;
         const entered = shopEnteredEffects(placed);
-        setShop(carryReservedShop(shop));
+        const bagTiles = bagCellsOf(placed).size;
+        setShop(upgradeShopSlots(carryReservedShop(shop, () => drawShopDefForRound(state.round, bagTiles)), placed));
+        setTradeOffer(rollTradeOffer(placed, stash, state.round));
         setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
         setRound(state.round);
         setGold((g) => g + goldForRound(state.round) + entered.gold);
@@ -1683,19 +1861,27 @@ export default function App() {
     const hdef = defById(held.defId);
     for (const c of starCellsOf(hypo)) {
       if (c.x < 0 || c.y < 0 || c.x >= COLS || c.y >= ROWS) continue;
-      const occupant = placed.find((p) => cellsOf(p).some((o) => o.x === c.x && o.y === c.y));
+      const occupant = placedItems(placed).find((p) => cellsOf(p).some((o) => o.x === c.x && o.y === c.y));
       if (occupant && matchesAffects(defById(occupant.defId), hdef.affects)) starHit.add(c.x + "," + c.y);
       else starMiss.add(c.x + "," + c.y);
     }
   }
   if (held && hover && !socketOk) {
-    const ok = canPlace(placed, held.defId, held.rot, hover.x, hover.y);
-    for (const [dx, dy] of maskOf(defById(held.defId), held.rot)) {
+    const hdef = defById(held.defId);
+    const ok = isBagDef(hdef)
+      ? canPlaceBagWithCarried(placed, held.defId, held.rot, hover.x, hover.y, held.carried || [])
+      : canPlace(placed, held.defId, held.rot, hover.x, hover.y);
+    for (const [dx, dy] of maskOf(hdef, held.rot)) {
       const x = hover.x + dx, y = hover.y + dy;
       if (x >= 0 && y >= 0 && x < COLS && y < ROWS) preview.set(x + "," + y, ok);
     }
   }
-  const occupied = new Set(placed.flatMap((p) => cellsOf(p).map((c) => c.x + "," + c.y)));
+  const bagsOnBoard = placedBags(placed);
+  const itemsOnBoard = placedItems(placed);
+  const bagCells = bagCellsOf(placed);
+  const occupied = new Set(itemsOnBoard.flatMap((p) => cellsOf(p).map((c) => c.x + "," + c.y)));
+  const currentRoundOdds = shopOddsForRound(round);
+  const currentTradeChancePct = Math.round(tradeChanceForPlaced(placed) * 100);
   const enemyFlashKey = battle && !battle.over && battle.flash?.side === "enemy" && Date.now() - battle.flash.at < 300
     ? battle.flash.key : null;
 
@@ -1789,6 +1975,17 @@ export default function App() {
       </header>
   );
 
+  const reducedMotion =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const enemyDied = !!(battle && battle.over && battle.enemy.hp <= 0);
+  useTimeout(
+    phase === "result" && !!battle && !resultCardVisible,
+    () => setResultCardVisible(true),
+    reducedMotion ? 0 : enemyDied ? 760 : 320,
+  );
+
   // ---------- Battle stage helpers (projectile origins/destinations, % of stage) ----------
   const relCenter = (ref: RefObject<HTMLDivElement | null>, fallback: { x: number; y: number }): { x: number; y: number } => {
     if (!ref?.current || !stageRef.current) return fallback;
@@ -1818,28 +2015,30 @@ export default function App() {
     ev.side === "player"
       ? relCenter(enemyCharRef, { x: 86, y: 68 })
       : relCenter(playerCharRef, { x: 14, y: 68 });
-  const buffsOf = (side: BattleSide): string[] => {
-    const s = side.supports || {};
-    const out: string[] = [];
-    if (s.shield) out.push(`×${s.shield}`);
-    if (s.gemshield) out.push(`×${s.gemshield}`);
-    if (s.carrot) out.push(`×${s.carrot}`);
-    if (s.potion) out.push(`×${s.potion}`);
-    const bc = Math.max(side.status?.blockChance || 0, side.blockChance || 0);
-    if (bc > 0) out.push(`Block Chance ${Math.round(bc * 100)}%`);
-    if (side.buffs?.regen > 0 && !s.carrot) out.push(`Regen ${side.buffs.regen}`);
-    return out;
-  };
-  const recentHurt = (side: SideKey) => {
+  const recentHurt = (side: SideKey, nowMs: number, impactDelayMs: number) => {
     if (!battle) return null;
-    const hits = battle.floaters.filter((f) => f.cls === "dmg" && f.side === side);
+    const hits = battle.floaters.filter(
+      (f) => f.cls === "dmg" && f.side === side && nowMs - f.createdAt >= impactDelayMs && nowMs - f.createdAt < impactDelayMs + 420,
+    );
     return hits.length ? hits[hits.length - 1] : null;
   };
 
   if ((phase === "battle" || phase === "result") && battle) {
-    const playerFlashKey = battle.flash?.side === "player" && Date.now() - battle.flash.at < 300 ? battle.flash.key : null;
-    const enemyFlashKeyStage = battle.flash?.side === "enemy" && Date.now() - battle.flash.at < 300 ? battle.flash.key : null;
     const now = Date.now();
+    const spd = Math.max(1, battleSpeed || 1);
+    const impactDelayMs = Math.round(travelMsForSpeed(spd) * 0.72);
+    const playerFlashKey = battle.flash?.side === "player" && now - battle.flash.at < 380 ? battle.flash.key : null;
+    const enemyFlashKeyStage = battle.flash?.side === "enemy" && now - battle.flash.at < 380 ? battle.flash.key : null;
+    const activePlayerKeys = new Set<string>(
+      battle.attacks
+        .filter((a) => a.side === "player" && now - a.createdAt < Math.max(260, Math.round(440 / spd)))
+        .map((a) => String(a.key)),
+    );
+    const activeEnemyKeys = new Set<string>(
+      battle.attacks
+        .filter((a) => a.side === "enemy" && now - a.createdAt < Math.max(260, Math.round(440 / spd)))
+        .map((a) => String(a.key)),
+    );
     // Live PvP is simulated in canonical orientation (host = battle.player,
     // guest = battle.enemy) on BOTH clients, so the stage shows the canonical
     // sides/boards/names; only the reported outcome flips for the guest.
@@ -1849,22 +2048,39 @@ export default function App() {
     const liveGuestName = matchUi?.role === "guest" ? (ghostName || "You") : (matchUi?.peerName || "Opponent");
     const playerBoardPlaced = isLivePvp && battle.player.placed?.length ? battle.player.placed : placed;
     const enemyBoardPlaced = isLivePvp && battle.enemy.placed?.length ? battle.enemy.placed : opponent.placed;
-    // Presentation-only fighter actions from existing events: hit flash/shake
-    // keyed by the latest damage floater, attacker lunge keyed by the latest
+    const hasEnemyItems = !!(enemyBoardPlaced && enemyBoardPlaced.length > 0);
+    // Subtle screen shake on large hits (crit or >= 18% of target max HP / >= 8 dmg).
+    const recentLargeHit = !battlePaused && !battle.over
+      ? [...battle.floaters].reverse().find((f) => {
+        if (f.cls !== "dmg") return false;
+        const age = now - f.createdAt;
+        if (age < impactDelayMs || age > impactDelayMs + 340) return false;
+        const targetMax = f.side === "player" ? battle.player.maxHp : battle.enemy.maxHp;
+        const amt = f.amount || Math.abs(parseInt(String(f.text), 10)) || 0;
+        return !!f.crit || amt >= Math.max(8, Math.ceil(targetMax * 0.18));
+      })
+      : null;
+    const stageShakeCls = recentLargeHit
+      ? (recentLargeHit.id % 2 === 0 ? " stage-shake-a" : " stage-shake-b")
+      : "";
+    // Presentation-only fighter actions from existing events: hit flash/knockback
+    // keyed by the latest landed damage floater, attacker lunge keyed by the latest
     // attack. Remounting on the id restarts the CSS animation per event.
     const lastAttackOf = (side: SideKey) => {
       for (let i = battle.attacks.length - 1; i >= 0; i--) if (battle.attacks[i].side === side) return battle.attacks[i];
       return null;
     };
     const fighterAction = (side: SideKey): { key: string; cls: string } => {
-      const hurt = recentHurt(side);
+      const hurt = recentHurt(side, now, impactDelayMs);
       if (hurt) return { key: `h${hurt.id}`, cls: side === "player" ? "chara-hurt-p" : "chara-hurt-e" };
       const atk = lastAttackOf(side);
-      if (atk && now - atk.createdAt < 600) return { key: `a${atk.id}`, cls: side === "player" ? "chara-lunge-p" : "chara-lunge-e" };
+      if (atk && now - atk.createdAt < Math.max(280, Math.round(520 / spd))) return { key: `a${atk.id}`, cls: side === "player" ? "chara-lunge-p" : "chara-lunge-e" };
       return { key: "idle", cls: "" };
     };
     const playerAction = fighterAction("player");
     const enemyAction = fighterAction("enemy");
+    const playerIsDead = battle.over && battle.player.hp <= 0;
+    const enemyIsDead = battle.over && battle.enemy.hp <= 0;
     // Hero sprites: your selected character fights for you (in canonical
     // guest-PvP orientation the boards swap, so the knight stands in for
     // the host side and your hero appears on the enemy side). Named
@@ -1873,11 +2089,38 @@ export default function App() {
     const battlePlayerChar = isLivePvp && matchUi?.role === "guest" ? CHARACTERS[0] : selectedChar;
     const battleEnemyChar = isLivePvp && matchUi?.role === "guest" ? selectedChar : enemyCharacterForName(opponent.name);
     const animPlayState = battlePaused || battle.over ? "paused" : "running";
+    const resultIsWin = mode === "live" ? liveLocalWin : battle.result === "win";
+    const resultIsGameOver = !isLiveMode && lives <= 0;
+    const nextRoundGold = goldForRound(round + 1);
+    const bonusGold = placed.reduce((sum, p) => {
+      const d = defById(p.defId);
+      let add = d?.economy?.shopEnteredGold || 0;
+      if (d?.isBag && d.bagEffect?.shopGoldIfFilled) {
+        const bagSet = new Set(cellsOf(p).map((c) => c.x + "," + c.y));
+        const hasInside = placedItems(placed).some((it) => cellsOf(it).some((c) => bagSet.has(c.x + "," + c.y)));
+        if (hasInside) add += d.bagEffect.shopGoldIfFilled;
+      }
+      return sum + add;
+    }, 0);
+    const bonusGemCount = placed.reduce((sum, p) => sum + (defById(p.defId)?.economy?.shopEnteredGems || 0), 0);
+    const resultLootDefs: ItemDef[] = [
+      ...(arenaChest ? arenaChest.map((id) => defById(id)).filter(Boolean) : []),
+      ...Array.from({ length: bonusGemCount }, () => defById("ruby")).filter(Boolean),
+    ];
+    const enemySpriteSize = hasEnemyItems ? 164 : 196;
+    const enemyWeapon = opponent.weapons?.[0];
     return (
     <div className="min-h-screen">
       {header}
-      <main className="max-w-6xl mx-auto px-3 pb-6">
-        <div ref={stageRef} className={"battle-stage h-[560px] sm:h-[610px]" + (battle.elapsed >= 17 ? " night" : "")}>
+      <main className="max-w-6xl mx-auto px-3 pb-5">
+        <div
+          ref={stageRef}
+          className={
+            "battle-stage h-[clamp(530px,calc(100dvh-145px),660px)]"
+            + (battle.elapsed >= 17 ? " night" : "")
+            + stageShakeCls
+          }
+        >
           <div className="sun" />
           {battle.elapsed >= 17 && <div className="night-overlay" />}
           <svg className="hills" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true">
@@ -1887,55 +2130,149 @@ export default function App() {
             <path d="M60,205 l14,-36 l14,36 Z M86,205 l11,-28 l11,28 Z M880,205 l14,-38 l14,38 Z M908,205 l11,-27 l11,27 Z" fill="#241743" />
           </svg>
 
-          {/* Top-center controls, like the reference screenshot */}
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50">
-            <div className="plate flex items-center gap-3 px-4 py-2">
-              <div className="w-24 sm:w-32 h-3 bg-black/35 rounded-full overflow-hidden border border-[#241B35]" title="Battle progress">
-                <div className="hp-fill h-full progress-bar" style={{ width: Math.min(100, (battle.elapsed / 90) * 100) + "%" }} />
+          {/* Top-center controls — hidden once the fight ends so it never overlaps the result card */}
+          {!battle.over && phase === "battle" && (
+            <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-40">
+              <div className="plate flex items-center gap-3 px-3.5 py-1.5">
+                <div className="w-24 sm:w-32 h-2.5 bg-black/35 rounded-full overflow-hidden border border-[#241B35]" title="Battle progress">
+                  <div className="hp-fill h-full progress-bar" style={{ width: Math.min(100, (battle.elapsed / 90) * 100) + "%" }} />
+                </div>
+                <button type="button" onClick={togglePause} className="font-black text-base leading-none cursor-pointer" title={battlePaused ? "Resume" : "Pause"}>{battlePaused ? "Play" : "Pause"}</button>
+                <span className="font-black text-sm">x{battleSpeed}</span>
+                <button type="button" onClick={cycleSpeed} className="font-black text-base leading-none cursor-pointer" title="Battle speed">&raquo;</button>
               </div>
-              <button onClick={togglePause} disabled={battle.over} className="font-black text-lg leading-none disabled:opacity-40" title={battlePaused ? "Resume" : "Pause"}>{battlePaused ? "Play" : "Pause"}</button>
-              <span className="font-black">x{battleSpeed}</span>
-              <button onClick={cycleSpeed} disabled={battle.over} className="font-black text-lg leading-none disabled:opacity-40" title="Battle speed">&raquo;</button>
             </div>
+          )}
+
+          {/* Player backpack (top-left) */}
+          <div ref={playerBoardRef} className="absolute z-10" style={{ left: "3%", top: "5.5%", width: "min(34%, 360px)" }}>
+            <MiniBackpack
+              placed={playerBoardPlaced}
+              flashKey={playerFlashKey}
+              activeKeys={activePlayerKeys}
+              weapons={battle.player.weapons}
+              battleOver={battle.over}
+              style={{ width: "100%" }}
+            />
           </div>
 
-          {/* Facing backpacks */}
-          <div ref={playerBoardRef} className="absolute z-10" style={{ left: "3%", top: "7%", width: "37%" }}>
-            <MiniBackpack placed={playerBoardPlaced} flashKey={playerFlashKey} style={{ width: "100%" }} />
-          </div>
-          <div ref={enemyBoardRef} className="absolute z-10" style={{ right: "3%", top: "7%", width: "37%" }}>
-            {enemyBoardPlaced?.length ? (
-              <MiniBackpack placed={enemyBoardPlaced} flashKey={enemyFlashKeyStage} style={{ width: "100%" }} />
+          {/* Right panel: enemy backpack if it has placed items, otherwise a compact monster intent badge */}
+          <div ref={enemyBoardRef} className="absolute z-10" style={{ right: "3%", top: "5.5%", width: hasEnemyItems ? "min(34%, 360px)" : "min(30%, 310px)" }}>
+            {hasEnemyItems ? (
+              <MiniBackpack
+                placed={enemyBoardPlaced}
+                flashKey={enemyFlashKeyStage}
+                activeKeys={activeEnemyKeys}
+                weapons={battle.enemy.weapons}
+                battleOver={battle.over}
+                style={{ width: "100%" }}
+              />
             ) : (
-              <div className="bp-grid" style={{ width: "100%" }}>
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
-                  <EnemyAvatar opponent={opponent} size={72} />
-                  <span className="font-black text-[#FFF1CF] drop-shadow">{opponent.name}</span>
-                  <span className="text-xs font-bold text-[#FFF1CF]/90">{opponent.weapons?.[0] ? `${opponent.weapons[0].label} · ${weaponStatLine(opponent.weapons[0])}` : ""}</span>
+              <div className="monster-intent-card rounded-xl border-2 border-[#8B7BB8] bg-[#17102E]/82 px-3.5 py-2.5 shadow-lg">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-sm text-[#FFF1CF] truncate">{opponent.name}</span>
+                  {opponent.boss && (
+                    <span className="px-1.5 py-0.5 rounded bg-[#FF6B81] text-[#17102E] text-[10px] font-black uppercase tracking-wider shrink-0">Boss</span>
+                  )}
                 </div>
+                {enemyWeapon && (
+                  <div className="mt-1 flex items-center justify-between gap-2 text-xs text-[#CFC6EC]">
+                    <span className="font-bold text-[#FFC94D] truncate">{enemyWeapon.label}</span>
+                    <span className="tabular-nums font-semibold shrink-0">
+                      {enemyWeapon.damageMin ?? enemyWeapon.damage}–{enemyWeapon.damageMax ?? enemyWeapon.damage} dmg · {enemyWeapon.cooldown.toFixed(1)}s
+                    </span>
+                  </div>
+                )}
+                {enemyWeapon && (
+                  <div className="mt-1 flex items-center gap-2 text-[11px] text-[#9A8FB5]">
+                    <span>Acc {enemyWeapon.accuracy ?? 90}%</span>
+                    <span>·</span>
+                    <span>Stamina {enemyWeapon.staminaCost ?? 1}</span>
+                    {(enemyWeapon.poison || 0) > 0 && (
+                      <>
+                        <span>·</span>
+                        <span className="text-[#C77DFF] font-bold">Poison +{enemyWeapon.poison}</span>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {/* Characters: larger and closer to centre. Outer span idles (bob),
-              inner span plays the event-driven lunge/hurt animation. */}
-          <div ref={playerCharRef} className="absolute z-20 text-center" style={{ left: "7%", bottom: "23%", width: 158 }}>
-            <span className="block leading-none chara-bob" style={{ animationDuration: `${2.2 / battleSpeed}s`, animationPlayState: animPlayState }}>
-              <span key={playerAction.key} className={`block ${playerAction.cls}`} style={playerAction.cls ? { animationDuration: `${0.45 / battleSpeed}s`, animationPlayState: animPlayState } : undefined}>
-                <CharSprite char={battlePlayerChar} height={160} speed={battleSpeed} paused={battlePaused || battle.over} className="mx-auto drop-shadow-[0_5px_6px_rgba(0,0,0,0.45)]" />
+          {/* Player fighter + compact stat card directly underneath (bottom-left) */}
+          <div className="absolute z-20 flex flex-col items-center gap-1.5" style={{ left: "3.5%", bottom: "3%", width: "clamp(232px, 27%, 290px)" }}>
+            <div ref={playerCharRef} className="relative flex flex-col items-center justify-end">
+              <span
+                className={"block leading-none " + (playerIsDead ? "chara-death" : "chara-bob")}
+                style={playerIsDead ? undefined : { animationDuration: `${2.2 / spd}s`, animationPlayState: animPlayState }}
+              >
+                <span
+                  key={playerAction.key}
+                  className={`block ${!playerIsDead ? playerAction.cls : ""}`}
+                  style={!playerIsDead && playerAction.cls ? { animationDuration: `${0.42 / spd}s`, animationPlayState: animPlayState } : undefined}
+                >
+                  <CharSprite char={battlePlayerChar} height={172} speed={battleSpeed} paused={battlePaused || battle.over} className="mx-auto drop-shadow-[0_6px_8px_rgba(0,0,0,0.5)]" />
+                </span>
               </span>
-            </span>
-            <div className="text-xl leading-none mt-1">{battle.player.weapons.slice(0, 3).map((w, i) => w.asset ? <img key={i} src={w.asset} alt={w.label} title={w.label} draggable={false} className="inline-block h-6 w-6 object-contain mx-0.5" /> : w.icon ? <span key={i} className="icon-mono mx-0.5">{w.icon}</span> : null)}</div>
+            </div>
+            <div className="w-full">
+              <BattleStatPlate
+                side={battle.player}
+                name={isLivePvp ? liveHostName : `You${ghostName && ghostName !== "You" ? " · " + ghostName : ""}`}
+                speed={battleSpeed}
+                paused={battlePaused || battle.over}
+              />
+            </div>
           </div>
-          <div ref={enemyCharRef} className="absolute z-20 text-center" style={{ right: "7%", bottom: "23%", width: 158 }}>
-            <span className="block leading-none chara-bob" style={{ animationDuration: `${2.2 / battleSpeed}s`, animationPlayState: animPlayState }}>
-              <span key={enemyAction.key} className={`block ${enemyAction.cls}`} style={enemyAction.cls ? { animationDuration: `${0.45 / battleSpeed}s`, animationPlayState: animPlayState } : undefined}>
-                {battleEnemyChar
-                  ? <CharSprite char={battleEnemyChar} height={136} speed={battleSpeed} paused={battlePaused || battle.over} flip className="mx-auto drop-shadow-[0_5px_6px_rgba(0,0,0,0.45)]" />
-                  : <EnemyAvatar opponent={opponent} size={136} facePlayer />}
+
+          {/* Enemy fighter + compact stat card directly underneath (bottom-right) */}
+          <div className="absolute z-20 flex flex-col items-center gap-1.5" style={{ right: "3.5%", bottom: "3%", width: "clamp(232px, 27%, 290px)" }}>
+            <div ref={enemyCharRef} className="relative flex flex-col items-center justify-end">
+              <span
+                className={"block leading-none " + (enemyIsDead ? "chara-death" : "chara-bob")}
+                style={enemyIsDead ? undefined : { animationDuration: `${2.2 / spd}s`, animationPlayState: animPlayState }}
+              >
+                <span
+                  key={enemyAction.key}
+                  className={`block ${!enemyIsDead ? enemyAction.cls : ""}`}
+                  style={!enemyIsDead && enemyAction.cls ? { animationDuration: `${0.42 / spd}s`, animationPlayState: animPlayState } : undefined}
+                >
+                  {battleEnemyChar
+                    ? <CharSprite char={battleEnemyChar} height={enemySpriteSize} speed={battleSpeed} paused={battlePaused || battle.over} flip className="mx-auto drop-shadow-[0_6px_8px_rgba(0,0,0,0.5)]" />
+                    : <EnemyAvatar opponent={opponent} size={enemySpriteSize} facePlayer />}
+                </span>
               </span>
-            </span>
-            <div className="text-xl leading-none mt-1">{battle.enemy.weapons.slice(0, 3).map((w, i) => w.asset ? <img key={i} src={w.asset} alt={w.label} title={w.label} draggable={false} className="inline-block h-6 w-6 object-contain mx-0.5" /> : w.icon ? <span key={i} className="icon-mono mx-0.5">{w.icon}</span> : null)}</div>
+              {enemyIsDead && (
+                <div className="death-particles pointer-events-none" aria-hidden="true">
+                  {DEATH_PARTICLES.map((p, idx) => (
+                    <span
+                      key={idx}
+                      className="death-particle"
+                      style={
+                        {
+                          "--dx": `${p.x}px`,
+                          "--dy": `${p.y}px`,
+                          width: p.s,
+                          height: p.s,
+                          backgroundColor: p.c,
+                          animationDelay: `${p.d}ms`,
+                        } as CSSProperties
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="w-full">
+              <BattleStatPlate
+                side={battle.enemy}
+                name={isLivePvp ? liveGuestName : battle.enemy.name}
+                isEnemy
+                speed={battleSpeed}
+                paused={battlePaused || battle.over}
+              />
+            </div>
           </div>
 
           {/* Flying attacks: weapon icon / effect sprite travels item -> opposing character, then impact burst */}
@@ -1950,32 +2287,51 @@ export default function App() {
           />
 
           {/* Floating damage / heal numbers near characters (damage numbers appear on impact) */}
-          {battle.floaters.filter((f) => (f.cls === "dmg" ? now - f.createdAt > 380 && now - f.createdAt < 1400 : now - f.createdAt < 1000)).map((f) => (
-            <span key={f.id} className={`floater ${f.cls}`} style={{ left: f.left + "%", top: f.top + "%", animationDuration: `${1 / battleSpeed}s`, animationPlayState: animPlayState }}>{f.text}</span>
-          ))}
-
-          {/* Center stat plates */}
-          <div className="absolute z-30 left-1/2 -translate-x-1/2 bottom-[2%] w-[min(640px,95%)] grid grid-cols-2 gap-2">
-            <StatPlate side={battle.player} name={isLivePvp ? liveHostName : `You${ghostName && ghostName !== "You" ? " · " + ghostName : ""}`} icon="" buffChips={buffsOf(battle.player)} speed={battleSpeed} paused={battlePaused || battle.over} />
-            <StatPlate side={battle.enemy} name={isLivePvp ? liveGuestName : battle.enemy.name} icon={battle.enemy.icon} buffChips={buffsOf(battle.enemy)} speed={battleSpeed} paused={battlePaused || battle.over} />
-          </div>
+          {battle.floaters
+            .filter((f) => (f.cls === "dmg" ? now - f.createdAt > impactDelayMs && now - f.createdAt < impactDelayMs + 1050 : now - f.createdAt < 1050))
+            .map((f) => {
+              const sideCls =
+                f.cls === "dmg"
+                  ? f.side === "player"
+                    ? "dmg-player"
+                    : "dmg-enemy"
+                  : f.cls;
+              const critCls = f.crit ? " is-crit" : "";
+              // Keep floaters centered neatly over each enlarged fighter
+              const mappedLeft = f.side === "player"
+                ? 11 + ((f.left - 5) / 18) * 12
+                : 75 + ((f.left - 72) / 20) * 12;
+              const mappedTop = 44 + ((f.top - 58) / 14) * 14;
+              return (
+                <span
+                  key={f.id}
+                  className={`floater ${sideCls}${critCls}`}
+                  style={{
+                    left: `${mappedLeft}%`,
+                    top: `${mappedTop}%`,
+                    animationDuration: `${1.05 / spd}s`,
+                    animationPlayState: battlePaused ? "paused" : "running",
+                  }}
+                >
+                  {f.crit ? `${f.text}!` : f.text}
+                </span>
+              );
+            })}
 
           {phase === "result" && (
-            <div className="absolute inset-x-0 top-[17%] z-50 flex justify-center px-3">
-              <div className="text-center">
-                <div className={`plate px-6 py-3 ${battle.result === "win" ? "" : ""}`}>
-                  <div className="ribbon font-black text-xl px-4 py-1 rounded-md -mx-3 -mt-1 mb-2">
-                    {mode === "live" ? (liveLocalWin ? "Victory!" : "Defeat") : lives <= 0 ? "Game over" : battle.result === "win" ? "Victory!" : "Defeat"}
-                  </div>
-                  <p className="font-bold text-sm">
-                    {mode === "live" ? "Result sent — waiting for opponent…" : lives <= 0 ? "Run health depleted - start a new run." : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : `Defeat - you took ${runLossDamage(round, battle.enemy.hp)} run damage.`}
-                  </p>
-                </div>
-                <button onClick={isLiveMode ? undefined : () => handleNextRound()} disabled={isLiveMode} className="mt-3 px-6 py-3 rounded-xl btn-primary text-lg font-black shadow-xl disabled:opacity-70">
-                  {isLiveMode ? "Waiting for opponent…" : lives <= 0 ? "Restart Run" : "Next Round"}
-                </button>
-              </div>
-            </div>
+            <BattleResultCard
+              visible={resultCardVisible}
+              isWin={resultIsWin}
+              isGameOver={resultIsGameOver}
+              isLiveMode={isLiveMode}
+              goldReward={nextRoundGold}
+              bonusGold={bonusGold}
+              runHeal={resultIsWin && !resultIsGameOver && lives < RUN_MAX_HP ? RUN_WIN_HEAL : 0}
+              runDamage={!resultIsWin && !resultIsGameOver ? runLossDamage(round, battle.enemy.hp) : 0}
+              lootDefs={resultLootDefs}
+              buttonLabel={isLiveMode ? "Waiting for opponent…" : resultIsGameOver ? "Restart Run" : "Next Round"}
+              onAction={() => handleNextRound()}
+            />
           )}
           {battlePaused && !battle.over && (
             <div className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none">
@@ -2184,7 +2540,7 @@ export default function App() {
                     aria-label={`Change hero (${selectedChar.name})`}
                     className="menu-char-portrait">
                     <span className="menu-char-shadow" aria-hidden="true" />
-                    <CharSprite char={selectedChar} height={74} className="relative z-10" />
+                    <CharSprite char={selectedChar} height={74} maxWidth={84} className="relative z-10" />
                   </button>
                   <button type="button" onClick={() => setCharSelectOpen(true)} className="menu-char-change-btn">
                     Change Hero
@@ -2332,8 +2688,56 @@ export default function App() {
                 <span className="inline-block w-3.5 h-3.5 rounded-full bg-[#FFC94D] border-2 border-[#8a6d1f]" aria-hidden="true" />
                 <span>{gold} gold</span>
               </div>
-              <button onClick={reroll} disabled={inBattle || gold < currentRerollCost || !shopHasRerollableSlot(shop)} title={shopHasRerollableSlot(shop) ? "Replace all non-reserved shop items (sold slots refill too). Reserve items you want to keep." : "All shop items are reserved — unreserve one to reroll"} className="mt-2 w-full px-3 py-1.5 rounded-lg bg-[#17102E]/85 border border-[#FFC94D] text-[#FFC94D] hover:bg-[#2E2452] disabled:opacity-70 font-semibold text-sm">Reroll shop ({currentRerollCost}g)</button>
+              <button onClick={reroll} disabled={inBattle || gold < currentRerollCost || !shopHasRerollableSlot(shop)} title={shopHasRerollableSlot(shop) ? "Replace all non-reserved shop items (sold slots refill too). Reserve items you want to keep. Rerolling cancels any active Trade Offer." : "All shop items are reserved — unreserve one to reroll"} className="mt-2 w-full px-3 py-1.5 rounded-lg bg-[#17102E]/85 border border-[#FFC94D] text-[#FFC94D] hover:bg-[#2E2452] disabled:opacity-70 font-semibold text-sm">Reroll shop ({currentRerollCost}g)</button>
+              <div className="mt-1.5 flex flex-wrap justify-center gap-1 text-[10px] font-bold" title="Current round shop rarity odds">
+                {RARITY_ORDER.filter((t) => currentRoundOdds[t] > 0).map((t) => (
+                  <span key={t} className="px-1.5 py-0.5 rounded bg-[#17102E]/80 border border-white/15"
+                    style={{ color: ({ common: "#D9D2C3", rare: "#57B8FF", epic: "#C4A0FF", legendary: "#FFC94D", godly: "#FF7EB6" })[t] }}>
+                    {t[0].toUpperCase()} {currentRoundOdds[t]}%
+                  </span>
+                ))}
+              </div>
+              {currentTradeChancePct > 5 && (
+                <p className="text-[10px] text-[#4DE8D8] mt-1 font-semibold">Trade Offer chance: {currentTradeChancePct}%</p>
+              )}
             </div>
+            {tradeOffer && (() => {
+              const wantDef = defById(tradeOffer.wantDefId);
+              const giveDef = defById(tradeOffer.giveDefId);
+              const matchesHeld = held?.defId === tradeOffer.wantDefId;
+              return (
+                <div data-trade-drop="true"
+                  onClick={() => { if (held && !inBattle && Date.now() - stashDropAtRef.current > 600) acceptTradeWithHeld(); }}
+                  className={`trade-box mb-3 ${dragPos && dragOverTrade ? "trade-drop-active" : held && matchesHeld ? "trade-drop-ready cursor-pointer" : ""}`}>
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <span className="text-[11px] font-black text-[#FFC94D] uppercase tracking-wide">Trade Offer</span>
+                    <span className="text-[10px] text-[#CFC6EC]">Reroll cancels</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1"
+                      onMouseEnter={(ev) => showTip(wantDef, ev)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}>
+                      <span className="text-xl shrink-0"><ItemIcon def={wantDef} /></span>
+                      <div className="min-w-0">
+                        <div className="text-[10px] text-[#CFC6EC]">Give</div>
+                        <div className="text-xs font-bold text-[#FFF1CF] truncate">{wantDef.name}</div>
+                      </div>
+                    </div>
+                    <span className="text-[#FFC94D] font-black text-sm shrink-0">→</span>
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1"
+                      onMouseEnter={(ev) => showTip(giveDef, ev)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}>
+                      <span className="text-xl shrink-0"><ItemIcon def={giveDef} /></span>
+                      <div className="min-w-0">
+                        <div className="text-[10px] text-[#4DE8D8]">Get</div>
+                        <div className="text-xs font-bold text-[#FFF1CF] truncate">{giveDef.name}</div>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-[#FFF1CF]/85 mt-1.5 text-center">
+                    {matchesHeld ? "Drop or click here to complete trade!" : `Drag your ${wantDef.name} here to swap`}
+                  </p>
+                </div>
+              );
+            })()}
             <div className="shop-list">
               {shop.map((slot, i) => {
                 const def = defById(slot.defId);
@@ -2350,6 +2754,7 @@ export default function App() {
                     <div className="text-[#FFF1CF]/90 text-[11px] leading-tight">{def.desc}</div>
                     {def.type === "weapon" && <div className="text-[#FFC94D] text-[11px] font-semibold">{weaponStatLine(def)}</div>}
                     {slot.sale && !slot.sold && <div className="text-[#7EE2A8] text-[11px] font-black">SALE</div>}
+                    {slot.upgraded && !slot.sold && <div className="text-[#4DE8D8] text-[10px] font-black tracking-wide">★ UPGRADED</div>}
                     {inEquippedDeck && !slot.sold && <div className="inline-block mt-0.5 px-1.5 py-px rounded bg-gradient-to-b from-[#FFE39A] to-[#FFC94D] text-[#241B35] text-[10px] font-black tracking-wide">★ RECOMMENDED</div>}
                     {slot.reserved && !slot.sold && <div className="text-[#FFC94D] text-[11px] font-black">RESERVED</div>}
                     <span className="shop-info-i" title={`${metaLine(def)} · ${def.w}×${def.h} · ${def.rarity}`}>i</span>
@@ -2373,12 +2778,22 @@ export default function App() {
         {/* MIDDLE: bag */}
         <section className="panel-col min-w-0 min-h-0 flex flex-col overflow-hidden lg:h-full">
           <div className="panel-scroll flex-1 min-h-0 overflow-y-auto min-w-0 w-full pr-1 pt-1">
-          <h2 className="text-xl font-bold mb-3 text-[#FFF1CF] [text-shadow:0_2px_0_#241B35]">Bag</h2>
+          <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+            <div className="flex items-baseline gap-2">
+              <h2 className="text-xl font-bold text-[#FFF1CF] [text-shadow:0_2px_0_#241B35]">Bag</h2>
+              <span className="text-xs font-bold text-[#D8CFF2]">{bagCells.size} / {COLS * ROWS} slots</span>
+            </div>
+            <button type="button" onClick={() => setMoveBagsMode((v) => !v)} disabled={inBattle}
+              title="Toggle Move Bags mode to grab even completely full bags (moves items inside with the bag)"
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition ${moveBagsMode ? "bg-[#FFC94D] text-[#241B35] border-[#241B35]" : "bg-[#17102E]/85 text-[#FFF1CF] border-[#8B7BB8] hover:bg-[#2E2452]"}`}>
+              {moveBagsMode ? "Moving Bags (click bag)" : "Move Bags"}
+            </button>
+          </div>
           <div className="flex gap-3 items-start">
             {/* character portrait + stats beside the bag grid */}
             <div className="relative z-10 flex flex-col items-center gap-2 shrink-0 select-none">
               <div title={`Hero: ${selectedChar.name}`} className="leading-none drop-shadow-[0_5px_6px_rgba(0,0,0,0.5)]">
-                <CharSprite char={selectedChar} height={112} />
+                <CharSprite char={selectedChar} height={112} maxWidth={150} />
               </div>
               <div className="plate p-3 text-sm font-semibold space-y-0.5 w-[168px]">
                 <p className="font-black text-base leading-tight">{ghostName || "Wanderer"}</p>
@@ -2392,6 +2807,7 @@ export default function App() {
           <div id="backpack-grid" className="bp-grid max-w-[540px] mx-auto">
             {Array.from({ length: ROWS * COLS }, (_, i) => {
               const x = i % COLS, y = Math.floor(i / COLS), k = x + "," + y;
+              const unlocked = bagCells.has(k);
               // Priority: socket target > placement footprint > star pattern.
               const cellCls = socketCells.has(k) ? " socketing"
                 : preview.has(k) ? (preview.get(k) ? " valid" : " invalid")
@@ -2399,12 +2815,55 @@ export default function App() {
                 : starMiss.has(k) ? " star-miss" : "";
               return (
                 <div key={k}
-                  className={"bp-cell" + (occupied.has(k) ? " occupied" : "") + cellCls}
+                  className={"bp-cell" + (unlocked ? " unlocked" : " locked") + (occupied.has(k) ? " occupied" : "") + cellCls}
                   onMouseEnter={() => { if (held && (!hover || hover.x !== x || hover.y !== y)) setHover({ x, y }); }}
                   onClick={() => tryPlaceAt(x, y)} />
               );
             })}
-            {placed.map((item) => {
+            {/* Bag container layer (underneath items; clicking an empty bag tile or using Move Bags lifts the bag + contents) */}
+            {bagsOnBoard.map((bag) => {
+              const def = defById(bag.defId);
+              const { w, h } = dimsOf(def, bag.rot);
+              const bagHandlers = {
+                onMouseEnter: (ev: ReactMouseEvent) => showTip(def, ev),
+                onMouseMove: trackTip,
+                onMouseLeave: () => setHoverDef(null),
+                onPointerDown: (ev: ReactPointerEvent) => {
+                  if (held) return; // let click fall through to grid placement
+                  ev.stopPropagation();
+                  beginDrag(ev, () => pickUpFromBackpack(bag.uid));
+                },
+                onClick: (ev: ReactMouseEvent) => {
+                  if (held) return;
+                  ev.stopPropagation();
+                  if (ev.detail === 0) pickUpFromBackpack(bag.uid);
+                },
+              };
+              const grabCls = `placed-bag rarity-${def.rarity} ${!inBattle && !held ? "clickable touch-none" : ""} ${moveBagsMode && !held ? "bag-grab-top" : ""}`;
+              const passthrough: CSSProperties = held ? { pointerEvents: "none" } : {};
+              if (def.mask) {
+                const cells = cellsOf(bag);
+                return (
+                  <Fragment key={bag.uid}>
+                    {cells.map((c, ci) => (
+                      <div key={bag.uid + ":" + ci} title={def.desc} className={grabCls}
+                        style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%", ...passthrough }}
+                        {...bagHandlers}>
+                        {ci === 0 && <span className="placed-bag-badge">{def.name}</span>}
+                      </div>
+                    ))}
+                  </Fragment>
+                );
+              }
+              return (
+                <div key={bag.uid} title={def.desc} className={grabCls}
+                  style={{ left: (bag.x * 100) / COLS + "%", top: (bag.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%", ...passthrough }}
+                  {...bagHandlers}>
+                  <span className="placed-bag-badge">{def.name}</span>
+                </div>
+              );
+            })}
+            {itemsOnBoard.map((item) => {
               const def = defById(item.defId);
               const { w, h } = dimsOf(def, item.rot);
               const stats = def.type === "weapon" ? weaponStats(placed, item) : null;
@@ -2480,10 +2939,14 @@ export default function App() {
 
           {held && (
             <div className="mt-3 p-3 bg-[#3D3170] border border-dashed border-[#FFC94D] rounded-xl flex gap-2 items-center flex-wrap">
-              <span>Holding: <b>{defById(held.defId).name}</b> (sell {sellPriceOf(defById(held.defId))}g)</span>
+              <span>
+                Holding: <b>{defById(held.defId).name}</b>
+                {held.carried?.length ? ` (+${held.carried.length} inside)` : ""}
+                {!defById(held.defId).unsellable ? ` (sell ${sellPriceOf(defById(held.defId))}g)` : " (starter bag)"}
+              </span>
               <button onClick={() => rotateHeld(-1)} disabled={inBattle} title="Rotate counter-clockwise (Shift+R / Q / Alt+right-click)" className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">↺</button>
               <button onClick={() => rotateHeld(1)} disabled={inBattle} title="Rotate clockwise (R / right-click)" className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Rotate ↻</button>
-              <button onClick={sellHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Sell</button>
+              <button onClick={sellHeld} disabled={inBattle || !!defById(held.defId).unsellable} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Sell</button>
               <button onClick={cancelHeld} disabled={inBattle} className="px-3 py-1.5 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold">Put back</button>
               <span className="text-xs text-[#CFC6EC]">R rotate · Shift+R / Q back · right-click rotate</span>
             </div>
@@ -2675,7 +3138,7 @@ export default function App() {
               <FighterRow label="You" hp={battle.player.hp} maxHp={battle.player.maxHp}
                 fillClass="hp-bar"
                 status={(battle.player.block ? `${battle.player.block} ` : "") + (battle.player.debuffs?.poison ? `☠${battle.player.debuffs.poison}` : "") + ` ⚡${Math.floor(battle.player.stamina ?? 0)}`} />
-              <FighterRow label={`${battle.enemy.icon} ${battle.enemy.name}`} hp={battle.enemy.hp} maxHp={battle.enemy.maxHp}
+              <FighterRow label={battle.enemy.name} hp={battle.enemy.hp} maxHp={battle.enemy.maxHp}
                 fillClass="hp-bar"
                 status={(battle.enemy.debuffs?.poison ? `☠${battle.enemy.debuffs.poison}` : "") + ` ⚡${Math.floor(battle.enemy.stamina ?? 0)}`} />
               {battle.floaters.filter((f) => Date.now() - f.createdAt < 1000).map((f) => (
@@ -2938,8 +3401,9 @@ export default function App() {
 }
 
 function FighterRow({ label, hp, maxHp, fillClass, status }: { label: string; hp: number; maxHp: number; fillClass: string; status: ReactNode }) {
-  const shown = Math.max(0, Math.ceil(hp));
-  const pct = Math.max(0, Math.min(100, (shown / maxHp) * 100));
+  const isAlive = hp > 0;
+  const shown = isAlive ? Math.max(1, Math.ceil(hp)) : 0;
+  const pct = isAlive ? Math.max(2, Math.min(100, (shown / (maxHp || 1)) * 100)) : 0;
   return (
     <div className="flex items-center gap-2 my-2 flex-wrap">
       <span className="w-36 shrink-0">{label}</span>

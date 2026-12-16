@@ -39,3 +39,15 @@ samurai.png       "Samurai [Animated]" 1x idle frames, by DezrasDragons
 robot.png         "Animated Robot" sheet row 3 front-standing frames (2), by Amon
                   https://opengameart.org/content/animated-robot
                   Licence: CC0 1.0.
+
+Normalization pass (2026-12-16):
+All 10 strips were rebuilt/normalized to tightly cropped, bottom-center
+aligned, right-facing standing-still idle strips (no walk/run cycles, no
+blank flickering frames, uniform visual scale):
+- demon.png: extracted uncropped right-facing standing pose from IcyDemon-Sheet.png + 4-frame idle bob
+- ninja.png: replaced run strip with the source pack's actual 4-frame standing idle (idle_7.gif)
+- robot.png: replaced broken 2-frame strip (which had an empty frame 1) with right-facing standing pose from daxbotsheet_0.png + 4-frame idle bob
+- skeleton.png: replaced turn/walk strip with right-facing standing battle stance from skeletonBase.png + 4-frame idle bob
+- witch.png: rebuilt from standing-still right-facing frame 4 + 4-frame idle bob (removes horizontal stride wobble)
+- dragon.png, mahou-shoujo.png, samurai.png: flipped horizontally to face right and tightly cropped
+- knight.png, golem.png: tightly cropped and bottom-aligned to match uniform height
