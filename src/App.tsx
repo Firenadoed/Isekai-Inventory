@@ -2143,27 +2143,39 @@ export default function App() {
 
         {/* bottom bar in normal flow so Character Stats never covers the banners */}
         <footer className="relative z-20 flex flex-col sm:flex-row items-center sm:items-end justify-between gap-3 px-7 sm:px-8 pb-6 pt-2 shrink-0">
-          {/* character stats panel, bottom-left */}
-          <div className="plate menu-char-card shadow-2xl">
-            <div className="ribbon text-center font-black py-1 text-sm">Character Stats</div>
-            <div className="menu-char-body p-2.5 sm:p-3 text-xs sm:text-sm font-semibold">
-              <div className="flex justify-between items-center gap-2"><span>Name:</span>
-                <input value={ghostName} onChange={(e) => setGhostName(e.target.value)} aria-label="Character name"
-                  className="w-28 sm:w-32 bg-transparent border-b-2 border-dashed border-[#241B35]/50 font-bold text-right outline-none focus:border-[#FF7EB6]" />
-              </div>
-              <div className="flex justify-between items-center gap-2"><span>Hero:</span>
-                <button type="button" onClick={() => setCharSelectOpen(true)} className="font-bold text-[#9B6BFF] underline decoration-dotted underline-offset-2 hover:text-[#FF7EB6] truncate">{selectedChar.name} — change</button>
-              </div>
-              <div className="flex justify-between gap-2"><span>Class:</span><b className="text-[#1E7A46]">Wanderer</b></div>
-              <div className="flex justify-between gap-2"><span>Gold:</span><b className="inline-flex items-center gap-1.5">{gold}<span className="inline-block w-3 h-3 rounded-full bg-[#FFC94D] border border-[#8a6d1f]" aria-hidden="true" /></b></div>
-              <div className="flex justify-between gap-2"><span>Health:</span><b>{PLAYER_MAX_HP}</b></div>
-              <div className="flex justify-between gap-2"><span>Stamina:</span><b>5</b></div>
-              <div className="menu-char-power border-t-2 border-[#241B35]/25 mt-1 pt-1.5">
-                <div className="flex justify-between items-center"><span>Sekai Power</span><b>{sekaiPower}</b></div>
-                <div className="h-2.5 mt-1 rounded-full bg-black/25 border border-[#241B35]/40 overflow-hidden">
-                  <div className="hp-fill h-full bg-gradient-to-r from-[#FFC94D] to-[#FF7EB6]" style={{ width: ((wins % 5) / 5) * 100 + "%" }} />
+          <div className="flex flex-wrap sm:flex-nowrap items-end justify-center sm:justify-start gap-4">
+            {/* character stats panel, bottom-left */}
+            <div className="plate menu-char-card shadow-2xl">
+              <div className="ribbon text-center font-black py-1 text-sm">Character Stats</div>
+              <div className="menu-char-body p-2.5 sm:p-3 text-xs sm:text-sm font-semibold">
+                <div className="flex justify-between items-center gap-2"><span>Name:</span>
+                  <input value={ghostName} onChange={(e) => setGhostName(e.target.value)} aria-label="Character name"
+                    className="w-28 sm:w-32 bg-transparent border-b-2 border-dashed border-[#241B35]/50 font-bold text-right outline-none focus:border-[#FF7EB6]" />
+                </div>
+                <div className="flex justify-between items-center gap-2"><span>Hero:</span><b className="text-[#5B3FC4] truncate">{selectedChar.name}</b></div>
+                <div className="flex justify-between gap-2"><span>Class:</span><b className="text-[#1E7A46]">Wanderer</b></div>
+                <div className="flex justify-between gap-2"><span>Gold:</span><b className="inline-flex items-center gap-1.5">{gold}<span className="inline-block w-3 h-3 rounded-full bg-[#FFC94D] border border-[#8a6d1f]" aria-hidden="true" /></b></div>
+                <div className="flex justify-between gap-2"><span>Health:</span><b>{PLAYER_MAX_HP}</b></div>
+                <div className="flex justify-between gap-2"><span>Stamina:</span><b>5</b></div>
+                <div className="menu-char-power border-t-2 border-[#241B35]/25 mt-1 pt-1.5">
+                  <div className="flex justify-between items-center"><span>Sekai Power</span><b>{sekaiPower}</b></div>
+                  <div className="h-2.5 mt-1 rounded-full bg-black/25 border border-[#241B35]/40 overflow-hidden">
+                    <div className="hp-fill h-full bg-gradient-to-r from-[#FFC94D] to-[#FF7EB6]" style={{ width: ((wins % 5) / 5) * 100 + "%" }} />
+                  </div>
                 </div>
               </div>
+            </div>
+
+            {/* selected character sprite beside the sheet, with Change button below */}
+            <div className="flex flex-col items-center gap-1.5 shrink-0 select-none">
+              <button type="button" onClick={() => setCharSelectOpen(true)} title={`Hero: ${selectedChar.name} — click to change`} aria-label={`Change character (${selectedChar.name})`}
+                className="leading-none hover:scale-105 transition-transform drop-shadow-[0_6px_8px_rgba(0,0,0,0.65)] cursor-pointer">
+                <CharSprite char={selectedChar} height={116} />
+              </button>
+              <button type="button" onClick={() => setCharSelectOpen(true)}
+                className="px-3.5 py-1 rounded-lg bg-[#17102E]/90 border-2 border-[#FFC94D] text-[#FFF1CF] hover:bg-[#3D3170] hover:text-[#FFC94D] text-xs font-black tracking-wide shadow-[0_3px_0_#241B35] active:translate-y-0.5 transition cursor-pointer">
+                Change
+              </button>
             </div>
           </div>
 
