@@ -495,8 +495,23 @@ body {
   paint-order: stroke fill;
 }
 .text-shadow { text-shadow: 0 2px 6px #17102Ecc, 0 1px 2px #17102E; }
+.menu-logo-img {
+  width: auto;
+  max-width: min(680px, 86vw);
+  max-height: clamp(92px, 23vh, 220px);
+  object-fit: contain;
+}
+.menu-banner-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
 .menu-banner {
-  position: relative; width: 9.5rem; height: 11rem; color: #FFF1CF; cursor: pointer;
+  position: relative;
+  width: clamp(7.75rem, 28vw, 9.5rem);
+  height: clamp(8.75rem, 30vw, 10.75rem);
+  color: #FFF1CF; cursor: pointer;
   background: linear-gradient(180deg, #FFE39A, #FFC94D 55%, #B8862B);
   clip-path: polygon(0 0, 100% 0, 100% 74%, 50% 100%, 0 74%);
   filter: drop-shadow(0 10px 14px #000a);
@@ -506,7 +521,8 @@ body {
 }
 .banner-inner {
   position: absolute; inset: 5px; clip-path: polygon(0 0, 100% 0, 100% 74%, 50% 100%, 0 74%);
-  display: flex; flex-direction: column; align-items: center; padding-top: 16px; text-align: center;
+  display: flex; flex-direction: column; align-items: center;
+  padding: clamp(10px, 1.8vh, 16px) 6px 0; text-align: center;
   transition: transform .18s ease;
 }
 .banner-sakura {
@@ -524,26 +540,61 @@ body {
   box-shadow: inset 0 6px 10px #ffffff38, inset 0 -14px 18px #00000055, inset 4px 0 8px #ffffff22, inset -4px 0 8px #00000033;
 }
 .banner-primary {
-  width: 10.5rem; height: 12.5rem; z-index: 2; animation-delay: -2s;
+  width: clamp(8.25rem, 30vw, 10.25rem);
+  height: clamp(9.5rem, 32vw, 11.75rem);
+  z-index: 2; animation-delay: -2s;
   filter: drop-shadow(0 10px 14px #000a) drop-shadow(0 0 18px #FFC94D66);
 }
 .banner-label {
   font-family: Georgia, "Times New Roman", serif; letter-spacing: .03em;
+  font-size: clamp(0.95rem, min(1.85vw, 2.8vh), 1.45rem);
+  line-height: 1.12;
   text-shadow: 0 2px 0 #241B35, 0 0 12px #ffffff59;
 }
-.banner-sub {
-  text-transform: uppercase; letter-spacing: .22em; font-size: 10px; font-weight: 800;
-  opacity: .92; text-shadow: 0 1px 0 #241B35;
+.banner-primary .banner-label {
+  font-size: clamp(1.05rem, min(2vw, 3vh), 1.6rem);
 }
-.banner-icon { width: 30px; height: 30px; margin-bottom: 6px; filter: drop-shadow(0 2px 2px #241B35); flex-shrink: 0; }
+.banner-sub {
+  text-transform: uppercase; letter-spacing: .16em;
+  font-size: clamp(8px, min(0.9vw, 1.35vh), 10px); font-weight: 800;
+  opacity: .92; text-shadow: 0 1px 0 #241B35;
+  margin-top: clamp(3px, 0.6vh, 6px);
+}
+.banner-icon {
+  width: clamp(20px, min(2.4vw, 3.6vh), 30px);
+  height: clamp(20px, min(2.4vw, 3.6vh), 30px);
+  margin-bottom: clamp(2px, 0.7vh, 6px);
+  filter: drop-shadow(0 2px 2px #241B35); flex-shrink: 0;
+}
 @keyframes bannerSway { 0%, 100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg); } }
 .menu-banner:hover { filter: brightness(1.14) drop-shadow(0 14px 18px #000a) drop-shadow(0 0 16px #FFC94D88); }
 .banner-primary:hover { filter: brightness(1.16) drop-shadow(0 14px 18px #000a) drop-shadow(0 0 24px #FFC94DAA); }
 .menu-banner:hover .banner-inner { transform: translateY(-4px); }
 .menu-banner:active { animation: none; transform: scale(.96); }
+@media (min-width: 768px) {
+  .menu-banner {
+    width: clamp(7.25rem, 14.5vw, 10.5rem);
+    height: clamp(8.5rem, min(17.5vw, 25vh), 12rem);
+  }
+  .banner-primary {
+    width: clamp(7.85rem, 15.8vw, 11.5rem);
+    height: clamp(9.25rem, min(19vw, 27vh), 13rem);
+  }
+}
+.menu-char-card { width: min(22rem, 100%); }
+.menu-char-body { display: flex; flex-direction: column; gap: 0.25rem; }
 @media (min-width: 640px) {
-  .menu-banner { width: 10.5rem; height: 12rem; }
-  .banner-primary { width: 11.5rem; height: 13rem; }
+  .menu-char-card { width: 16rem; }
+}
+@media (max-height: 799px) and (min-width: 640px) {
+  .menu-char-card { width: min(31rem, 68vw); }
+  .menu-char-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.25rem;
+    row-gap: 0.2rem;
+  }
+  .menu-char-power { grid-column: 1 / -1; }
 }
 .firefly {
   position: absolute; border-radius: 9999px; box-shadow: 0 0 8px currentColor, 0 0 16px currentColor;
