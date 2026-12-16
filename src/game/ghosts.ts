@@ -15,6 +15,7 @@ export { SUPABASE_URL, SUPABASE_ANON_KEY, supabaseConfigured };
 
 const LOCAL_KEY = "backpack-wars:ghosts:v1";
 const OWNER_KEY = "backpack-wars:owner-id:v1";
+export const MAX_GHOSTS_PER_ROUND = 20;
 
 export function ownerId() {
   let id = localStorage.getItem(OWNER_KEY);
@@ -26,6 +27,7 @@ export function ownerId() {
 }
 
 export interface GhostBuild {
+  ownerId?: string;
   ownerName: string;
   round: number;
   rating: number;
@@ -86,31 +88,74 @@ function loadLocalGhosts() {
 }
 export function saveLocalGhost(build: GhostBuild): void {
   const all = loadLocalGhosts();
-  all.unshift({ ...build, savedAt: Date.now() });
-  localStorage.setItem(LOCAL_KEY, JSON.stringify(all.slice(0, 20)));
+  const oid = build.ownerId || ownerId();
+  const r = Math.max(1, build.round | 0);
+  const entry: GhostBuild = { ...build, ownerId: oid, round: r, savedAt: Date.now() };
+  // Upsert by (ownerId, round) so a player updates their own stage snapshot,
+  // then keep at most MAX_GHOSTS_PER_ROUND (20) newest builds per round.
+  const sameRound = all.filter((g) => (g.round || 1) === r && (g.ownerId || g.owner_id) !== oid);
+  const otherRounds = all.filter((g) => (g.round || 1) !== r);
+  const prunedRound = [entry, ...sameRound]
+    .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))
+    .slice(0, MAX_GHOSTS_PER_ROUND);
+  try {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify([...prunedRound, ...otherRounds]));
+  } catch {
+    // Storage quota fallback: trim oldest entries across all rounds.
+    try {
+      const trimmed = [...prunedRound, ...otherRounds]
+        .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))
+        .slice(0, MAX_GHOSTS_PER_ROUND * 4);
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(trimmed));
+    } catch { /* ignore storage errors */ }
+  }
 }
 
 // ---------- Public API ----------
 export async function saveGhost(build: GhostBuild): Promise<{ source: string }> {
-  // build: { ownerName, round, rating, layout:[{defId,x,y,rot}] }
-  saveLocalGhost(build);
+  // build: { ownerId?, ownerName, round, rating, layout:[{defId,x,y,rot,sockets?}] }
+  const oid = build.ownerId || ownerId();
+  const r = Math.max(1, build.round | 0);
+  const normalized: GhostBuild = { ...build, ownerId: oid, round: r };
+  saveLocalGhost(normalized);
   if (!supabaseConfigured) return { source: "local" };
+  const payload = JSON.stringify({
+    owner_id: oid,
+    owner_name: normalized.ownerName,
+    round: r,
+    rating: normalized.rating,
+    layout: normalized.layout,
+    updated_at: new Date().toISOString(),
+  });
   try {
-    const res = await supabaseFetch("builds", {
+    // Upsert by (owner_id, round); DB trigger prunes each round to 20 newest builds.
+    let res = await supabaseFetch("builds?on_conflict=owner_id,round", {
       method: "POST",
-      body: JSON.stringify({
-        owner_id: ownerId(),
-        owner_name: build.ownerName,
-        round: build.round,
-        rating: build.rating,
-        layout: build.layout,
-      }),
+      headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+      body: payload,
     });
+    if (!res.ok) {
+      // Fallback for databases where the unique index migration hasn't been applied yet.
+      res = await supabaseFetch("builds", { method: "POST", body: payload });
+    }
     if (!res.ok) throw new Error("Supabase insert failed: " + res.status);
     return { source: "supabase" };
   } catch (err) {
     console.warn("Ghost saved locally only (Supabase unavailable):", err);
     return { source: "local" };
+  }
+}
+
+/**
+ * Automatically snapshots a player's stage build when they enter battle in
+ * Start Adventure / Ghost Arena, feeding the rolling 20-player per-round pool.
+ */
+export async function recordAdventureStageGhost(build: GhostBuild): Promise<void> {
+  if (!build.layout || !build.layout.length) return;
+  try {
+    await saveGhost(build);
+  } catch {
+    /* non-blocking background snapshot */
   }
 }
 
@@ -124,31 +169,72 @@ function toOpponent(row: any, source: string): any {
     asset: "/assets/enemies/ghost.png",
     maxHp: playerMaxHpForRound(row.round || 1),
   });
-  return { ...def, kind: "ghost", source, ownerId: row.ownerId || row.owner_id || null, rating: row.rating ?? 1000, round: row.round || 1 };
+  return {
+    ...def,
+    kind: "ghost",
+    source,
+    buildId: row.id || null,
+    ownerId: row.ownerId || row.owner_id || null,
+    rating: row.rating ?? 1000,
+    round: row.round || 1,
+  };
 }
 
-export async function fetchRandomGhost() {
+function pickFromPool(candidates: any[], mine: string, excludeOwnerIds: string[]): any {
+  if (!candidates.length) return null;
+  const exclude = new Set(excludeOwnerIds.filter(Boolean));
+  const others = candidates.filter((c) => !c.ownerId || c.ownerId !== mine);
+  const base = others.length ? others : candidates;
+  const fresh = base.filter((c) => !c.ownerId || !exclude.has(c.ownerId));
+  const finalPool = fresh.length ? fresh : base;
+  return finalPool[Math.floor(Math.random() * finalPool.length)] ?? null;
+}
+
+export async function fetchRandomGhost(
+  targetRound?: number,
+  opts: { excludeOwnerIds?: string[]; myOwnerId?: string | null } = {},
+) {
+  const r = targetRound != null ? Math.max(1, targetRound | 0) : null;
+  const mine = opts.myOwnerId || ownerId();
+  const exclude = opts.excludeOwnerIds || [];
+
   if (supabaseConfigured) {
-    try {
-      const res = await supabaseFetch("builds?select=*&order=updated_at.desc&limit=20");
-      if (res.ok) {
+    const queries = r != null
+      ? [
+        `builds?select=*&round=eq.${r}&order=updated_at.desc&limit=${MAX_GHOSTS_PER_ROUND}`,
+        `builds?select=*&round=gte.${Math.max(1, r - 1)}&round=lte.${r + 1}&order=updated_at.desc&limit=${MAX_GHOSTS_PER_ROUND}`,
+        `builds?select=*&order=updated_at.desc&limit=${MAX_GHOSTS_PER_ROUND}`,
+      ]
+      : [`builds?select=*&order=updated_at.desc&limit=${MAX_GHOSTS_PER_ROUND}`];
+    for (const q of queries) {
+      try {
+        const res = await supabaseFetch(q);
+        if (!res.ok) continue;
         const rows = (await res.json()) as any[];
-        const mine = ownerId();
-        const opponents = rows
-          .filter((r) => r.owner_id !== mine)
-          .map((r) => toOpponent(r, "supabase"))
-          .filter(Boolean);
-        if (opponents.length) return opponents[Math.floor(Math.random() * opponents.length)];
+        const opponents = rows.map((row) => toOpponent(row, "supabase")).filter(Boolean);
+        const picked = pickFromPool(opponents, mine, exclude);
+        if (picked) return picked;
+      } catch (err) {
+        console.warn("Could not fetch Supabase ghosts, falling back to local:", err);
+        break;
       }
-    } catch (err) {
-      console.warn("Could not fetch Supabase ghosts, falling back to local:", err);
     }
   }
-  const pool = [
-    ...SEEDED_BUILDS.map((b) => toOpponent(b, "seed")),
+
+  const allLocal = [
     ...loadLocalGhosts().map((b) => toOpponent(b, "local")),
+    ...SEEDED_BUILDS.map((b) => toOpponent(b, "seed")),
   ].filter(Boolean);
-  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+
+  if (r != null) {
+    const exact = allLocal.filter((g) => g.round === r);
+    const exactPick = pickFromPool(exact, mine, exclude);
+    if (exactPick) return exactPick;
+    const nearby = allLocal.filter((g) => Math.abs((g.round || 1) - r) <= 1);
+    const nearbyPick = pickFromPool(nearby, mine, exclude);
+    if (nearbyPick) return nearbyPick;
+  }
+  return pickFromPool(allLocal, mine, exclude);
 }
 
 export async function saveMatchResult({ playerName, opponent, result, mode }: { playerName: string; opponent: any; result: string; mode: string }): Promise<void> {

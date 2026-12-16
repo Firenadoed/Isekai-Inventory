@@ -31,6 +31,42 @@ create table if not exists public.matches (
 
 create index if not exists builds_rating_idx on public.builds (rating desc);
 create index if not exists builds_owner_idx  on public.builds (owner_id);
+create index if not exists builds_round_updated_idx on public.builds (round, updated_at desc);
+
+-- Keep at most one build snapshot per (owner_id, round) so upserts replace a
+-- player's own stage snapshot instead of flooding the stage pool.
+delete from public.builds a
+using public.builds b
+where a.owner_id = b.owner_id
+  and a.round = b.round
+  and (a.updated_at < b.updated_at or (a.updated_at = b.updated_at and a.id < b.id));
+
+create unique index if not exists builds_owner_round_uidx on public.builds (owner_id, round);
+
+-- Rolling 20-player pool per stage/round: whenever a stage exceeds 20 saved
+-- player builds, evict the oldest entries so Ghost Arena stays fresh and fair.
+create or replace function public.prune_round_ghosts()
+returns trigger
+language plpgsql
+security definer set search_path = public
+as $$
+begin
+  delete from public.builds
+  where id in (
+    select id
+    from public.builds
+    where round = new.round
+    order by updated_at desc, id desc
+    offset 20
+  );
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_prune_round_ghosts on public.builds;
+create trigger trg_prune_round_ghosts
+  after insert or update on public.builds
+  for each row execute function public.prune_round_ghosts();
 
 alter table public.builds  enable row level security;
 alter table public.matches enable row level security;

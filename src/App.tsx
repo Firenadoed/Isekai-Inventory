@@ -42,7 +42,7 @@ import { rankForRating, rankProgressPct } from "./game/ranks.ts";
 import { GameIcon } from "./components/GameIcons.tsx";
 import { PrepBuildSummary } from "./components/PrepBuildSummary.tsx";
 import AttackEffects from "./components/AttackEffects.tsx";
-import { fetchRandomGhost, saveGhost, saveMatchResult, supabaseConfigured } from "./game/ghosts.ts";
+import { fetchRandomGhost, saveGhost, recordAdventureStageGhost, saveMatchResult, supabaseConfigured, ownerId } from "./game/ghosts.ts";
 import { LiveMatchSession, generateRoomCode, normalizeRoomCode, isValidRoomCode, roundKind, seedForPvP, seedForMonsterBattle, monsterForLiveRound, PREP_SECONDS, SOLO_PREP_SECONDS, normalizePrepSeconds, RESULT_TIMEOUT_MS } from "./game/liveMatch.ts";
 import { PrepTimeSelector } from "./components/PrepTimeSelector.tsx";
 import type { MatchState } from "./game/liveMatch.ts";
@@ -928,6 +928,7 @@ export default function App() {
     setSettingsOpen((v) => !v);
   };
   useDocumentKeydown(true, handleSettingsKey);
+  const recentGhostOwnersRef = useRef<string[]>([]); // last 3 ghost ownerIds fought in this run (anti-repeat)
   const seenAttacksRef = useRef<Set<number>>(new Set()); // attack ids already given sounds this battle
   const soundBattleRef = useRef<Battle | null>(null); // battle object the seen-set belongs to
   const stageRef = useRef<HTMLDivElement>(null);
@@ -1308,6 +1309,7 @@ export default function App() {
     setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
     setLives(RUN_MAX_HP); setWins(0); setRound(1); setGold(goldForRound(1));
     const start = startingBackpack(uidRef.current++);
+    recentGhostOwnersRef.current = [];
     setPlaced(start.placed); setStash(start.stash); setHeld(null); setHoverDef(null);
     setPrepSeconds(SOLO_PREP_SECONDS);
   };
@@ -1492,17 +1494,26 @@ export default function App() {
     setArenaUi({ ...session.state });
     syncArenaState(session.state);
   };
-  const loadGhostOpponent = async () => {
+  const loadGhostOpponent = async (targetRound = round) => {
     if (inBattle || mode === "arena" || mode === "live") return;
     setOpponentLoading(true);
     try {
-      const ghost = await fetchRandomGhost();
+      const ghost = await fetchRandomGhost(targetRound, {
+        excludeOwnerIds: recentGhostOwnersRef.current,
+        myOwnerId: auth.userId ?? ownerId(),
+      });
       if (ghost) {
+        if (ghost.ownerId) {
+          recentGhostOwnersRef.current = [
+            ghost.ownerId,
+            ...recentGhostOwnersRef.current.filter((id) => id !== ghost.ownerId),
+          ].slice(0, 3);
+        }
         setOpponent(ghost); setMode("ghost");
-        setNotice(`Ghost of ${ghost.name} (★ ${ghost.rating}, round ${ghost.round}) — saved builds battle you anytime.`);
+        setNotice(`Ghost of ${ghost.name} (★ ${ghost.rating}, round ${ghost.round}) — matched for round ${targetRound}.`);
       } else {
-        setOpponent(makeMonster(round)); setMode("monster");
-        setNotice("No ghost builds found yet — fighting a monster instead. Save your build as a ghost to seed the arena!");
+        setOpponent(makeMonster(targetRound)); setMode("monster");
+        setNotice("No ghost builds found yet — fighting a monster instead. Play Adventure or save your build to seed Ghost Arena!");
       }
     } finally {
       setOpponentLoading(false);
@@ -1512,15 +1523,39 @@ export default function App() {
     if (!requireLogin("Log in to save and share your build across devices.")) return;
     if (!weapons.length) { setNotice("Place at least one weapon before saving a ghost."); return; }
     const layout = placed.map((p) => ({ defId: p.defId, x: p.x, y: p.y, rot: p.rot, ...((p.sockets || []).length ? { sockets: [...(p.sockets || [])] } : {}) }));
-    const res = await saveGhost({ ownerName: ghostName.trim() || "You", round, rating: 1000 + wins * 15, layout });
+    const res = await saveGhost({
+      ownerId: auth.userId ?? ownerId(),
+      ownerName: liveDisplayName,
+      round,
+      rating: auth.profile?.rating ?? (1000 + wins * 15),
+      layout,
+    });
     setNotice(res.source === "supabase"
-      ? "Ghost uploaded to Supabase — other players can now battle it!"
-      : "Ghost saved locally (add Supabase keys in .env.local to play online).");
+      ? `Ghost saved for Round ${round} (rolling 20-player stage pool)!`
+      : `Ghost saved locally for Round ${round} (add Supabase keys in .env.local to share online).`);
   };
 
   // ---------- Battle ----------
   const startBattle = () => {
     if (inBattle || phase === "result" || held) return; // no weapon placed: default Bare Hands attack applies
+    // Automatically snapshot each Adventure / Ghost Arena stage build into the
+    // rolling 20-player per-round ghost pool so Ghost Arena stays populated and fair.
+    if ((mode === "monster" || mode === "ghost") && weapons.length > 0) {
+      const snapshotLayout = placed.map((p) => ({
+        defId: p.defId,
+        x: p.x,
+        y: p.y,
+        rot: p.rot,
+        ...((p.sockets || []).length ? { sockets: [...(p.sockets || [])] } : {}),
+      }));
+      void recordAdventureStageGhost({
+        ownerId: auth.userId ?? ownerId(),
+        ownerName: liveDisplayName,
+        round,
+        rating: auth.profile?.rating ?? (1000 + wins * 15),
+        layout: snapshotLayout,
+      });
+    }
     const roundHp = playerMaxHpForRound(round);
     const oppForBattle = mode === "ghost" ? { ...opponent, maxHp: roundHp } : opponent;
     battleRef.current = createBattle(placed, oppForBattle, { playerMaxHp: roundHp });
@@ -1689,7 +1724,7 @@ export default function App() {
     setGold(gold + goldForRound(next) + entered.gold + extraGold);
     if (entered.gems.length) setStash((prev) => [...prev, ...entered.gems.map((defId) => ({ uid: uidRef.current++, defId, rot: 0 }))]);
     setPrepSeconds(SOLO_PREP_SECONDS);
-    if (mode === "ghost") loadGhostOpponent();
+    if (mode === "ghost") void loadGhostOpponent(next);
     else setOpponent(makeMonster(next));
   };
   const claimArenaChest = (defId: string | null): void => {
