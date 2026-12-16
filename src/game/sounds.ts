@@ -19,24 +19,25 @@ export const isSoundMuted = (): boolean => muted;
 export function setSoundMuted(v: boolean): void {
   muted = !!v;
   try { localStorage.setItem(MUTE_KEY, muted ? "1" : "0"); } catch { /* ignore */ }
+  applyMusicVolume();
 }
 
 // Per-channel volumes (settings-menu sliders), persisted. Effective gain =
 // (muted ? 0 : master * channel). Defaults are 1 (no change vs legacy).
-export type SoundChannel = "ui" | "battle";
-export interface SoundVolumes { master: number; ui: number; battle: number }
+export type SoundChannel = "ui" | "battle" | "music";
+export interface SoundVolumes { master: number; ui: number; battle: number; music: number }
 const VOLUME_KEY = "isekai-sound-volumes";
 const clamp01 = (v: unknown, fallback = 1): number => {
   const n = typeof v === "number" && Number.isFinite(v) ? v : fallback;
   return Math.max(0, Math.min(1, n));
 };
 function loadVolumes(): SoundVolumes {
-  const fallback: SoundVolumes = { master: 1, ui: 1, battle: 1 };
+  const fallback: SoundVolumes = { master: 1, ui: 1, battle: 1, music: 1 };
   try {
     const raw = localStorage.getItem(VOLUME_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<SoundVolumes>;
-    return { master: clamp01(parsed.master), ui: clamp01(parsed.ui), battle: clamp01(parsed.battle) };
+    return { master: clamp01(parsed.master), ui: clamp01(parsed.ui), battle: clamp01(parsed.battle), music: clamp01(parsed.music) };
   } catch { return fallback; }
 }
 let volumes: SoundVolumes = loadVolumes();
@@ -46,9 +47,42 @@ export function setSoundVolumes(patch: Partial<SoundVolumes>): SoundVolumes {
     master: clamp01(patch.master, volumes.master),
     ui: clamp01(patch.ui, volumes.ui),
     battle: clamp01(patch.battle, volumes.battle),
+    music: clamp01(patch.music, volumes.music),
   };
   try { localStorage.setItem(VOLUME_KEY, JSON.stringify(volumes)); } catch { /* ignore */ }
+  applyMusicVolume();
   return { ...volumes };
+}
+
+// Background music: seamless CC0 loop (see public/assets/music/README-license.txt).
+// Browsers block autoplay, so it starts on the first user gesture and then
+// loops forever at master*music volume (0 when muted).
+const MUSIC_SRC = "/assets/music/heavenly-loop.ogg";
+const MUSIC_BASE_VOLUME = 0.45;
+let musicEl: HTMLAudioElement | null = null;
+let musicStarted = false;
+function applyMusicVolume(): void {
+  if (!musicEl) return;
+  musicEl.volume = muted ? 0 : Math.max(0, Math.min(1, MUSIC_BASE_VOLUME * volumes.master * volumes.music));
+}
+export function initMusic(): void {
+  if (musicStarted || typeof window === "undefined") return;
+  musicStarted = true;
+  const start = (): void => {
+    try {
+      if (!musicEl) {
+        musicEl = new Audio(MUSIC_SRC);
+        musicEl.loop = true;
+        musicEl.preload = "auto";
+      }
+      applyMusicVolume();
+      void musicEl.play().catch(() => undefined);
+    } catch { /* ignore */ }
+    window.removeEventListener("pointerdown", start);
+    window.removeEventListener("keydown", start);
+  };
+  window.addEventListener("pointerdown", start);
+  window.addEventListener("keydown", start);
 }
 
 interface PlayOpts { volume?: number; rate?: number; throttleMs?: number; channel?: SoundChannel }

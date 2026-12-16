@@ -21,7 +21,7 @@ import {
   RECIPES, canMerge, applyRecipe, readyPlacedRecipes, startingBackpack, combatantFromPlaced, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
 } from "./game/items.ts";
 import { createBattle, tickBattle, TICK } from "./game/battle.ts";
-import { playSfx, playAttackSwing, playAttackImpact, isSoundMuted, setSoundMuted, getSoundVolumes, setSoundVolumes } from "./game/sounds.ts";
+import { playSfx, playAttackSwing, playAttackImpact, isSoundMuted, setSoundMuted, getSoundVolumes, setSoundVolumes, initMusic } from "./game/sounds.ts";
 import type { SoundVolumes } from "./game/sounds.ts";
 import { SettingsPanel } from "./components/SettingsPanel.tsx";
 import { travelMsForSpeed } from "./game/effects.ts";
@@ -807,7 +807,8 @@ export default function App() {
     setSoundMutedState(next); setSoundMuted(next);
     if (!next) playSfx("click");
   };
-  const changeVolume = (key: "master" | "ui" | "battle", value: number): void => {
+  initMusic(); // idempotent: starts the looping CC0 track on first gesture
+  const changeVolume = (key: "master" | "ui" | "battle" | "music", value: number): void => {
     setSoundVolumesState(setSoundVolumes({ [key]: value }));
   };
   // ESC opens Settings only on the main menu (per design); the header/menu

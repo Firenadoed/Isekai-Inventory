@@ -9,7 +9,7 @@ export interface SettingsPanelProps {
   muted: boolean;
   profile: Profile | null;
   email: string | null;
-  onVolume: (key: "master" | "ui" | "battle", value: number) => void;
+  onVolume: (key: "master" | "ui" | "battle" | "music", value: number) => void;
   onToggleMute: () => void;
   onLogin: () => void;
   onLogout: () => void;
@@ -52,6 +52,7 @@ export function SettingsPanel({ volumes, muted, profile, email, onVolume, onTogg
           <SliderRow label="Master volume" value={volumes.master} onChange={(v) => { onVolume("master", v); }} />
           <SliderRow label="UI sounds" value={volumes.ui} onChange={(v) => onVolume("ui", v)} />
           <SliderRow label="Battle sounds" value={volumes.battle} onChange={(v) => onVolume("battle", v)} />
+          <SliderRow label="Background music" value={volumes.music} onChange={(v) => onVolume("music", v)} />
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-[#FFF1CF]">Mute all sound</span>
             <button
