@@ -2011,8 +2011,13 @@ export default function App() {
 
   if (screen === "menu") {
     const sekaiPower = 1000 + wins * 15;
+    const sekaiTierIdx = Math.min(4, Math.floor(wins / 5));
+    const sekaiTierLabels = ["Tier I", "Tier II", "Tier III", "Tier IV", "Tier V"];
+    const sekaiTierLabel = sekaiTierLabels[sekaiTierIdx];
+    const sekaiNextPower = 1000 + (Math.floor(wins / 5) + 1) * 75;
+    const sekaiProgressPct = sekaiTierIdx >= 4 ? 100 : Math.round(14 + ((wins % 5) / 5) * 86);
     return (
-      <div className="relative min-h-[100dvh] overflow-x-hidden overflow-y-auto bg-[#17102E] text-[#FFF1CF] flex flex-col">
+      <div className="relative min-h-[100dvh] overflow-x-hidden overflow-y-auto bg-[#17102E] text-[#F6ECD4] flex flex-col">
         <MenuHutBackground />
         {menuPhoto !== "error" && (
           <img src="/assets/menu-hut.png" alt="" aria-hidden="true"
@@ -2020,121 +2025,142 @@ export default function App() {
             style={{ opacity: menuPhoto === "ok" ? 1 : 0 }}
             onLoad={() => setMenuPhoto("ok")} onError={() => setMenuPhoto("error")} />
         )}
-        <div className="absolute inset-0 bg-gradient-to-b from-[#17102E]/60 via-transparent to-[#17102E]/65" />
-        {/* gentle centre glow behind logo/banners + vignette focus */}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#110D24]/60 via-transparent to-[#110D24]/50" />
+        {/* gentle centre glow behind logo/banners + edge & bottom vignettes */}
         <div className="absolute left-1/2 top-[13%] -translate-x-1/2 w-[min(920px,95vw)] h-[430px] rounded-full bg-[#FFC94D]/10 blur-3xl pointer-events-none z-[4]" aria-hidden="true" />
         <div className="menu-vignette absolute inset-0 pointer-events-none z-[6]" aria-hidden="true" />
+        <div className="menu-bottom-vignette absolute inset-x-0 bottom-0 h-[24%] pointer-events-none z-[7]" aria-hidden="true" />
         {/* drifting fireflies/sparkles */}
         <div className="absolute inset-0 z-[5] pointer-events-none overflow-hidden" aria-hidden="true">
           {MENU_FIREFLIES.map((f, i) => (
             <span key={i} className="firefly" style={{ left: f.x + "%", top: f.y + "%", width: f.s, height: f.s, background: f.c, color: f.c, animationDelay: f.d + "s", animationDuration: f.t + "s" }} />
           ))}
         </div>
-        {/* wooden frame, like the reference menu */}
-        <div className="absolute inset-3 border-[6px] border-[#241B35]/90 rounded-lg pointer-events-none z-30" />
-        <div className="absolute inset-5 border-2 border-[#FFC94D]/35 rounded-md pointer-events-none z-30" />
+        {/* subtle twilight frame */}
+        <div className="absolute inset-3 border-[5px] border-[#1A142D]/85 rounded-lg pointer-events-none z-30" />
+        <div className="absolute inset-5 border border-[#E4B95E]/30 rounded-md pointer-events-none z-30" />
 
-        {/* top utility bar: account + leaderboard on left, settings + guide on right */}
-        <header className="relative z-40 flex items-center justify-between gap-3 px-7 sm:px-8 pt-6 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <button type="button" onClick={() => { setLeaderboardOpen(true); void loadLeaderboard(); }} className="text-xs sm:text-sm px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#17102E]/85 border border-[#FFC94D] text-[#FFC94D] hover:bg-[#2E2452] font-bold shrink-0">Leaderboard</button>
-            <button type="button" onClick={() => setAuthOpen(true)} title={auth.userId ? "Your account and rating" : "Login required for ranked live play"} className="text-xs sm:text-sm px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#17102E]/85 border border-[#8B7BB8] hover:bg-[#2E2452] font-bold max-w-[160px] sm:max-w-[200px] truncate">
-              {auth.userId ? `${auth.profile?.display_name ?? "Account"} · ${auth.profile?.rating ?? "—"}` : "Login"}
+        {/* top utility bar: leaderboard + login on left, settings + codex on right */}
+        <header className="relative z-40 flex items-center justify-between gap-3 px-7 sm:px-8 pt-5 sm:pt-6 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button type="button" onClick={() => { setLeaderboardOpen(true); void loadLeaderboard(); }}
+              className="menu-nav-btn text-xs sm:text-sm shrink-0">
+              <svg className="w-3.5 h-3.5 text-[#E4B95E] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a2 2 0 0 0 0 4h3M17 6h3a2 2 0 0 1 0 4h-3" />
+              </svg>
+              <span>Leaderboard</span>
+            </button>
+            <button type="button" onClick={() => setAuthOpen(true)}
+              title={auth.userId ? "Your account and rating" : "Login required for ranked live play"}
+              className="menu-nav-btn menu-nav-btn-accent text-xs sm:text-sm max-w-[175px] sm:max-w-[220px] truncate">
+              <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
+              </svg>
+              <span className="truncate">{auth.userId ? `${auth.profile?.display_name ?? "Account"} · ${auth.profile?.rating ?? "—"}` : "Login"}</span>
             </button>
           </div>
-          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-            {/* gear: settings — ESC also opens this on the main menu */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            {/* settings — ESC also opens this on the main menu */}
             <button type="button" onClick={() => setSettingsOpen(true)} title="Settings" aria-label="Settings"
-              className="leading-none drop-shadow-[0_3px_0_#241B35] hover:scale-110 transition-transform">
-              <svg className="w-8 h-8 sm:w-9 sm:h-9" viewBox="0 0 24 24" fill="none" stroke="#7BE3A8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3" /><path d="M14 2v4M8 10v4M16 18v4" /></svg>
+              className="menu-icon-btn">
+              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3" /><path d="M14 2v4M8 10v4M16 18v4" />
+              </svg>
             </button>
-            {/* guide: toggles the how-to-play guide */}
-            <button type="button" onClick={() => { setGuideOpen((v) => !v); setRecipesOpen(false); }} title="Guide"
-              className="leading-none drop-shadow-[0_3px_0_#241B35] hover:scale-110 transition-transform" aria-label="How to Play">
-              <svg className="w-8 h-8 sm:w-9 sm:h-9" viewBox="0 0 24 24" fill="none" stroke="#FFC94D" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
+            {/* codex / guide: toggles the how-to-play guide */}
+            <button type="button" onClick={() => { setGuideOpen((v) => !v); setRecipesOpen(false); }} title="Codex & Guide" aria-label="Codex and How to Play"
+              className="menu-icon-btn">
+              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+              </svg>
             </button>
           </div>
         </header>
 
-        <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-7 sm:px-8 py-2 sm:py-3 min-h-0">
+        <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-7 sm:px-8 py-2 min-h-0">
           {/* logo block */}
           <div className="relative text-center shrink-0">
             <h1>
-              <img src="/assets/logo.png" alt="Isekai Inventory" className="menu-logo-img mx-auto drop-shadow-[0_12px_28px_rgba(0,0,0,0.6)]" />
+              <img src="/assets/logo.png" alt="Isekai Inventory" className="menu-logo-img mx-auto drop-shadow-[0_12px_28px_rgba(0,0,0,0.65)]" />
             </h1>
           </div>
 
-          {/* hanging pennants on a wooden pole (reference layout, isekai modes) */}
-          <div className="relative mt-4 sm:mt-7 flex flex-wrap md:flex-nowrap items-start justify-center gap-3 sm:gap-4 lg:gap-6">
-            <div className="hidden md:block absolute -top-5 -left-5 -right-5 pointer-events-none" aria-hidden="true">
-              <div className="h-3 rounded-full border-2 border-[#241B35] bg-gradient-to-b from-[#A67C52] to-[#6B4632] shadow-[0_4px_8px_rgba(0,0,0,0.5)]" />
-              <span className="absolute -left-2 -top-1 w-5 h-5 rounded-full bg-[#FFC94D] border-2 border-[#241B35]" />
-              <span className="absolute -right-2 -top-1 w-5 h-5 rounded-full bg-[#FFC94D] border-2 border-[#241B35]" />
+          {/* hanging pennants on a wooden pole (Start Adventure centered as primary CTA) */}
+          <div className="relative mt-4 sm:mt-6 flex flex-wrap md:flex-nowrap items-start justify-center gap-3 sm:gap-4 lg:gap-5">
+            <div className="hidden md:block absolute -top-5 -left-6 -right-6 pointer-events-none" aria-hidden="true">
+              <div className="menu-rod-bar" />
+              <span className="menu-rod-cap absolute -left-2 -top-1" />
+              <span className="menu-rod-cap absolute -right-2 -top-1" />
             </div>
+
             <div className="menu-banner-slot">
-              <span className="hidden md:block absolute -top-5 left-1/2 -translate-x-1/2 h-7 w-[5px] rounded bg-[#6B4632] pointer-events-none" aria-hidden="true" />
-              <span className="hidden md:block absolute top-1.5 left-1/2 -translate-x-1/2 h-3.5 w-3.5 rounded-full border-[3px] border-[#FFC94D] bg-[#241B35]/30 z-20 pointer-events-none" aria-hidden="true" />
+              <span className="hidden md:block menu-banner-strap" aria-hidden="true" />
+              <span className="hidden md:block menu-banner-ring" aria-hidden="true" />
               <button type="button" onClick={() => { setScreen("game"); loadGhostOpponent(); }} className="menu-banner">
-                <span className="banner-inner banner-sakura">
-                  <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#FFF1CF" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M5 21V11a7 7 0 0 1 14 0v10l-2.3-2.3-2.4 2.3-2.3-2.3L9.7 21 7.3 18.7 5 21z" fill="#ffffff33" />
-                    <circle cx="9.5" cy="11" r="1.1" fill="#FFF1CF" stroke="none" /><circle cx="14.5" cy="11" r="1.1" fill="#FFF1CF" stroke="none" />
+                <span className="banner-inner banner-cloth-crimson">
+                  <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#F6ECD4" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M5 21V11a7 7 0 0 1 14 0v10l-2.3-2.3-2.4 2.3-2.3-2.3L9.7 21 7.3 18.7 5 21z" fill="#ffffff22" />
+                    <circle cx="9.5" cy="11" r="1.1" fill="#F6ECD4" stroke="none" /><circle cx="14.5" cy="11" r="1.1" fill="#F6ECD4" stroke="none" />
                   </svg>
                   <span className="banner-label block font-black">Ghost<br />Arena</span>
-                  <span className="banner-sub block">Ranked spirits</span>
+                  <span className="banner-sub block">Async PvP</span>
                 </span>
               </button>
             </div>
+
             <div className="menu-banner-slot">
-              <span className="hidden md:block absolute -top-5 left-1/2 -translate-x-1/2 h-7 w-[5px] rounded bg-[#6B4632] pointer-events-none" aria-hidden="true" />
-              <span className="hidden md:block absolute top-1.5 left-1/2 -translate-x-1/2 h-3.5 w-3.5 rounded-full border-[3px] border-[#FFC94D] bg-[#241B35]/30 z-20 pointer-events-none" aria-hidden="true" />
-              <button type="button" onClick={() => setScreen("game")} className="menu-banner banner-violet banner-primary">
-                <span className="banner-inner banner-violet">
-                  <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#FFF1CF" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <span className="hidden md:block menu-banner-strap" aria-hidden="true" />
+              <span className="hidden md:block menu-banner-ring" aria-hidden="true" />
+              <button type="button" onClick={() => setBuilderOpen(true)} className="menu-banner">
+                <span className="banner-inner banner-cloth-indigo">
+                  <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#F6ECD4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="7" width="18" height="13" rx="1.5" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18M12 13v4" />
+                  </svg>
+                  <span className="banner-label block font-black">Deck<br />Builder</span>
+                  <span className="banner-sub block">Blueprints & kits</span>
+                </span>
+              </button>
+            </div>
+
+            <div className="menu-banner-slot">
+              <span className="hidden md:block menu-banner-strap" aria-hidden="true" />
+              <span className="hidden md:block menu-banner-ring menu-banner-ring-primary" aria-hidden="true" />
+              <button type="button" onClick={() => setScreen("game")} className="menu-banner banner-primary">
+                <span className="banner-inner banner-cloth-primary">
+                  <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#FFD97D" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                     <path d="M6 18L17 7M17 7l3-3M13.5 10.5L17 7M6 18l-2.5 2.5" />
                     <path d="M18 18L7 7M7 7L4 4M7 10.5L10.5 7M18 18l2.5 2.5" />
                   </svg>
                   <span className="banner-label block font-black">Start<br />Adventure</span>
-                  <span className="banner-sub block">Monster run</span>
+                  <span className="banner-sub block">Solo monster run</span>
                 </span>
               </button>
             </div>
+
             <div className="menu-banner-slot">
-              <span className="hidden md:block absolute -top-5 left-1/2 -translate-x-1/2 h-7 w-[5px] rounded bg-[#6B4632] pointer-events-none" aria-hidden="true" />
-              <span className="hidden md:block absolute top-1.5 left-1/2 -translate-x-1/2 h-3.5 w-3.5 rounded-full border-[3px] border-[#FFC94D] bg-[#241B35]/30 z-20 pointer-events-none" aria-hidden="true" />
-              <button type="button" onClick={() => setBuilderOpen(true)} className="menu-banner">
-                <span className="banner-inner banner-sakura">
-                  <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#FFF1CF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <rect x="3" y="7" width="18" height="13" rx="1.5" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18M12 13v4" />
-                  </svg>
-                  <span className="banner-label block font-black">Build<br />Builder</span>
-                  <span className="banner-sub block">Decks & blueprints</span>
-                </span>
-              </button>
-            </div>
-            <div className="menu-banner-slot">
-              <span className="hidden md:block absolute -top-5 left-1/2 -translate-x-1/2 h-7 w-[5px] rounded bg-[#6B4632] pointer-events-none" aria-hidden="true" />
-              <span className="hidden md:block absolute top-1.5 left-1/2 -translate-x-1/2 h-3.5 w-3.5 rounded-full border-[3px] border-[#FFC94D] bg-[#241B35]/30 z-20 pointer-events-none" aria-hidden="true" />
-              <button type="button" onClick={() => setArenaPanelOpen(true)} className="menu-banner banner-violet">
-                <span className="banner-inner banner-violet">
-                  <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#FFF1CF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <span className="hidden md:block menu-banner-strap" aria-hidden="true" />
+              <span className="hidden md:block menu-banner-ring" aria-hidden="true" />
+              <button type="button" onClick={() => setArenaPanelOpen(true)} className="menu-banner">
+                <span className="banner-inner banner-cloth-indigo">
+                  <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#F6ECD4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a2 2 0 0 0 0 4h3M17 6h3a2 2 0 0 1 0 4h-3" />
                   </svg>
-                  <span className="banner-label block font-black">Arena</span>
-                  <span className="banner-sub block">Last player standing</span>
+                  <span className="banner-label block font-black">Arena<br />Brawl</span>
+                  <span className="banner-sub block">Last standing</span>
                 </span>
               </button>
             </div>
+
             <div className="menu-banner-slot">
-              <span className="hidden md:block absolute -top-5 left-1/2 -translate-x-1/2 h-7 w-[5px] rounded bg-[#6B4632] pointer-events-none" aria-hidden="true" />
-              <span className="hidden md:block absolute top-1.5 left-1/2 -translate-x-1/2 h-3.5 w-3.5 rounded-full border-[3px] border-[#FFC94D] bg-[#241B35]/30 z-20 pointer-events-none" aria-hidden="true" />
-              <button type="button" onClick={() => setLivePanelOpen(true)} className="menu-banner banner-violet">
-                <span className="banner-inner banner-sakura">
-                  <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#FFF1CF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <span className="hidden md:block menu-banner-strap" aria-hidden="true" />
+              <span className="hidden md:block menu-banner-ring" aria-hidden="true" />
+              <button type="button" onClick={() => setLivePanelOpen(true)} className="menu-banner">
+                <span className="banner-inner banner-cloth-crimson">
+                  <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#F6ECD4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
                   </svg>
                   <span className="banner-label block font-black">Live<br />1v1</span>
-                  <span className="banner-sub block">Real players</span>
+                  <span className="banner-sub block">Real-time duel</span>
                 </span>
               </button>
             </div>
@@ -2142,46 +2168,105 @@ export default function App() {
         </main>
 
         {/* bottom bar in normal flow so Character Stats never covers the banners */}
-        <footer className="relative z-20 flex flex-col sm:flex-row items-center sm:items-end justify-between gap-3 px-7 sm:px-8 pb-6 pt-2 shrink-0">
-          <div className="flex flex-wrap sm:flex-nowrap items-end justify-center sm:justify-start gap-4">
-            {/* character stats panel, bottom-left */}
-            <div className="plate menu-char-card shadow-2xl">
-              <div className="ribbon text-center font-black py-1 text-sm">Character Stats</div>
-              <div className="menu-char-body p-2.5 sm:p-3 text-xs sm:text-sm font-semibold">
-                <div className="flex justify-between items-center gap-2"><span>Name:</span>
-                  <input value={ghostName} onChange={(e) => setGhostName(e.target.value)} aria-label="Character name"
-                    className="w-28 sm:w-32 bg-transparent border-b-2 border-dashed border-[#241B35]/50 font-bold text-right outline-none focus:border-[#FF7EB6]" />
+        <footer className="relative z-20 flex flex-col sm:flex-row items-center sm:items-end justify-between gap-3 px-7 sm:px-8 pb-5 sm:pb-6 pt-1 shrink-0">
+          {/* character stats glass card, bottom-left (hero portrait integrated inside) */}
+          <div className="menu-char-card">
+            <div className="menu-char-header">
+              <span>Character Stats</span>
+              <span className="text-[10px] font-sans font-bold tracking-wider text-[#B6ACC9]">{sekaiTierLabel}</span>
+            </div>
+            <div className="menu-char-body p-2.5 sm:p-3 flex flex-col gap-2">
+              <div className="flex items-stretch gap-3">
+                {/* framed hero portrait + Change Hero button */}
+                <div className="flex flex-col items-center gap-1.5 shrink-0 select-none">
+                  <button type="button" onClick={() => setCharSelectOpen(true)}
+                    title={`Hero: ${selectedChar.name} — click to change`}
+                    aria-label={`Change hero (${selectedChar.name})`}
+                    className="menu-char-portrait">
+                    <span className="menu-char-shadow" aria-hidden="true" />
+                    <CharSprite char={selectedChar} height={74} className="relative z-10" />
+                  </button>
+                  <button type="button" onClick={() => setCharSelectOpen(true)} className="menu-char-change-btn">
+                    Change Hero
+                  </button>
                 </div>
-                <div className="flex justify-between items-center gap-2"><span>Hero:</span><b className="text-[#5B3FC4] truncate">{selectedChar.name}</b></div>
-                <div className="flex justify-between gap-2"><span>Class:</span><b className="text-[#1E7A46]">Wanderer</b></div>
-                <div className="flex justify-between gap-2"><span>Gold:</span><b className="inline-flex items-center gap-1.5">{gold}<span className="inline-block w-3 h-3 rounded-full bg-[#FFC94D] border border-[#8a6d1f]" aria-hidden="true" /></b></div>
-                <div className="flex justify-between gap-2"><span>Health:</span><b>{PLAYER_MAX_HP}</b></div>
-                <div className="flex justify-between gap-2"><span>Stamina:</span><b>5</b></div>
-                <div className="menu-char-power border-t-2 border-[#241B35]/25 mt-1 pt-1.5">
-                  <div className="flex justify-between items-center"><span>Sekai Power</span><b>{sekaiPower}</b></div>
-                  <div className="h-2.5 mt-1 rounded-full bg-black/25 border border-[#241B35]/40 overflow-hidden">
-                    <div className="hp-fill h-full bg-gradient-to-r from-[#FFC94D] to-[#FF7EB6]" style={{ width: ((wins % 5) / 5) * 100 + "%" }} />
+
+                {/* identity rows + compact 3-column stat strip */}
+                <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5 text-xs">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#B6ACC9]">Name</span>
+                      <input value={ghostName} onChange={(e) => setGhostName(e.target.value)} aria-label="Character name"
+                        className="menu-char-name-input text-xs" />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#B6ACC9]">Hero</span>
+                      <b className="text-[#FFD97D] truncate">{selectedChar.name}</b>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#B6ACC9]">Class</span>
+                      <b className="text-[#7BE3A8]">Wanderer</b>
+                    </div>
+                  </div>
+
+                  {/* compact 3-column Gold / Health / Stamina strip */}
+                  <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                    <div className="menu-stat-pill" title="Starting Gold">
+                      <span className="inline-flex items-center gap-1 font-bold text-[#FFD97D] text-xs leading-none">
+                        <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          <circle cx="12" cy="12" r="9" fill="#E4B95E" stroke="#8C6220" strokeWidth="1.8" />
+                          <circle cx="12" cy="12" r="5" stroke="#FFF1CF" strokeWidth="1.4" opacity="0.85" />
+                        </svg>
+                        {gold}
+                      </span>
+                      <span className="text-[9px] uppercase tracking-wider text-[#B6ACC9]">Gold</span>
+                    </div>
+                    <div className="menu-stat-pill" title="Max Health">
+                      <span className="inline-flex items-center gap-1 font-bold text-[#FF8599] text-xs leading-none">
+                        <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          <path d="M12 20.5s-7.2-4.7-9.6-8.9C.9 8.1 2.8 4.8 6.2 4.8c1.9 0 3.3 1 4.1 2.2h3.4c.8-1.2 2.2-2.2 4.1-2.2 3.4 0 5.3 3.3 3.8 6.8-2.4 4.2-9.6 8.9-9.6 8.9z" fill="#FF6B81" stroke="#9E2A42" strokeWidth="1.5" strokeLinejoin="round" />
+                        </svg>
+                        {PLAYER_MAX_HP}
+                      </span>
+                      <span className="text-[9px] uppercase tracking-wider text-[#B6ACC9]">Health</span>
+                    </div>
+                    <div className="menu-stat-pill" title="Max Stamina">
+                      <span className="inline-flex items-center gap-1 font-bold text-[#4DE8D8] text-xs leading-none">
+                        <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          <path d="M13 2L4.5 13.5h6L9.5 22 19.5 10.5h-6L13 2z" fill="#4DE8D8" stroke="#187872" strokeWidth="1.5" strokeLinejoin="round" />
+                        </svg>
+                        5
+                      </span>
+                      <span className="text-[9px] uppercase tracking-wider text-[#B6ACC9]">Stamina</span>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            {/* selected character sprite beside the sheet, with Change button below */}
-            <div className="flex flex-col items-center gap-1.5 shrink-0 select-none">
-              <button type="button" onClick={() => setCharSelectOpen(true)} title={`Hero: ${selectedChar.name} — click to change`} aria-label={`Change character (${selectedChar.name})`}
-                className="leading-none hover:scale-105 transition-transform drop-shadow-[0_6px_8px_rgba(0,0,0,0.65)] cursor-pointer">
-                <CharSprite char={selectedChar} height={116} />
-              </button>
-              <button type="button" onClick={() => setCharSelectOpen(true)}
-                className="px-3.5 py-1 rounded-lg bg-[#17102E]/90 border-2 border-[#FFC94D] text-[#FFF1CF] hover:bg-[#3D3170] hover:text-[#FFC94D] text-xs font-black tracking-wide shadow-[0_3px_0_#241B35] active:translate-y-0.5 transition cursor-pointer">
-                Change
-              </button>
+              {/* Sekai Power progress bar */}
+              <div className="border-t border-[#E4B95E]/25 pt-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#B6ACC9] font-semibold">Sekai Power</span>
+                  <span className="inline-flex items-baseline gap-1.5">
+                    <b className="text-[#FFD97D]">{sekaiPower}</b>
+                    <span className="text-[10px] text-[#B6ACC9]">
+                      {sekaiTierIdx >= 4 ? "Max Tier" : `/ ${sekaiNextPower}`}
+                    </span>
+                  </span>
+                </div>
+                <div className="h-2 mt-1 rounded-full bg-[#090B18]/80 border border-[#E4B95E]/30 overflow-hidden">
+                  <div className="hp-fill h-full rounded-full bg-gradient-to-r from-[#C88B2E] via-[#E4B95E] to-[#FFE59A]" style={{ width: `${sekaiProgressPct}%` }} />
+                </div>
+              </div>
             </div>
           </div>
 
-          <p className="text-xs text-[#FFF1CF]/85 text-center sm:text-right shrink-0">
-            <span className={`inline-block w-2 h-2 rounded-full mr-1 ${supabaseConfigured ? "bg-[#58D68D]" : "bg-[#9A8FB5]"}`} aria-hidden="true" />{supabaseConfigured ? "Online (Supabase)" : "Offline ghosts"}<br />Version 0.2.0
-          </p>
+          <div className="menu-status-badge shrink-0">
+            <span className={`inline-block w-2 h-2 rounded-full ${supabaseConfigured ? "bg-[#58D68D] shadow-[0_0_6px_#58D68D]" : "bg-[#9A8FB5]"}`} aria-hidden="true" />
+            <span>{supabaseConfigured ? "Online (Supabase)" : "Offline ghosts"}</span>
+            <span className="opacity-45" aria-hidden="true">·</span>
+            <span className="opacity-80">v0.2.0</span>
+          </div>
         </footer>
 
         {builderOpen && (
