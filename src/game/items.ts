@@ -621,7 +621,7 @@ export const defById = (id: string): ItemDef => ITEM_DEFS.find((d) => d.id === i
 // defs. Per-def chance is therefore tierWeight/tierCount (e.g. a given common
 // ≈ 70%/278 ≈ 0.25% per slot, a given epic ≈ 5%/46 ≈ 0.11% per slot) — every
 // tier and every def stays obtainable, shop odds no longer shift as the pool
-// grows, and reroll (1g, 4 slots) behaviour is unchanged.
+// grows, and the reroll slot-refresh behaviour is unchanged.
 export const SHOP_TIER_WEIGHTS: Record<string, number> = { common: 70, rare: 25, epic: 5, legendary: 5 };
 const SHOP_POOL_BY_RARITY: Record<string, string[]> = {};
 for (const d of ITEM_DEFS) {
@@ -665,22 +665,31 @@ export const dimsOf = (def: ItemDef, rot: number | boolean): { w: number; h: num
   }
   return normalizeRot(rot) % 2 === 1 ? { w: def.h, h: def.w } : { w: def.w, h: def.h };
 };
-// --- Gold / shop economy (Backpack Battles wiki; see CONTEXT §5) ----------
-// Gold received on entering the shop, rounds 1-18 (Game Mechanics + Gold
-// pages). Round-only: no win/loss, streak, lives or interest term is
-// documented; unspent gold carries over (verified on the demo Game Mechanics
-// page and implied by the Gold page "received on entering the shop" rule).
-// r8=22 includes the +10 subclass pick window; r4/r9 dips are the wiki table
-// as published. Beyond round 18 the wiki documents no further rows, so we
-// clamp to the last value (16).
-export const GOLD_BY_ROUND = [13, 13, 15, 10, 11, 11, 12, 22, 13, 18, 14, 14, 15, 15, 16, 16, 16, 16];
+// --- Gold / shop economy (Backpack Battles wiki shape; see CONTEXT §5) ----
+// Gold received on entering the shop, rounds 1-18. Round-only: no win/loss,
+// streak, lives or interest term is documented; unspent gold carries over.
+// Rebalanced down ~31% vs the wiki table (260g -> 180g over 18 rounds): the
+// wiki curve let a player bank a full preset deck (43-56g) by round 4-5, so
+// early/mid income is cut deepest (incl. the old r8 +10 subclass-pick spike,
+// now 12g) while the shape landmarks are kept — round-4 dip (7g trough
+// through round 6), round-8 spike, round-9 dip (7g), and a late ramp back
+// to the 16g cap at round 18. Beyond round 18 the wiki documents no further
+// rows, so we clamp to the last value (16).
+export const GOLD_BY_ROUND = [9, 9, 10, 7, 7, 7, 8, 12, 7, 10, 9, 9, 9, 11, 12, 13, 15, 16];
 export const goldForRound = (round: number): number => {
   const r = Math.max(1, Math.floor(round) || 1);
   return GOLD_BY_ROUND[Math.min(r, GOLD_BY_ROUND.length) - 1];
 };
-// Reroll cost: n = rerolls already used this shop visit. First four cost 1g
-// each, then 2g for the remainder of the round (wiki Gold + Game Mechanics).
-export const rerollCostForCount = (n: number): number => (Math.max(0, Math.floor(n) || 0) < 4 ? 1 : 2);
+// Reroll cost: n = rerolls already used this shop visit. First two cost 1g
+// each, the next two 2g, then 3g for the remainder of the round (rebalanced
+// from the old wiki curve of 1g x4, then 2g). The first two refreshes stay
+// cheap, but deep cycling for a specific deck piece now costs 6g for four
+// rerolls in a round (was 4g) and 12g for six (was 8g), so the income cut
+// above is not undone by cheap shop-cycling.
+export const rerollCostForCount = (n: number): number => {
+  const k = Math.max(0, Math.floor(n) || 0);
+  return k < 2 ? 1 : k < 4 ? 2 : 3;
+};
 // Sale/sell rounding: 50% rounded UP (wiki: sale is 50% discount rounding up,
 // and that discounted price is also the sell value - Gold page). A def may
 // override with a flat `sellValue` (Bunch of Coins sells for 5g flat).
