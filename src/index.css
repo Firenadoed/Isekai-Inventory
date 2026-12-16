@@ -202,6 +202,22 @@ body {
   text-shadow: 0 1px 2px #0008;
 }
 .chara-bob { animation: charaBob 2.2s ease-in-out infinite; filter: drop-shadow(0 6px 6px #0007); }
+/* Animated character idle strips (public/assets/characters/): the strip is
+   frames*100% wide relative to one frame; steps() jumps frame-to-frame.
+   --char-h is the displayed frame height, --char-aspect is frameW/frameH. */
+.char-sprite {
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  width: calc(var(--char-h) * var(--char-aspect));
+  height: var(--char-h);
+  background-size: calc(var(--char-frames) * var(--char-h) * var(--char-aspect)) var(--char-h);
+  animation-name: charSprite;
+  animation-timing-function: steps(var(--char-frames));
+  animation-iteration-count: infinite;
+}
+@keyframes charSprite {
+  to { background-position-x: calc(-1 * var(--char-frames) * var(--char-h) * var(--char-aspect)); }
+}
 @keyframes charaBob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 /* Attacker lunge (toward the opponent) + target hit flash/shake, driven by
    remounting on the latest attack/floater id in App.tsx. Transforms/opacity
@@ -267,7 +283,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .fx-sprite, .attack-trail { animation: none !important; }
   .chara-bob, .chara-lunge-p, .chara-lunge-e, .chara-hurt-p, .chara-hurt-e,
-  .floater, .placed-item.attacking, .attack-projectile, .impact-slash { animation: none !important; }
+  .floater, .placed-item.attacking, .attack-projectile, .impact-slash, .char-sprite { animation: none !important; }
   .hp-fill, .hp-ghost { transition: none !important; }
 }
 

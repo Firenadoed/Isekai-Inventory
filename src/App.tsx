@@ -24,6 +24,9 @@ import { createBattle, tickBattle, TICK } from "./game/battle.ts";
 import { playSfx, playAttackSwing, playAttackImpact, isSoundMuted, setSoundMuted, getSoundVolumes, setSoundVolumes, initMusic, playCountdownTick } from "./game/sounds.ts";
 import type { SoundVolumes } from "./game/sounds.ts";
 import { SettingsPanel } from "./components/SettingsPanel.tsx";
+import { CharacterSelectPanel } from "./components/CharacterSelectPanel.tsx";
+import { CharSprite } from "./components/CharSprite.tsx";
+import { CHARACTERS, characterById, loadSelectedCharacterId, saveSelectedCharacterId, enemyCharacterForName } from "./game/characters.ts";
 import { travelMsForSpeed } from "./game/effects.ts";
 import { useWindowPointerTracking } from "./lib/hooks/useWindowPointerTracking.ts";
 import { useDocumentKeydown } from "./lib/hooks/useDocumentKeydown.ts";
@@ -724,6 +727,14 @@ export default function App() {
   const [ghostName, setGhostName] = useState("You");
   // Account session (Supabase Auth): login gates ranked Live 1v1 / Arena
   // when online is configured; solo modes stay guest-friendly.
+  const [selectedCharId, setSelectedCharId] = useState<string>(() => loadSelectedCharacterId());
+  const [charSelectOpen, setCharSelectOpen] = useState(false);
+  const selectedChar = characterById(selectedCharId);
+  const chooseCharacter = (id: string): void => {
+    setSelectedCharId(characterById(id).id);
+    saveSelectedCharacterId(id);
+    playSfx("confirm", { volume: 0.4 });
+  };
   const [authOpen, setAuthOpen] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [leaderboardRows, setLeaderboardRows] = useState<Profile[]>([]);
@@ -1821,6 +1832,13 @@ export default function App() {
     };
     const playerAction = fighterAction("player");
     const enemyAction = fighterAction("enemy");
+    // Hero sprites: your selected character fights for you (in canonical
+    // guest-PvP orientation the boards swap, so the knight stands in for
+    // the host side and your hero appears on the enemy side). Named
+    // humanoid opponents get their matching roster sprite; true monsters
+    // keep their monster art via EnemyAvatar.
+    const battlePlayerChar = isLivePvp && matchUi?.role === "guest" ? CHARACTERS[0] : selectedChar;
+    const battleEnemyChar = isLivePvp && matchUi?.role === "guest" ? selectedChar : enemyCharacterForName(opponent.name);
     const animPlayState = battlePaused || battle.over ? "paused" : "running";
     return (
     <div className="min-h-screen">
@@ -1871,7 +1889,7 @@ export default function App() {
           <div ref={playerCharRef} className="absolute z-20 text-center" style={{ left: "7%", bottom: "23%", width: 158 }}>
             <span className="block leading-none chara-bob" style={{ animationDuration: `${2.2 / battleSpeed}s`, animationPlayState: animPlayState }}>
               <span key={playerAction.key} className={`block ${playerAction.cls}`} style={playerAction.cls ? { animationDuration: `${0.45 / battleSpeed}s`, animationPlayState: animPlayState } : undefined}>
-                <img src="/assets/knight.png" alt="Your knight" className="h-40 w-40 object-contain mx-auto drop-shadow-[0_5px_6px_rgba(0,0,0,0.45)]" />
+                <CharSprite char={battlePlayerChar} height={160} speed={battleSpeed} paused={battlePaused || battle.over} className="mx-auto drop-shadow-[0_5px_6px_rgba(0,0,0,0.45)]" />
               </span>
             </span>
             <div className="text-xl leading-none mt-1">{battle.player.weapons.slice(0, 3).map((w, i) => w.asset ? <img key={i} src={w.asset} alt={w.label} title={w.label} draggable={false} className="inline-block h-6 w-6 object-contain mx-0.5" /> : w.icon ? <span key={i} className="icon-mono mx-0.5">{w.icon}</span> : null)}</div>
@@ -1879,7 +1897,9 @@ export default function App() {
           <div ref={enemyCharRef} className="absolute z-20 text-center" style={{ right: "7%", bottom: "23%", width: 158 }}>
             <span className="block leading-none chara-bob" style={{ animationDuration: `${2.2 / battleSpeed}s`, animationPlayState: animPlayState }}>
               <span key={enemyAction.key} className={`block ${enemyAction.cls}`} style={enemyAction.cls ? { animationDuration: `${0.45 / battleSpeed}s`, animationPlayState: animPlayState } : undefined}>
-                <EnemyAvatar opponent={opponent} size={136} />
+                {battleEnemyChar
+                  ? <CharSprite char={battleEnemyChar} height={136} speed={battleSpeed} paused={battlePaused || battle.over} flip className="mx-auto drop-shadow-[0_5px_6px_rgba(0,0,0,0.45)]" />
+                  : <EnemyAvatar opponent={opponent} size={136} />}
               </span>
             </span>
             <div className="text-xl leading-none mt-1">{battle.enemy.weapons.slice(0, 3).map((w, i) => w.asset ? <img key={i} src={w.asset} alt={w.label} title={w.label} draggable={false} className="inline-block h-6 w-6 object-contain mx-0.5" /> : w.icon ? <span key={i} className="icon-mono mx-0.5">{w.icon}</span> : null)}</div>
@@ -2084,6 +2104,9 @@ export default function App() {
               <input value={ghostName} onChange={(e) => setGhostName(e.target.value)} aria-label="Character name"
                 className="w-32 bg-transparent border-b-2 border-dashed border-[#241B35]/50 font-bold text-right outline-none focus:border-[#FF7EB6]" />
             </div>
+            <div className="flex justify-between items-center gap-2"><span>Hero:</span>
+              <button type="button" onClick={() => setCharSelectOpen(true)} className="font-bold text-[#9B6BFF] underline decoration-dotted underline-offset-2 hover:text-[#FF7EB6]">{selectedChar.name} — change</button>
+            </div>
             <div className="flex justify-between"><span>Class:</span><b className="text-[#1E7A46]">Wanderer</b></div>
             <div className="flex justify-between"><span>Gold:</span><b className="inline-flex items-center gap-1.5">{gold}<span className="inline-block w-3 h-3 rounded-full bg-[#FFC94D] border border-[#8a6d1f]" aria-hidden="true" /></b></div>
             <div className="flex justify-between"><span>Health:</span><b>{PLAYER_MAX_HP}</b></div>
@@ -2124,6 +2147,9 @@ export default function App() {
             onVolume={changeVolume} onToggleMute={toggleSound}
             onLogin={() => setAuthOpen(true)} onLogout={() => void signOut()}
             onClose={() => setSettingsOpen(false)} />
+        )}
+        {charSelectOpen && (
+          <CharacterSelectPanel selectedId={selectedCharId} onSelect={chooseCharacter} onClose={() => setCharSelectOpen(false)} />
         )}
         {authOpen && (
           <AuthPanel profile={auth.profile} email={auth.email}
@@ -2206,7 +2232,9 @@ export default function App() {
           <div className="flex gap-3 items-start">
             {/* character portrait + stats beside the bag grid */}
             <div className="relative z-10 flex flex-col items-center gap-2 shrink-0 select-none">
-              <img src="/assets/knight.png" alt="Your knight, the pink-haired Wanderer" draggable={false} className="h-28 w-auto object-contain drop-shadow-[0_5px_6px_rgba(0,0,0,0.5)]" />
+              <button type="button" onClick={() => setCharSelectOpen(true)} title={`Hero: ${selectedChar.name} — click to change`} aria-label="Change character" className="leading-none hover:scale-105 transition-transform drop-shadow-[0_5px_6px_rgba(0,0,0,0.5)]">
+                <CharSprite char={selectedChar} height={112} />
+              </button>
               <div className="plate p-3 text-sm font-semibold space-y-0.5 w-[168px]">
                 <p className="font-black text-base leading-tight">{ghostName || "Wanderer"}</p>
                 <p>Class: <b className="text-[#1E7A46]">Wanderer</b></p>
@@ -2664,6 +2692,9 @@ export default function App() {
           onVolume={changeVolume} onToggleMute={toggleSound}
           onLogin={() => setAuthOpen(true)} onLogout={() => void signOut()}
           onClose={() => setSettingsOpen(false)} />
+      )}
+      {charSelectOpen && (
+        <CharacterSelectPanel selectedId={selectedCharId} onSelect={chooseCharacter} onClose={() => setCharSelectOpen(false)} />
       )}
       {authOpen && (
         <AuthPanel profile={auth.profile} email={auth.email}

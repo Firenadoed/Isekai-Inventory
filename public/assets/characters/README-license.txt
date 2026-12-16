@@ -1,0 +1,37 @@
+Playable character sprite strips (10 main characters)
+======================================================
+Each strip is a horizontal idle-animation strip cropped/stitched from the
+source art listed below (no gameplay frames changed; demon/golem-style
+backgrounds were chroma-keyed to transparency where noted, and the magic
+girl's hair was recolored red -> pink). Full source pages on OpenGameArt.org.
+
+knight.png        "Red Crusader" idle frames, by overcrafted
+                  https://opengameart.org/content/chibi-crusader-knight
+                  Licence: CC0 1.0. Frames downscaled to 72px tall.
+mahou-shoujo.png  "Magic Girl" idle strip (8 frames), by CatOnKeyboard
+                  https://opengameart.org/content/15-pixel-art-magic-girl-idle-walk
+                  Licence: CC-BY 4.0. Hair recolored red -> pink.
+demon.png         "Icy Demon" bottom-row frames (3), by Umz
+                  https://opengameart.org/content/icy-demon-animated-classic-hero-edit
+                  Licence: CC0 1.0. Background keyed out.
+witch.png         "Animated Sorcerer Witch" strip frames 1-4, by Vander96
+                  https://opengameart.org/content/animated-sorcerer-witch
+                  Licence: CC-BY 3.0.
+skeleton.png      "Skeleton Guy [Animated]" row 1 frames, by Disthron
+                  https://opengameart.org/content/skeleton-guy-animated
+                  Licence: CC0 1.0. Magenta background keyed out.
+golem.png         "Walking Ice Golem" strip (4 frames), by tautomer
+                  https://opengameart.org/content/walking-ice-golem-48px
+                  Licence: CC0 1.0.
+dragon.png        "Dragon - Fully Animated" Idle frames 1-4, by Cethiel
+                  https://opengameart.org/content/dragon-fully-animated
+                  Licence: CC0 1.0. Frames downscaled to 96px tall.
+ninja.png         "Ninja [Animated]" sheet row 1, by morgan3d
+                  https://opengameart.org/content/ninja-animated
+                  Licence: CC0 1.0. Green background keyed out.
+samurai.png       "Samurai [Animated]" 1x idle frames, by DezrasDragons
+                  https://opengameart.org/content/samurai-animated
+                  Licence: CC0 1.0.
+robot.png         "Animated Robot" sheet row 1 (4 frames), by Amon
+                  https://opengameart.org/content/animated-robot
+                  Licence: CC0 1.0.
