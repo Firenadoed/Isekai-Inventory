@@ -16,7 +16,7 @@ import {
   COLS, ROWS, defById, dimsOf, cellsOf, canPlace, maskOf,
   weaponStats, placedWeapons, countDef, makeShop, makeMonster, sellPriceOf, PLAYER_MAX_HP,
   goldForRound, rerollCostForCount, rerollShopSlots, shopHasRerollableSlot, carryReservedShop, priceForSlot, resolveBuyPrice, hasFirstBuyFree, shopEnteredEffects,
-  RECIPES, canMerge, applyRecipe, readyPlacedRecipes, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
+  RECIPES, canMerge, applyRecipe, readyPlacedRecipes, startingBackpack, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
 } from "./game/items.ts";
 import { createBattle, tickBattle, TICK } from "./game/battle.ts";
 import { playSfx, playAttackSwing, playAttackImpact, isSoundMuted, setSoundMuted } from "./game/sounds.ts";
@@ -359,8 +359,8 @@ export default function App() {
   const [lives, setLives] = useState(5);
   const [wins, setWins] = useState(0);
   const [phase, setPhase] = useState("shop"); // shop | battle | result
-  const [placed, setPlaced] = useState<PlacedItem[]>([]);
-  const [stash, setStash] = useState<StashItem[]>([]);
+  const [placed, setPlaced] = useState<PlacedItem[]>(() => startingBackpack(0).placed); // starter dagger, always in the bag
+  const [stash, setStash] = useState<StashItem[]>(() => startingBackpack(0).stash);
   const [shop, setShop] = useState<ShopSlot[]>(makeShop);
   const [held, setHeld] = useState<HeldItem | null>(null);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
@@ -700,9 +700,10 @@ export default function App() {
       setShop(makeShop());
       setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
       setLives(5); setWins(0); setRound(1); setGold(goldForRound(1));
-      setPlaced([]); setStash([]); setHeld(null);
+      const start = startingBackpack(uidRef.current++);
+      setPlaced(start.placed); setStash(start.stash); setHeld(null);
       setOpponent(makeMonster(1)); setMode("monster");
-      setNotice("New run started. Good luck!");
+      setNotice("New run started — your starter dagger is in the bag. Good luck!");
       return;
     }
     const next = round + 1;
@@ -777,7 +778,7 @@ export default function App() {
           <button type="button" onClick={() => setGuideOpen(false)} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold text-sm">Close</button>
         </div>
         <ul className="space-y-2.5 text-sm leading-snug text-[#FFF1CF]">
-          <li><b>Shop:</b> 3 items. Reroll replaces every non-reserved item — unwanted items and sold slots both refresh (1g x4, then 2g). Reserve an item to keep it through rerolls and into next round. Sales are half price (rounded up).</li>
+          <li><b>Shop:</b> 3 items. Reroll replaces every non-reserved item — unwanted items and sold slots both refresh (1g x4, then 2g). Reserve an item to keep it through rerolls and into next round. Sales are half price (rounded up). You always start each run with a Rule Breaker dagger already in your bag.</li>
           <li><b>Bag:</b> Drag or click-place. Rotate a held item any way you like: R clockwise, Shift+R/Q counter-clockwise, right-click (Alt+right-click back), or the ↺/↻ buttons — L-shaped items have all 4 orientations. Esc puts back. Drag a placed item onto the Stash to un-place it back into your inventory.</li>
           <li><b>Synergies:</b> Neighbours matter. Hold a gem over a weapon to socket it; click its chip to unsocket.</li>
           <li><b>Star patterns:</b> Teal = affected, purple = in range only, blue = socket target.</li>

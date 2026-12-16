@@ -20,7 +20,9 @@ star-cream parchment UI. Full palette in `COLOR_SCHEME.md`; tokens live in
 
 ## How to play
 
-1. **Shop** — you start with 13 gold. Each round you receive gold by round
+1. **Shop** — you start with 13 gold and a Rule Breaker dagger already placed
+   in your bag (every new run; Bare Hands only if you remove it). Each round
+   you receive gold by round
    (r1 13, r2 13, r3 15, r4 10, r5 11, r6 11, r7 12, r8 22, r9 13, r10 18,
    r11-12 14, r13-14 15, r15-18 16; capped at 16 after r18). Unspent gold
    carries over; there is no interest and no win bonus. The shop offers 3

@@ -878,6 +878,13 @@ export function triggerInstancesForPlaced(placed: PlacedItem[]): TriggerInstance
 
 export const placedWeapons = (placed: PlacedItem[]): PlacedItem[] =>
   placed.filter((p) => defById(p.defId).type === "weapon");
+
+/** Every run starts with a weak dagger (Rule Breaker) already placed, so the
+ *  player never has to fight weaponless (the Bare Hands fallback in battle.ts
+ *  only applies if the dagger is sold/moved to the stash). */
+export function startingBackpack(uid: any = 0): { placed: PlacedItem[]; stash: StashItem[] } {
+  return { placed: [{ uid, defId: "dagger", x: 0, y: 0, rot: 0 }], stash: [] };
+}
 export const countDef = (placed: PlacedItem[], id: string): number => placed.filter((p) => p.defId === id).length;
 
 export function randomShopDef(): string {
