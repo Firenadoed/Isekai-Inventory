@@ -113,6 +113,7 @@ export const SFX = {
   pickup: `${RPG}/cloth2.ogg`,
   stash: `${RPG}/handleSmallLeather.ogg`,
   click: `${IFACE}/click_001.ogg`,
+  tick: `${IFACE}/tick_001.ogg`,
   confirm: `${IFACE}/confirmation_001.ogg`,
   back: `${IFACE}/back_001.ogg`,
   socket: `${RPG}/metalClick.ogg`,
@@ -140,6 +141,14 @@ export function playSfx(name: SfxName, opts: PlayOpts = {}): void {
   if (!src) return;
   const channel: SoundChannel = name === "battleStart" || name === "death" || name === "win" ? "battle" : "ui";
   playSound(src, { volume: name === "battleStart" ? 0.35 : 0.5, channel, ...opts });
+}
+
+/** Prep countdown tick for the final 10 seconds; pitch/volume rise as time runs out. */
+export function playCountdownTick(secondsLeft: number): void {
+  const s = Math.floor(secondsLeft);
+  if (s < 1 || s > 10) return;
+  const urgency = (10 - s) / 9; // 0 at 10s left -> 1 at 1s left
+  playSound(SFX.tick, { volume: 0.35 + 0.3 * urgency, rate: 1 + 0.45 * urgency, throttleMs: 0, channel: "ui" });
 }
 
 // Per-weapon attack sounds from an attack event ({wid, tags, effectKind,

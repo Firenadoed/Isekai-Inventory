@@ -21,7 +21,7 @@ import {
   RECIPES, canMerge, applyRecipe, readyPlacedRecipes, startingBackpack, combatantFromPlaced, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
 } from "./game/items.ts";
 import { createBattle, tickBattle, TICK } from "./game/battle.ts";
-import { playSfx, playAttackSwing, playAttackImpact, isSoundMuted, setSoundMuted, getSoundVolumes, setSoundVolumes, initMusic } from "./game/sounds.ts";
+import { playSfx, playAttackSwing, playAttackImpact, isSoundMuted, setSoundMuted, getSoundVolumes, setSoundVolumes, initMusic, playCountdownTick } from "./game/sounds.ts";
 import type { SoundVolumes } from "./game/sounds.ts";
 import { SettingsPanel } from "./components/SettingsPanel.tsx";
 import { travelMsForSpeed } from "./game/effects.ts";
@@ -1377,17 +1377,20 @@ export default function App() {
   // Solo prep countdown (50s): auto-start the battle at zero. Pauses while
   // an item is in hand so placing never races the timer.
   useInterval(screen === "game" && phase === "shop" && !isLiveMode && !held, () => {
+    playCountdownTick(prepSeconds);
     if (prepSeconds <= 1) startBattle();
     else setPrepSeconds((s) => s - 1);
   }, 1000);
   // Live prep countdown: auto-lock when it runs out.
   useInterval(mode === "live" && matchUi?.phase === "prep" && !matchUi.myLocked, () => {
+    playCountdownTick(prepSeconds);
     if (prepSeconds <= 1) lockLiveBuild();
     else setPrepSeconds((s) => s - 1);
   }, 1000);
   // Live result timeout: advance without the peer's result after the grace period.
   // Live Arena prep countdown: auto-lock when it runs out.
   useInterval(mode === "arena" && arenaUi?.phase === "prep" && !!arenaUi.localId && arenaUi.players[arenaUi.localId]?.alive === true && arenaUi.players[arenaUi.localId]?.lockedRound !== arenaUi.round, () => {
+    playCountdownTick(prepSeconds);
     if (prepSeconds <= 1) lockArenaBuild();
     else setPrepSeconds((s) => s - 1);
   }, 1000);
