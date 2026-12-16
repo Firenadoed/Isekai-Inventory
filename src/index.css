@@ -80,14 +80,41 @@ body {
 .bp-cell.star-hit { background: #3ee6d266; box-shadow: inset 0 0 0 2px #3ee6d2; }
 .bp-cell.star-miss { background: #a06bff55; box-shadow: inset 0 0 0 2px #a06bff; }
 .bp-cell.socketing { background: #57b8ff66; box-shadow: inset 0 0 0 3px #57b8ff; }
-.placed-item .item-img, .item-img { height: 1.5em; width: auto; display: inline-block; vertical-align: middle; }
-.socket-chips { display: flex; gap: 2px; justify-content: center; flex-wrap: wrap; margin-top: 1px; }
+.item-img { height: 1.5em; width: auto; display: inline-block; vertical-align: middle; }
+/* In the backpack the sprite IS the item: it fills the placed footprint
+   instead of sitting small inside a filled rarity box. */
+.placed-item .item-img, .placed-item-asset .item-img {
+  flex: 1 1 auto; min-height: 0; width: 100%; height: 100%;
+  object-fit: contain; padding: 2px; pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(36, 27, 53, .45));
+}
+.placed-item.rarity-common, .placed-item.rarity-rare, .placed-item.rarity-epic,
+.placed-item.rarity-legendary, .placed-item.rarity-godly { background: transparent; }
+.placed-item.rarity-common { border-color: #d9d2c3b3; }
+.placed-item.rarity-rare { border-color: #57b8ffb3; }
+.placed-item.rarity-epic { border-color: #a06bffb3; }
+.placed-item.rarity-legendary { border-color: #ffc94db3; }
+.placed-item.rarity-godly { border-color: #ff7eb6b3; }
+/* Spanning sprite layer for L-shaped (masked) items: one image over the
+   whole footprint, click/drag stays on the per-cell divs underneath. */
+.placed-item-asset {
+  position: absolute; z-index: 3; display: flex; padding: 1px;
+  pointer-events: none; user-select: none;
+}
+.placed-item-asset .socket-chips { pointer-events: auto; }
+.socket-chips { display: flex; gap: 2px; justify-content: center; flex-wrap: wrap; }
+.placed-item .socket-chips, .placed-item-asset .socket-chips {
+  position: absolute; left: 0; right: 0; bottom: 1px; z-index: 4;
+}
 .socket-chip {
   font-size: .62rem; line-height: 1; padding: 1px 3px; border-radius: 999px;
   background: #17102ecc; color: #4de8d8; border: 1px solid #57b8ff; cursor: pointer;
 }
 .socket-chip:hover { background: #ff5277; color: #fff; }
 .socket-dots { display: block; font-size: .6rem; line-height: 1; }
+.placed-item .socket-dots, .placed-item-asset .socket-dots {
+  position: absolute; left: 0; right: 0; bottom: 1px; text-align: center;
+}
 .placed-item {
   position: absolute;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -263,29 +290,34 @@ body {
 }
 .stash-item { background: transparent; border: none; }
 .stash-item:hover { transform: translateY(-3px); }
+/* Stash as a drag-drop target (drag a placed item back here to un-place it) */
+.stash-drop-ready { box-shadow: inset 0 0 0 2px #57b8ff66; }
+.stash-drop-active { background: #57b8ff26; box-shadow: inset 0 0 0 2px #57b8ff; }
 
 /* WWM-style prep format: far-left vertical Shop column, dark Bag tiles, tooltip, recipe drawer */
 .shop-column { width: 208px; flex-shrink: 0; }
-.shop-list { display: flex; flex-direction: column; gap: 10px; }
+.shop-list { display: grid; grid-auto-rows: 1fr; gap: 10px; }
 .shop-card {
-  position: relative; min-height: 116px; padding: 8px 8px 28px; text-align: center;
+  position: relative; min-height: 116px; padding: 8px 8px 10px; text-align: center;
+  display: flex; flex-direction: column;
   background: rgba(23,16,46,.88); border: 2px solid #8B7BB8; border-radius: 10px;
   box-shadow: 0 8px 16px #000a;
 }
 .shop-card:hover { border-color: #FFC94D; }
 .shop-card-icon img { height: 44px; width: auto; max-width: 72px; object-fit: contain; margin: 0 auto; }
 .price-tag-shop {
-  position: absolute; left: 8px; bottom: 8px; transform: rotate(-4deg);
+  align-self: flex-start; margin-top: auto; transform: rotate(-4deg);
   background: linear-gradient(180deg, #FFE39A, #FFC94D); color: #241B35;
   border: 2px solid #241B35; border-radius: 6px; padding: 2px 9px;
   font-weight: 900; font-size: 13px; box-shadow: 0 3px 0 #241B35; cursor: pointer;
 }
+.price-tag-shop s { text-decoration: line-through; text-decoration-thickness: 2px; opacity: .6; }
 .price-tag-shop:hover:not(:disabled) { transform: rotate(-4deg) scale(1.08); }
 .price-tag-shop:disabled { opacity: .75; cursor: not-allowed; }
 .price-tag-shop.sold { background: #9A8FB5; cursor: default; }
 .shop-info-i {
   position: absolute; right: 8px; bottom: 8px; width: 20px; height: 20px;
-  border: 1.5px solid #9A8FB5; border-radius: 999px; color: #9A8FB5;
+  border: 1.5px solid #CFC6EC; border-radius: 999px; color: #CFC6EC;
   font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center;
 }
 .item-tooltip {
@@ -305,26 +337,28 @@ body {
 
 /* WWM-style prep layout: far-left vertical Shop column + Bag tiles + tooltip */
 .shop-column { width: 200px; flex-shrink: 0; }
-.shop-list { display: flex; flex-direction: column; gap: 10px; }
+.shop-list { display: grid; grid-auto-rows: 1fr; gap: 10px; }
 .shop-card {
-  position: relative; min-height: 132px; padding: 10px 10px 30px; text-align: center;
+  position: relative; min-height: 132px; padding: 10px 10px 10px; text-align: center;
+  display: flex; flex-direction: column;
   background: rgba(23,16,46,.86); border: 2px solid #8B7BB8; border-radius: 10px;
   box-shadow: 0 8px 16px #000a;
 }
 .shop-card:hover { border-color: #FFC94D; }
 .shop-card-icon img { height: 56px; width: auto; max-width: 76px; object-fit: contain; margin: 0 auto; }
 .price-tag-shop {
-  position: absolute; left: 8px; bottom: 8px; transform: rotate(-4deg);
+  align-self: flex-start; margin-top: auto; transform: rotate(-4deg);
   background: linear-gradient(180deg, #FFE39A, #FFC94D); color: #241B35;
   border: 2px solid #241B35; border-radius: 6px; padding: 2px 9px;
   font-weight: 900; font-size: 13px; box-shadow: 0 3px 0 #241B35; cursor: pointer;
 }
+.price-tag-shop s { text-decoration: line-through; text-decoration-thickness: 2px; opacity: .6; }
 .price-tag-shop:hover:not(:disabled) { transform: rotate(-4deg) scale(1.08); }
 .price-tag-shop:disabled { opacity: .75; cursor: not-allowed; }
 .price-tag-shop.sold { background: #9A8FB5; cursor: default; }
 .shop-info-i {
   position: absolute; right: 8px; bottom: 8px; width: 20px; height: 20px;
-  border: 1.5px solid #9A8FB5; border-radius: 999px; color: #9A8FB5;
+  border: 1.5px solid #CFC6EC; border-radius: 999px; color: #CFC6EC;
   font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center;
 }
 .item-tooltip {

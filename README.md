@@ -27,8 +27,9 @@ star-cream parchment UI. Full palette in `COLOR_SCHEME.md`; tokens live in
    items (the original game offers 5): click Reserve on a card to lock it
    through rerolls and into the next round (buying clears the reserve), and
    about 1 in 10 items is on Sale at half price rounded up (the original
-   price is struck through). Reroll replaces sold slots only: 1g for the
-   first four rerolls of a round, then 2g.
+   price is struck through). Reroll replaces every non-reserved slot (sold
+   slots refill, unwanted unsold items are replaced — Reserve is how you keep
+   a liked item): 1g for the first four rerolls of a round, then 2g.
 2. **Backpack** — click a stash item to pick it up, click a highlighted cell to
    place it on the 6×4 grid. `R` rotates, `Esc` puts it back. Click a placed
    item to move it; sell the held item for half its price rounded up
@@ -43,9 +44,12 @@ star-cream parchment UI. Full palette in `COLOR_SCHEME.md`; tokens live in
    it onto a placed weapon with a free  socket to socket it (host-only
    effects; click a socketed chip's  to unsocket back to the stash). Loose
    gems also work as backpack supports (see below).
-5. **Recipes** — the Recipe Book (shop column) merges components you own
-   (stash + backpack) into a new item, which lands in your stash. Components
-   are consumed; catalysts are shown but kept.
+5. **Recipes** — when every piece of a recipe is placed on your board, the
+   game asks if you want to combine now; answer **Later** and merge whenever
+   you like from the Recipe Book (top bar, badged with the number of recipes
+   you can currently merge). Merging consumes components you own
+   (stash + backpack) and lands the result in your stash. Catalysts are shown
+   but kept.
 6. **Battle** — pick a ** Monster** or a ** Random ghost build**, then Start
    Battle and watch your build fight. Win rounds to climb; lose and you lose a
    life (5 lives). Enemy HP/damage scale per round. Attacks are animated per
@@ -217,15 +221,24 @@ back to the stash. Socketed effects apply to that host only:
 |  Raiden Topaz | host cooldown ×0.85, +5% Accuracy (per topaz) | adjacent weapons +5% Accuracy |
 |  Frost Sapphire | host applies 1 Cold on hit | adjacent weapons +10% Crit |
 
-**Recipes** (`RECIPES` in `src/game/items.js`; open the Recipe Book panel):
-+ → Muramasa, Storm Blade · + → Fruit Platter (poison + Regen) ·
-+ → Sandai Kitetsu (+25% Crit) · + → Ryujin Jakka (spend 4 Mana,
-+3 dmg per Mana) · + → Searing Pan (+1/Food and poison on hit) ·
-+ → Eggscalibur (food scaling) · + → Monokuma ·
-War Scythe+ → Reaper's Death Scythe · + → Sode no Shirayuki. Merge
-consumes one instance of each component from stash+backpack (socketed gems
-on a consumed placed item return to the stash) and puts the result in your
-stash. Recipe results are not sold in the shop, so components stay the draw;
+**Recipes** (`RECIPES` in `src/game/items.ts`; open the Recipe Book panel, or
+answer the combine prompt that appears when every piece is on your board —
+"Later" dismisses it and the Recipe Book stays available, badged with the
+mergeable count): sharpened/fused weapons (Sword+Whetstone → Muramasa,
+Sword+Sword → Excalibur, Sword+Ruby → Caladbolg II, Dagger+Ruby → Tobiume,
+Spear+Spear → Fangtian Huaji, Bow+Bow → Sacred Longbow, Club+Club → Iron
+Hammer), elemental gem infusions (Axe+Ruby → Sandai Kitetsu, Pan+Ruby →
+Searing Pan, Club+Ruby → Pyrebrand Torch, Spear+Sapphire → Sode no
+Shirayuki, Bow+Sapphire → Weisslogia, War Scythe+Ruby → Reaper's Death
+Scythe), magic (Wand+Crystal → Ryujin Jakka, Staff+Topaz → Vajra,
+Crystal+Crystal → Prismatic Orb, Crystal+Ruby → Corrupted Crystal),
+defense/potions (Shield+Ruby → Seirei Gem Aegis, Shield+Shield →
+Dragonscale Armor, Potion+Crystal → Prismal Elixir), and food
+(Banana+Carrot → Fruit Platter, Carrot+Carrot → Moonberry Cupcake,
+Pan+Amethyst Egg → Eggscalibur). Merge consumes one instance of each
+component from stash+backpack (socketed gems on a consumed placed item
+return to the stash) and puts the result in your stash. Recipe-book results
+marked recipeOnly are not sold in the shop, so components stay the draw;
 all components are drawn from their normal rarity tier (see Shop odds below),
 keeping every recipe a reachable plan.
 
@@ -251,7 +264,8 @@ random among that tier's defs, excluding `recipeOnly` results. A specific
 def's chance is therefore tierWeight/tierCount (e.g. one common ≈ 0.25% per
 slot, one epic ≈ 0.11% per slot): every tier and every def stays obtainable,
 and the odds do not shift as the pool grows. Reroll costs 1g for the
-first four rerolls of a round, then 2g, and replaces sold slots only; sell
+first four rerolls of a round, then 2g, and replaces every non-reserved slot
+(sold slots refill and unwanted unsold items are replaced); sell
 pays half price rounded up (so a sale item can be resold for exactly what
 you paid). Gold income is round-only per the table in step 1 above, with
 unspent gold carrying over and no interest.
