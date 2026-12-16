@@ -17,7 +17,7 @@ export const CHARACTERS: GameCharacter[] = [
   { id: "mahou-shoujo", name: "Mahou Shoujo", title: "Magic Girl", src: "/assets/characters/mahou-shoujo.png", frames: 8, frameW: 36, frameH: 44 },
   { id: "demon", name: "Demon", title: "Icy Demon", src: "/assets/characters/demon.png", frames: 3, frameW: 28, frameH: 28 },
   { id: "witch", name: "Witch", title: "Sorceress", src: "/assets/characters/witch.png", frames: 4, frameW: 56, frameH: 56 },
-  { id: "skeleton", name: "Skeleton", title: "Mr. Skelliton", src: "/assets/characters/skeleton.png", frames: 4, frameW: 19, frameH: 29 },
+  { id: "skeleton", name: "Skeleton", title: "Mr. Skelliton", src: "/assets/characters/skeleton.png", frames: 3, frameW: 32, frameH: 64 },
   { id: "golem", name: "Ice Golem", title: "Walking Ice Golem", src: "/assets/characters/golem.png", frames: 4, frameW: 48, frameH: 48 },
   { id: "dragon", name: "Dragon", title: "Ancient Wyrm", src: "/assets/characters/dragon.png", frames: 4, frameW: 156, frameH: 96 },
   { id: "ninja", name: "Ninja", title: "Shadow Ninja", src: "/assets/characters/ninja.png", frames: 4, frameW: 32, frameH: 32 },

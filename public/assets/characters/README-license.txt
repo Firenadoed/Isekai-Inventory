@@ -8,7 +8,8 @@ girl's hair was recolored red -> pink). Full source pages on OpenGameArt.org.
 knight.png        "Red Crusader" idle frames, by overcrafted
                   https://opengameart.org/content/chibi-crusader-knight
                   Licence: CC0 1.0. Frames downscaled to 72px tall.
-mahou-shoujo.png  "Magic Girl" idle strip (8 frames), by CatOnKeyboard
+mahou-shoujo.png  "Magic Girl" idle strip (8 frames, front-facing), by
+                  CatOnKeyboard
                   https://opengameart.org/content/15-pixel-art-magic-girl-idle-walk
                   Licence: CC-BY 4.0. Hair recolored red -> pink.
 demon.png         "Icy Demon" bottom-row frames (3), by Umz
@@ -17,9 +18,10 @@ demon.png         "Icy Demon" bottom-row frames (3), by Umz
 witch.png         "Animated Sorcerer Witch" strip frames 1-4, by Vander96
                   https://opengameart.org/content/animated-sorcerer-witch
                   Licence: CC-BY 3.0.
-skeleton.png      "Skeleton Guy [Animated]" row 1 frames, by Disthron
-                  https://opengameart.org/content/skeleton-guy-animated
-                  Licence: CC0 1.0. Magenta background keyed out.
+skeleton.png      "MV Platformer Skeleton" row 1 standing frames (3
+                  front-facing), by MoikMellah
+                  https://opengameart.org/content/mv-platformer-skeleton
+                  Licence: CC0 1.0. Front-facing standing idle.
 golem.png         "Walking Ice Golem" strip (4 frames), by tautomer
                   https://opengameart.org/content/walking-ice-golem-48px
                   Licence: CC0 1.0.
