@@ -5,7 +5,14 @@
 
 export const COLS = 9;
 export const ROWS = 7;
-export const PLAYER_MAX_HP = 30;
+export const PLAYER_MAX_HP = 25;
+
+/** Player max HP by round (rounds 1–18, 25 -> 350, clamped at 350 beyond). */
+export const HP_BY_ROUND = [25, 35, 45, 55, 65, 80, 95, 110, 130, 150, 175, 200, 225, 250, 275, 300, 325, 350];
+export function playerMaxHpForRound(round = 1): number {
+  const r = Math.max(1, Math.floor(round) || 1);
+  return HP_BY_ROUND[Math.min(r, HP_BY_ROUND.length) - 1];
+}
 
 /** Run lives pool (replaces the old 5 hearts): losing a battle deals
  *  TFT-style player damage to this pool — a round base amount plus a bonus
@@ -22,8 +29,11 @@ export function runBaseDamageForRound(round: number): number {
   return Math.min(30, 8 + (r - 4) * 2);
 }
 /** Total pool damage for a loss: round base + winner's remaining-HP bonus (max +10). */
-export function runLossDamage(round: number, winnerRemainingHp: number): number {
-  const bonus = Math.min(10, Math.floor(Math.max(0, winnerRemainingHp) / 3));
+export function runLossDamage(round: number, winnerRemainingHp: number, winnerMaxHp?: number): number {
+  const rem = Math.max(0, winnerRemainingHp);
+  const bonus = winnerMaxHp && winnerMaxHp > 0
+    ? Math.min(10, Math.round((rem / winnerMaxHp) * 10))
+    : Math.min(10, Math.floor(rem / Math.max(3, Math.round(playerMaxHpForRound(round) / 10))));
   return runBaseDamageForRound(round) + bonus;
 }
 /** Base-only damage (remaining-HP bonus unknown/zero). */
@@ -1713,8 +1723,8 @@ export function rollTradeOffer(
   return { wantDefId, giveDefId };
 }
 
-// Shop stays at 3 slots by user direction (wiki offers 5 - deliberate deviation).
-export const SHOP_SLOTS = 3;
+// Shop offers 5 slots (Backpack Battles standard).
+export const SHOP_SLOTS = 5;
 export const SALE_CHANCE = 0.1;
 const freshSlot = (drawFn: () => string, roll: () => number): ShopSlot => ({ defId: drawFn(), sold: false, reserved: false, sale: roll() < SALE_CHANCE });
 export function makeShop(drawFn: () => string = () => randomShopDef(1), roll: () => number = Math.random): ShopSlot[] {
@@ -2119,11 +2129,11 @@ export function makeMonster(round: number, rng: () => number = Math.random): Com
   // Per-variant stat flavour (§8n): hpMult 0.95-1.1 and dmgBonus -1..+1 keep
   // every variant inside its tier's existing HP/damage bands (boss entry has
   // neither, so boss scaling below is unchanged).
-  const flat0 = 2 + Math.floor(r * 0.9) + Math.floor(roll() * 3) + (entry.dmgBonus || 0);
-  const hp0 = Math.round((22 + r * 7 + Math.floor(roll() * 6)) * (entry.hpMult || 1));
-  // Boss scaling on top of the existing round formulas: tougher each cycle.
+  const flat0 = 2 + Math.floor(r * 1.1) + Math.floor(roll() * 3) + (entry.dmgBonus || 0);
+  const hp0 = Math.round((playerMaxHpForRound(r) * 0.92 + Math.floor(roll() * 6)) * (entry.hpMult || 1));
+  // Boss scaling on top of the round formulas: tougher each cycle.
   const flat = isBossRound ? flat0 + 2 + cycle * 2 : flat0;
-  const maxHp = isBossRound ? Math.round(hp0 * 1.8) + cycle * 15 : hp0;
+  const maxHp = isBossRound ? Math.round(hp0 * 1.45) + cycle * 20 : hp0;
   const name = isBossRound && cycle > 1 ? `${entry.name} ${cycle}` : entry.name;
   return {
     kind: "monster",

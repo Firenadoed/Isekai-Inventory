@@ -19,7 +19,7 @@ import {
   COLS, ROWS, ITEM_DEFS, defById, dimsOf, cellsOf, canPlace, maskOf,
   isBagDef, placedBags, placedItems, bagCellsOf, itemsInsideBag, canPlaceBagWithCarried, rotateCarriedWithBag,
   shopOddsForRound, drawShopDefForRound, upgradeShopSlots, rollTradeOffer, tradeChanceForPlaced, RARITY_ORDER,
-  weaponStats, placedWeapons, countDef, makeShop, makeMonster, randomShopDef, sellPriceOf, PLAYER_MAX_HP,
+  weaponStats, placedWeapons, countDef, makeShop, makeMonster, randomShopDef, sellPriceOf, playerMaxHpForRound,
   goldForRound, rerollCostForCount, rerollShopSlots, shopHasRerollableSlot, carryReservedShop, priceForSlot, resolveBuyPrice, hasFirstBuyFree, shopEnteredEffects, RUN_MAX_HP, RUN_WIN_HEAL, runLossDamage,
   RECIPES, canMerge, applyRecipe, readyPlacedRecipes, startingBackpack, combatantFromPlaced, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
 } from "./game/items.ts";
@@ -37,8 +37,6 @@ import { useInterval } from "./lib/hooks/useInterval.ts";
 import { useTimeout } from "./lib/hooks/useTimeout.ts";
 import { BattleStatPlate } from "./components/BattleStatPlate.tsx";
 import { BattleResultCard } from "./components/BattleResultCard.tsx";
-import { GameIcon } from "./components/GameIcons.tsx";
-import { PrepBuildSummary } from "./components/PrepBuildSummary.tsx";
 import AttackEffects from "./components/AttackEffects.tsx";
 import { fetchRandomGhost, saveGhost, saveMatchResult, supabaseConfigured } from "./game/ghosts.ts";
 import { LiveMatchSession, generateRoomCode, normalizeRoomCode, isValidRoomCode, roundKind, seedForPvP, seedForMonsterBattle, monsterForLiveRound, PREP_SECONDS, SOLO_PREP_SECONDS, normalizePrepSeconds, RESULT_TIMEOUT_MS } from "./game/liveMatch.ts";
@@ -919,9 +917,7 @@ export default function App() {
   const uidRef = useRef(1);
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null); // {x,y} client coords while dragging an item
   const [dragOverStash, setDragOverStash] = useState(false); // dragging over the stash drop target
-  const [dragOverSell, setDragOverSell] = useState(false); // dragging over the sell drop target
   const [dragOverTrade, setDragOverTrade] = useState(false); // dragging over Truck-kun's Trade Offer box
-  const [hoveredBoardUid, setHoveredBoardUid] = useState<string | null>(null); // hovered placed item uid for synergy highlights
   const stashDropAtRef = useRef(0); // timestamp of a drag-drop onto the stash (guards the trailing click)
   const dragRef = useRef<{ pointerId: number | null; startX: number; startY: number; moved: boolean }>({ pointerId: null, startX: 0, startY: 0, moved: false });
   const inBattle = phase === "battle";
@@ -972,7 +968,7 @@ export default function App() {
     if (!held) return;
     const h = held;
     const hdef = defById(h.defId);
-    setHeld(null); setHover(null); setDragOverStash(false); setDragOverSell(false); setDragOverTrade(false);
+    setHeld(null); setHover(null); setDragOverStash(false); setDragOverTrade(false);
     if (isBagDef(hdef)) {
       const carriedOrig = h.from?.carried ?? h.carried ?? [];
       if (h.from && canPlaceBagWithCarried(placed, h.defId, h.from.rot, h.from.x, h.from.y, carriedOrig)) {
@@ -1009,7 +1005,7 @@ export default function App() {
     }
     const sockets = h.sockets || h.from?.sockets;
     const carried = h.carried || [];
-    setHeld(null); setHover(null); setDragOverStash(false); setDragOverSell(false); setDragOverTrade(false);
+    setHeld(null); setHover(null); setDragOverStash(false); setDragOverTrade(false);
     setStash([
       ...stash,
       { uid: h.uid, defId: h.defId, rot: h.from ? h.from.rot : h.rot, ...(sockets?.length ? { sockets: [...sockets] } : {}) },
@@ -1039,7 +1035,7 @@ export default function App() {
       uid: c.item.uid, defId: c.item.defId, rot: c.item.rot,
       ...(c.item.sockets?.length ? { sockets: [...c.item.sockets] } : {}),
     }));
-    setHeld(null); setHover(null); setDragOverStash(false); setDragOverSell(false); setDragOverTrade(false);
+    setHeld(null); setHover(null); setDragOverStash(false); setDragOverTrade(false);
     setStash([
       ...stash,
       ...returnedGems,
@@ -1091,7 +1087,7 @@ export default function App() {
     if (extraToStash.length) setStash((prev) => [...prev, ...extraToStash]);
     setGold(gold + sellPriceOf(hdef));
     playSfx("sell");
-    setHeld(null); setHover(null); setDragOverStash(false); setDragOverSell(false); setDragOverTrade(false);
+    setHeld(null); setHover(null); setDragOverStash(false); setDragOverTrade(false);
   };
   const rotateHeld = (dir = 1): void => {
     if (!held || inBattle) return;
@@ -1159,7 +1155,6 @@ export default function App() {
       setDragPos({ x: ev.clientX, y: ev.clientY });
       setHover(cellFromClient(ev.clientX, ev.clientY));
       setDragOverStash(isOverStash(ev.clientX, ev.clientY));
-      setDragOverSell(isOverSell(ev.clientX, ev.clientY));
       setDragOverTrade(!!tradeOffer && isOverTrade(ev.clientX, ev.clientY));
     }
   };
@@ -1167,7 +1162,7 @@ export default function App() {
     const d = dragRef.current;
     if (ev.pointerId !== d.pointerId) return;
     const wasDrag = d.moved;
-    d.moved = false; d.pointerId = null; setDragPos(null); setDragOverStash(false); setDragOverSell(false); setDragOverTrade(false);
+    d.moved = false; d.pointerId = null; setDragPos(null); setDragOverStash(false); setDragOverTrade(false);
     if (!wasDrag) return; // plain click: item stays held for click-to-place
     if (tradeOffer && isOverTrade(ev.clientX, ev.clientY)) {
       stashDropAtRef.current = Date.now();
@@ -1299,31 +1294,32 @@ export default function App() {
     const myBuild = session?.myBuild(round) ?? startingBackpack(0).placed;
     const pairing = pairingsForRound(session?.aliveIds ?? [], round).find((pr) => pr.a === localId || pr.b === localId)
       ?? { kind: "monster" as const, a: localId, b: null, ghostOf: null };
+    const roundHp = playerMaxHpForRound(round);
     if (pairing.kind === "pvp" && pairing.b) {
       // Canonical orientation: lower sorted id (pairing.a) is battle.player on both clients.
       const canonicalPlaced = session?.buildFor(pairing.a, round) ?? startingBackpack(0).placed;
       const otherPlaced = session?.buildFor(pairing.b, round) ?? startingBackpack(0).placed;
       const oppDef = combatantFromPlaced(otherPlaced, {
         name: pairing.b === localId ? (ghostName || "You") : (state.players[pairing.b]?.name || "Opponent"),
-        icon: "GH", maxHp: PLAYER_MAX_HP,
+        icon: "GH", maxHp: roundHp,
       });
       arenaBattleInfoRef.current = { kind: "pvp", partnerId: pairing.b, canonicalIsMe: pairing.a === localId, ghostOf: null };
       setOpponent(oppDef);
-      battleRef.current = createBattle(canonicalPlaced, oppDef, { seed: seedForArenaPvP(state.code, round) });
+      battleRef.current = createBattle(canonicalPlaced, oppDef, { seed: seedForArenaPvP(state.code, round), playerMaxHp: roundHp });
     } else if (pairing.kind === "ghost" && pairing.ghostOf) {
       const ghostBuild = session?.buildFor(pairing.ghostOf, round) ?? startingBackpack(0).placed;
       const oppDef = combatantFromPlaced(ghostBuild, {
         name: `${state.players[pairing.ghostOf]?.name || "Opponent"} (ghost)`,
-        icon: "GH", maxHp: PLAYER_MAX_HP,
+        icon: "GH", maxHp: roundHp,
       });
       arenaBattleInfoRef.current = { kind: "ghost", partnerId: pairing.ghostOf, canonicalIsMe: true, ghostOf: pairing.ghostOf };
       setOpponent(oppDef);
-      battleRef.current = createBattle(myBuild, oppDef, { seed: seedForArenaPvP(state.code, round) });
+      battleRef.current = createBattle(myBuild, oppDef, { seed: seedForArenaPvP(state.code, round), playerMaxHp: roundHp });
     } else {
       const opp = makeMonster(round, mulberry32(seedForArenaMonsterBattle(state.code, round, localId)));
       arenaBattleInfoRef.current = { kind: "monster", partnerId: null, canonicalIsMe: true, ghostOf: null };
       setOpponent(opp);
-      battleRef.current = createBattle(myBuild, opp, { seed: seedForArenaMonsterBattle(state.code, round, localId) });
+      battleRef.current = createBattle(myBuild, opp, { seed: seedForArenaMonsterBattle(state.code, round, localId), playerMaxHp: roundHp });
     }
     setBattlePaused(false); setBattleSpeed(1); setResultCardVisible(false);
     setPhase("battle");
@@ -1499,7 +1495,9 @@ export default function App() {
   // ---------- Battle ----------
   const startBattle = () => {
     if (inBattle || phase === "result" || held) return; // no weapon placed: default Bare Hands attack applies
-    battleRef.current = createBattle(placed, opponent);
+    const roundHp = playerMaxHpForRound(round);
+    const oppForBattle = mode === "ghost" ? { ...opponent, maxHp: roundHp } : opponent;
+    battleRef.current = createBattle(placed, oppForBattle, { playerMaxHp: roundHp });
     setBattlePaused(false); setBattleSpeed(1); setResultCardVisible(false);
     setPhase("battle");
     setUiTick((t) => t + 1);
@@ -1689,19 +1687,20 @@ export default function App() {
       const fallback = startingBackpack(0).placed;
       const hostPlaced = (hostId && state.builds[hostId]) || fallback;
       const guestPlaced = (guestId && state.builds[guestId]) || fallback;
+      const roundHp = playerMaxHpForRound(round);
       const guestDef = combatantFromPlaced(guestPlaced, {
         name: guestId === state.localId ? (ghostName || "You") : (state.peerName || "Opponent"),
-        icon: "GH", maxHp: PLAYER_MAX_HP,
+        icon: "GH", maxHp: roundHp,
       });
       setOpponent(guestDef);
-      battleRef.current = createBattle(hostPlaced, guestDef, { seed: seedForPvP(state.code, round) });
+      battleRef.current = createBattle(hostPlaced, guestDef, { seed: seedForPvP(state.code, round), playerMaxHp: roundHp });
     } else {
       const opp = monsterForLiveRound(state.code, round, state.localId ?? "") ?? makeMonster(round);
       setOpponent(opp);
       // Fight the locked snapshot (same build the peer would validate), not
       // whatever happens to be placed after locking.
       const myPlaced = (state.localId && state.builds[state.localId]) || placed;
-      battleRef.current = createBattle(myPlaced, opp, { seed: seedForMonsterBattle(state.code, round, state.localId ?? "") });
+      battleRef.current = createBattle(myPlaced, opp, { seed: seedForMonsterBattle(state.code, round, state.localId ?? ""), playerMaxHp: playerMaxHpForRound(round) });
     }
     setBattlePaused(false); setBattleSpeed(1); setResultCardVisible(false);
     setPhase("battle");
@@ -1878,13 +1877,10 @@ export default function App() {
     const avgY = cs.reduce((s, c) => s + c.y + 0.5, 0) / Math.max(1, cs.length);
     return { x: (avgX / COLS) * 100, y: (avgY / ROWS) * 100 };
   };
-  const hoveredBoardItem = !held && hoveredBoardUid != null
-    ? itemsOnBoard.find((p) => String(p.uid) === hoveredBoardUid) ?? null
-    : null;
-  const focusItem: { uid: any; defId: string; x: number; y: number; rot: number } | null =
+  const focusItem: PlacedItem | null =
     held && hover && !socketCells.size
       ? { uid: held.uid, defId: held.defId, x: hover.x, y: hover.y, rot: held.rot }
-      : hoveredBoardItem;
+      : null;
   if (focusItem) {
     const fdef = defById(focusItem.defId);
     const fCenter = itemCenterPct(focusItem);
@@ -1927,18 +1923,24 @@ export default function App() {
       }
     }
   }
-  let snapGhostValid = false;
   if (held && hover && !socketOk) {
     const hdef = defById(held.defId);
     const ok = isBagDef(hdef)
       ? canPlaceBagWithCarried(placed, held.defId, held.rot, hover.x, hover.y, held.carried || [])
       : canPlace(placed, held.defId, held.rot, hover.x, hover.y);
-    snapGhostValid = ok;
     for (const [dx, dy] of maskOf(hdef, held.rot)) {
       const x = hover.x + dx, y = hover.y + dy;
       if (x >= 0 && y >= 0 && x < COLS && y < ROWS) preview.set(x + "," + y, ok);
     }
   }
+  const synergyLines = weapons.map((w) => {
+    const def = defById(w.defId), s = weaponStats(placed, w);
+    const bits: string[] = [];
+    if (s.bonusDmg) bits.push(`+${s.bonusDmg} dmg`);
+    if (s.poison) bits.push(`${s.poison} poison/hit`);
+    if (s.crit) bits.push(`${Math.round(s.crit * 100)}% crit`);
+    return { key: w.uid, text: `${def.icon} ${def.name}: ${weaponStatLine(s)} / ${s.cooldown}s${bits.length ? " — " + bits.join(", ") : ""}` };
+  });
   // Empty / nearly-empty bag pulse hint on the first unlocked free cell.
   let firstFreeCellKey: string | null = null;
   if (!held && !inBattle && itemsOnBoard.length <= 1) {
@@ -2646,7 +2648,7 @@ export default function App() {
                         <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                           <path d="M12 20.5s-7.2-4.7-9.6-8.9C.9 8.1 2.8 4.8 6.2 4.8c1.9 0 3.3 1 4.1 2.2h3.4c.8-1.2 2.2-2.2 4.1-2.2 3.4 0 5.3 3.3 3.8 6.8-2.4 4.2-9.6 8.9-9.6 8.9z" fill="#FF6B81" stroke="#9E2A42" strokeWidth="1.5" strokeLinejoin="round" />
                         </svg>
-                        {PLAYER_MAX_HP}
+                        {playerMaxHpForRound(round)}
                       </span>
                       <span className="text-[9px] uppercase tracking-wider text-[#B6ACC9]">Health</span>
                     </div>
@@ -2862,7 +2864,7 @@ export default function App() {
               <div className="plate p-3 text-sm font-semibold space-y-0.5 w-[168px]">
                 <p className="font-black text-base leading-tight">{ghostName || "Wanderer"}</p>
                 <p>Class: <b className="text-[#1E7A46]">Wanderer</b></p>
-                <p>Health: <b>{PLAYER_MAX_HP}</b></p>
+                <p>Health: <b>{playerMaxHpForRound(round)}</b></p>
                 <p>Stamina: <b>5</b></p>
                 <p>Wins: <b>{wins}</b></p>
               </div>

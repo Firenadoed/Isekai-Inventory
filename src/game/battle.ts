@@ -649,9 +649,9 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
 // runs on a mulberry32 stream stored as b.rng with b.seed recorded, so two
 // clients with the same seed + builds replay byte-identically (hp trace).
 // Without a seed, b.rng is Math.random (solo behaviour unchanged).
-export function createBattle(playerPlaced: PlacedItem[], opponentDef: CombatantDef, opts: { seed?: number | null } = {}): Battle {
+export function createBattle(playerPlaced: PlacedItem[], opponentDef: CombatantDef, opts: { seed?: number | null; playerMaxHp?: number } = {}): Battle {
   const playerDef = combatantFromPlaced(playerPlaced, {
-    name: "You", icon: "", maxHp: PLAYER_MAX_HP,
+    name: "You", icon: "", maxHp: opts.playerMaxHp ?? PLAYER_MAX_HP,
   });
   const seed = opts && opts.seed != null ? opts.seed >>> 0 : null;
   const b: Battle = {

@@ -8,7 +8,7 @@
 // Supabase is enabled by setting VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY
 // (see .env.example and supabase/schema.sql). Without them the game is fully
 // offline-playable. The anon key is safe in browser code; never ship service_role.
-import { sanitizeLayout, combatantFromPlaced, PLAYER_MAX_HP } from "./items.ts";
+import { sanitizeLayout, combatantFromPlaced, playerMaxHpForRound } from "./items.ts";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, supabaseConfigured } from "./supabaseClient.ts";
 
 export { SUPABASE_URL, SUPABASE_ANON_KEY, supabaseConfigured };
@@ -122,7 +122,7 @@ function toOpponent(row: any, source: string): any {
     icon: "GH",
     monogram: "GH",
     asset: "/assets/enemies/ghost.png",
-    maxHp: PLAYER_MAX_HP + Math.round(((row.round || 1) - 1) * 2),
+    maxHp: playerMaxHpForRound(row.round || 1),
   });
   return { ...def, kind: "ghost", source, ownerId: row.ownerId || row.owner_id || null, rating: row.rating ?? 1000, round: row.round || 1 };
 }

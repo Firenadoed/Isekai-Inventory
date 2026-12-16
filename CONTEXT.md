@@ -471,7 +471,7 @@ Wooden Sword, Ranger, Mage). Key facts agents should design against:
 | Poison | 1/stack/2s, no decay | ✅ aligned (2s, no decay, bypasses Block/DR) |
 | Defense | block stacks + shield chance + DR% last + resists | Block stacks + shield Block-chance + DR%/CritResist + Fullness→Block + Reflect/Resist/Dodge stacks + Stun/Stun Resist + Invulnerability + Nullify + Heal Amp/Reduce/Unhealing all landed 2026-12-16 |
 | Buffs/debuffs | full stack system | Full stack pipeline + rich item sources across ~38 items (Empower, Heat, Luck, Regen, Spikes, Vampirism, Mana, Fullness, Reflect, Resist, Dodge, Blind, Cold, Poison, Stun, Invulnerability, Nullify, Unhealing, Heal Amp) + slot-aware gem effects (Weapon / Armor / Loose) across all 34 gems (25 tiered + 9 special) and armor/shield socketing |
-| Economy | per-round gold/HP tables, reserve, sales | round-only gold table, carry-over, progressive reroll, reserve/lock, 10% sales + ceil-half sell, per-round rarity odds (Common 90%→20%, Epic r2, Legendary r4, Godly r6), Legendary/Godly tiers, Customer Card / Platinum Customer Card rarity upgrades, and Truck-kun Trade Offers (with Scale & Li'l Chestnut) all landed; still ours: 3 shop slots (wiki 5), flat 30 HP |
+| Economy | per-round gold/HP tables, reserve, sales | round-only gold table, 5 shop slots, HP growing by round (25→350 across r1–r18), carry-over, progressive reroll, reserve/lock, 10% sales + ceil-half sell, per-round rarity odds (Common 90%→20%, Epic r2, Legendary r4, Godly r6), Legendary/Godly tiers, Customer Card / Platinum Customer Card rarity upgrades, and Truck-kun Trade Offers (with Scale & Li'l Chestnut) all landed |
 | Recipes/sockets/classes | central systems | ✅ recipes (9, `RECIPES` + pure helpers + book UI) and real socketing landed §8b, +4 expansion recipes §8e; classes/bags not built |
 | Enemies/art | monster roster + sprites | ✅ tiered Slime→Demon Lord roster + boss rounds + 15 licensed PNGs landed §8d; wild-boar sprite landed §8j (Pixel Farm Animals, reodesuxz); roster expanded 17→85 entries with 70 new licence-verified variant/new-type sprites §8n (TrulyMalicious Set #2 CC-BY + Pixemith CC0 + Malvasol commercial), orc-brute/oni gaps filled — no monogram-only enemies remain. ✅ Item art complete §8f: all 434 defs have a PNG `asset` (46 Antahonist + 138 CC0 + 185 licence-verified pack icons §8g + 40 fallback-bundle pack icons §8j + 25 generated), zero emoji icons |
 | Item count | 459 type-listings / 434 unique grid items (researched 2026-12-15, §8e; 58 skills + classes excluded as separate systems) | ✅ 434 live defs in `src/game/items.js` (26 original + 408 expansion merged §8e; staged file deleted); shop is tier-first weighted so the big pool does not flood commons (§8e) |
@@ -1444,6 +1444,15 @@ not finished — go back and do it before reporting.
 ```
 
 ### Changelog (newest first)
+
+### 2026-12-16 — 5 Shop Slots & Round-Scaled HP (25 → 350)
+- Session/agent: main session.
+- Files: `src/game/items.ts`, `src/game/battle.ts`, `src/game/ghosts.ts`, `src/App.tsx`, `CONTEXT.md`.
+- Behaviour:
+  - **5 shop slots (`SHOP_SLOTS = 5`):** shop now displays 5 items per visit/reroll (matching Backpack Battles; per-round rarity odds Common 90%→20% / Epic r2 / Legendary r4 / Godly r6 already landed earlier today).
+  - **HP growing by round (`HP_BY_ROUND` / `playerMaxHpForRound`):** player max HP scales 25 → 350 across rounds 1–18 (clamped at 350 beyond). Wired into Solo Monster (`makeMonster` HP scales proportionally alongside player HP), Ghost Arena (ghost HP matched to current round for fair fights), Live 1v1, and Live Arena (both players on the same round share the same max HP; `runLossDamage` scales its remaining-HP bonus proportionally so late-round Run HP damage stays balanced).
+- Verification: `npm.cmd run lint` (0 errors), `npm.cmd run build` (`tsc --noEmit && vite build`) ✓, headless checks for 5 slots + 25→350 HP table + monster scaling ✓.
+- Known issues / next: classes/subclasses and skills remain separate future systems.
 
 ### 2026-12-16 — Combat Layers (Reflect/Resist/Dodge/Stun/Invuln/Nullify/Heal), Slot-Aware Gems & Buff/Debuff Sources
 - Session/agent: main session.
