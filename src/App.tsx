@@ -2,6 +2,8 @@ import { Fragment, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
 import type { ItemDef, PlacedItem, StashItem, ShopSlot, CombatantDef, WeaponStats, Recipe } from "./game/items.ts";
 import type { Battle, BattleSide, AttackEvent, SideKey } from "./game/battle.ts";
+import { PRESET_DECKS, loadDecks, saveDecks, deckDefIds, deckCost } from "./game/decks.ts";
+import type { DeckSlot } from "./game/decks.ts";
 
 export interface HeldItem {
   uid?: any; defId: string; rot: number; sockets?: string[];
@@ -13,7 +15,7 @@ export interface AvatarOpponent {
   [key: string]: any;
 }
 import {
-  COLS, ROWS, defById, dimsOf, cellsOf, canPlace, maskOf,
+  COLS, ROWS, ITEM_DEFS, defById, dimsOf, cellsOf, canPlace, maskOf,
   weaponStats, placedWeapons, countDef, makeShop, makeMonster, sellPriceOf, PLAYER_MAX_HP,
   goldForRound, rerollCostForCount, rerollShopSlots, shopHasRerollableSlot, carryReservedShop, priceForSlot, resolveBuyPrice, hasFirstBuyFree, shopEnteredEffects,
   RECIPES, canMerge, applyRecipe, readyPlacedRecipes, startingBackpack, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
@@ -351,6 +353,162 @@ export function clampTooltipPos(cx: number, cy: number, opts: TooltipOpts = {}):
 }
 /* tooltip-clamp:end */
 
+interface BuildBuilderProps {
+  slots: Array<DeckSlot | null>;
+  equipped: number;
+  onSlotChange: (i: number, slot: DeckSlot | null) => void;
+  onEquip: (i: number) => void;
+  onClose: () => void;
+}
+
+function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: BuildBuilderProps) {
+  const [active, setActive] = useState(equipped);
+  const [paletteDef, setPaletteDef] = useState<string | null>(null);
+  const [rotSteps, setRotSteps] = useState(0);
+  const [search, setSearch] = useState("");
+  const slot = slots[active];
+  const items = slot?.items ?? [];
+  const placedView: PlacedItem[] = items.map((it, i) => ({ uid: i, ...it }));
+  const presetById = (id: string) => PRESET_DECKS.find((d) => d.id === id);
+
+  useDocumentKeydown(true, (ev: KeyboardEvent): void => {
+    if (ev.key === "Escape") { onClose(); return; }
+    const tag = (ev.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    if (ev.key === "r" || ev.key === "R") setRotSteps((r) => (r + (ev.shiftKey ? 3 : 1)) % 4);
+    else if (ev.key === "q" || ev.key === "Q") setRotSteps((r) => (r + 3) % 4);
+  });
+
+  const commit = (nextItems: typeof items): void => {
+    onSlotChange(active, { name: slot?.name ?? `Deck ${active + 1}`, items: nextItems });
+  };
+  const placeAt = (x: number, y: number): void => {
+    if (!paletteDef) return;
+    if (!canPlace(placedView, paletteDef, rotSteps, x, y)) { playSfx("denied", { volume: 0.3 }); return; }
+    commit([...items, { defId: paletteDef, x, y, rot: rotSteps }]);
+    playSfx("place", { volume: 0.35 });
+  };
+  const removeAt = (idx: number): void => {
+    commit(items.filter((_, i) => i !== idx));
+    playSfx("back", { volume: 0.3 });
+  };
+  const rotateItemAt = (idx: number): void => {
+    const it = items[idx];
+    const nextRot = (((it.rot + 1) % 4) + 4) % 4;
+    const others = placedView.filter((_, i) => i !== idx);
+    if (!canPlace(others, it.defId, nextRot, it.x, it.y)) { playSfx("denied", { volume: 0.3 }); return; }
+    commit(items.map((x, i) => (i === idx ? { ...x, rot: nextRot } : x)));
+    playSfx("place", { volume: 0.3 });
+  };
+  const loadPreset = (presetId: string): void => {
+    const preset = presetById(presetId);
+    if (!preset) return;
+    onSlotChange(active, { name: preset.name, items: preset.items.map((it) => ({ ...it })) });
+    playSfx("confirm", { volume: 0.4 });
+  };
+
+  const palette = ITEM_DEFS
+    .filter((d) => !d.recipeOnly && (d.name.toLowerCase().includes(search.toLowerCase()) || d.id.includes(search.toLowerCase())))
+    .sort((a, b) => ((a.type === "weapon" ? 0 : 1) - (b.type === "weapon" ? 0 : 1)) || a.name.localeCompare(b.name));
+
+  return (
+    <>
+      <div className="fixed inset-0 bg-black/60 z-[85]" onClick={onClose} aria-hidden="true" />
+      <div className="fixed inset-0 z-[86] flex items-center justify-center pointer-events-none px-3 py-6">
+        <div className="panel pointer-events-auto w-full max-w-4xl max-h-[94dvh] overflow-y-auto p-4" role="dialog" aria-label="Build Builder">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h3 className="font-black text-xl text-[#FFF1CF]">🛠 Build Builder</h3>
+            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm">Close</button>
+          </div>
+          <p className="text-sm text-[#CFC6EC] mb-3">Design a target build in a slot (or load a recommended deck), then equip it. In the shop, pieces of your equipped deck are tagged <b className="text-[#FFC94D]">★ RECOMMENDED</b> so you can spot them. Equipping a deck only highlights items — it doesn't grant them.</p>
+
+          <div className="flex gap-2 flex-wrap mb-3">
+            {slots.map((s, i) => (
+              <button key={i} type="button" onClick={() => setActive(i)}
+                className={`px-3 py-1.5 rounded-lg font-bold text-sm border ${i === active ? "bg-[#FFC94D] text-[#241B35] border-[#FFC94D]" : "bg-[#3D3170] text-[#FFF1CF] border-[#8B7BB8] hover:bg-[#9B6BFF]"}`}>
+                Deck {i + 1}: {s?.name ?? "Empty"}{i === equipped ? " ★ Equipped" : ""}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex gap-2 flex-wrap items-center mb-3">
+            <span className="text-sm font-bold text-[#FFF1CF]">Recommended decks:</span>
+            {PRESET_DECKS.map((preset) => (
+              <button key={preset.id} type="button" onClick={() => loadPreset(preset.id)} title={preset.desc}
+                className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-semibold text-[#FFF1CF]">
+                {preset.name} · ~{deckCost(preset.items)}g
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-4">
+            <div className="w-60 shrink-0">
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search items…"
+                className="w-full bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-1.5 text-sm mb-1.5" aria-label="Search items" />
+              <button type="button" onClick={() => setRotSteps((r) => (r + 1) % 4)}
+                className="w-full mb-1.5 px-2.5 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">
+                ↻ New item rotation: {rotSteps * 90}° (R / Shift+R)
+              </button>
+              <div className="max-h-72 overflow-y-auto space-y-1 pr-1">
+                {palette.map((d) => (
+                  <button key={d.id} type="button" onClick={() => setPaletteDef(paletteDef === d.id ? null : d.id)}
+                    className={`w-full flex items-center gap-2 px-2 py-1 rounded-lg text-left text-xs border ${paletteDef === d.id ? "bg-[#FFC94D] text-[#241B35] border-[#FFC94D] font-bold" : "bg-[#17102E]/85 text-[#FFF1CF] border-[#8B7BB8]/50 hover:bg-[#3D3170]"}`}>
+                    <ItemIcon def={d} />
+                    <span className="flex-1 leading-tight">{d.name}<span className="block opacity-75">{d.w}×{d.h} · {d.price}g</span></span>
+                  </button>
+                ))}
+                {palette.length === 0 && <p className="text-xs text-[#CFC6EC] italic">No items match.</p>}
+              </div>
+            </div>
+
+            <div className="flex-1 min-w-[260px]">
+              <div className="flex items-center gap-2 mb-2 flex-wrap">
+                <input value={slot?.name ?? ""} placeholder={`Deck ${active + 1} name`} aria-label="Deck name"
+                  onChange={(e) => onSlotChange(active, slot ? { ...slot, name: e.target.value } : { name: e.target.value, items: [] })}
+                  className="bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-1.5 w-48 font-bold text-sm" />
+                <span className="text-xs text-[#CFC6EC]">{items.length} items · ~{deckCost(items)}g of gear</span>
+              </div>
+              <div className="bp-grid w-full max-w-[420px]">
+                {Array.from({ length: ROWS * COLS }, (_, i) => {
+                  const x = i % COLS, y = Math.floor(i / COLS);
+                  return <button key={i} type="button" aria-label={`Cell ${x + 1},${y + 1}`} onClick={() => placeAt(x, y)}
+                    className="bp-cell w-full h-full cursor-pointer hover:bg-[#FFC94D]/25" />;
+                })}
+                {items.map((it, idx) => {
+                  const def = defById(it.defId);
+                  const { w, h } = dimsOf(def, it.rot);
+                  return (
+                    <div key={idx} title={`${def.name} — click to remove, right-click to rotate`}
+                      className="placed-item rarity-common"
+                      style={{ left: (it.x * 100) / COLS + "%", top: (it.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%", background: "transparent", borderColor: "#FFC94D" }}
+                      onClick={(ev) => { ev.stopPropagation(); if (paletteDef) placeAt(it.x, it.y); else removeAt(idx); }}
+                      onContextMenu={(ev) => { ev.preventDefault(); rotateItemAt(idx); }}>
+                      <ItemIcon def={def} />
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-[#CFC6EC] mt-2">
+                {paletteDef ? `Placing: ${defById(paletteDef).name} — click a cell to put it down.${rotSteps ? ` Rotated ${rotSteps * 90}°.` : ""}` : "Pick an item on the left, then click a cell. Click a placed item to remove it; right-click rotates it."}
+              </p>
+              <div className="flex gap-2 mt-3 flex-wrap">
+                <button type="button" onClick={() => { onEquip(active); playSfx("confirm", { volume: 0.4 }); }} disabled={!slot?.items.length || equipped === active}
+                  className="px-4 py-2 rounded-lg btn-primary font-black disabled:opacity-60 text-sm">
+                  {equipped === active ? "★ Equipped" : "Equip this deck"}
+                </button>
+                {slot && (
+                  <button type="button" onClick={() => { onSlotChange(active, null); playSfx("back", { volume: 0.3 }); }}
+                    className="px-3 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-sm font-bold text-[#FFF1CF]">Clear slot</button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
 export default function App() {
   const [gold, setGold] = useState(() => goldForRound(1)); // wiki: start 13g
   const [rerollsUsedThisRound, setRerollsUsedThisRound] = useState(0);
@@ -378,6 +536,16 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [screen, setScreen] = useState(() => (typeof window !== "undefined" && window.location.hash === "#game" ? "game" : "menu")); // menu | game (#game deep-link for screenshots/dev)
   const [recipesOpen, setRecipesOpen] = useState(false); // top-right recipe drawer
+  const [deckData, setDeckData] = useState(() => loadDecks()); // Build Builder slots + equipped index (persisted)
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const updateDeckSlot = (i: number, slot: DeckSlot | null): void => {
+    const slots = [...deckData.slots]; slots[i] = slot;
+    setDeckData({ slots, equipped: deckData.equipped }); saveDecks(slots, deckData.equipped);
+  };
+  const equipDeck = (i: number): void => {
+    setDeckData({ slots: deckData.slots, equipped: i }); saveDecks(deckData.slots, i);
+  };
+  const equippedDeckIds = deckDefIds(deckData.slots[deckData.equipped]);
   const [dismissedReadyKey, setDismissedReadyKey] = useState(""); // ready-recipe set the player answered "Later" to
   const [guideOpen, setGuideOpen] = useState(false); // top-right guide drawer
   const [menuPhoto, setMenuPhoto] = useState("loading"); // loading | ok | error — user's own menu-hut.jpg when present
@@ -783,6 +951,7 @@ export default function App() {
           <li><b>Synergies:</b> Neighbours matter. Hold a gem over a weapon to socket it; click its chip to unsocket.</li>
           <li><b>Star patterns:</b> Teal = affected, purple = in range only, blue = socket target.</li>
           <li><b>Recipes:</b> When all pieces of a recipe are on your board, the game asks if you want to combine — answer Combine now, or Later and merge anytime from the Recipe Book (top bar; its badge shows how many recipes you can merge). Result goes to stash.</li>
+          <li><b>Decks:</b> In the menu's Build Builder, fill 3 deck slots (your own build or a recommended deck) and equip one. Shop items that are part of your equipped deck get a ★ RECOMMENDED tag.</li>
           <li><b>Battle:</b> Pick a monster or ghost, then Start Battle. Stamina gates attacks; fatigue begins at 17s. No weapon placed? You fight bare-handed (👊 1–2 dmg every 1.4s, 90% acc, 1 stamina) — weaker than any real weapon.</li>
           <li><b>Ghosts:</b> Save Ghost shares your backpack. Ctrl+1–3 saves a loadout, 1–3 restores it.</li>
         </ul>
@@ -1055,6 +1224,15 @@ export default function App() {
                 <span className="banner-sub block mt-1.5">Monster run</span>
               </span>
             </button>
+            <button type="button" onClick={() => setBuilderOpen(true)} className="menu-banner">
+              <span className="banner-inner banner-sakura">
+                <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#FFF1CF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="7" width="18" height="13" rx="1.5" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18M12 13v4" />
+                </svg>
+                <span className="banner-label block text-2xl font-black leading-tight">Build<br />Builder</span>
+                <span className="banner-sub block mt-1.5">Decks & blueprints</span>
+              </span>
+            </button>
           </div>
           <p className="md:hidden mt-5 text-sm bg-[#17102E]/70 border border-[#8B7BB8] rounded-full px-4 py-1.5">
             {ghostName} · Gold {gold} · HP {PLAYER_MAX_HP} · Stamina 5 · Wins {wins}
@@ -1082,6 +1260,10 @@ export default function App() {
             </div>
           </div>
         </div>
+
+        {builderOpen && (
+          <BuildBuilder slots={deckData.slots} equipped={deckData.equipped} onSlotChange={updateDeckSlot} onEquip={equipDeck} onClose={() => setBuilderOpen(false)} />
+        )}
 
         {guideDrawer}
 
@@ -1114,16 +1296,18 @@ export default function App() {
               {shop.map((slot, i) => {
                 const def = defById(slot.defId);
                 const effPrice = freeFirstBuyAvailable ? 0 : priceForSlot(slot);
+                const inEquippedDeck = equippedDeckIds.has(def.id);
                 return (
                   <div key={i}
                     onMouseEnter={(ev) => showTip(def, ev, slot.sold ? null : effPrice)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}
-                    className={`shop-card ${slot.sold ? "opacity-40" : ""} ${slot.reserved && !slot.sold ? "ring-2 ring-[#FFC94D]" : ""}`}
+                    className={`shop-card ${slot.sold ? "opacity-40" : ""} ${slot.reserved && !slot.sold ? "ring-2 ring-[#FFC94D]" : ""} ${inEquippedDeck && !slot.sold ? "shadow-[0_0_0_2px_#FFC94D66]" : ""}`}
                     style={{ borderColor: ({ common: "#D9D2C3", rare: "#57B8FF", epic: "#A06BFF", legendary: "#FFC94D", godly: "#FF7EB6" })[def.rarity] || "#8B7BB8" }}>
                     <div className="shop-card-icon"><ItemIcon def={def} /></div>
                     <div className="font-bold text-sm leading-tight text-[#FFF1CF]">{def.name}</div>
                     <div className="text-[#FFF1CF]/90 text-[11px] leading-tight">{def.desc}</div>
                     {def.type === "weapon" && <div className="text-[#FFC94D] text-[11px] font-semibold">{weaponStatLine(def)}</div>}
                     {slot.sale && !slot.sold && <div className="text-[#7EE2A8] text-[11px] font-black">SALE</div>}
+                    {inEquippedDeck && !slot.sold && <div className="inline-block mt-0.5 px-1.5 py-px rounded bg-gradient-to-b from-[#FFE39A] to-[#FFC94D] text-[#241B35] text-[10px] font-black tracking-wide">★ RECOMMENDED</div>}
                     {slot.reserved && !slot.sold && <div className="text-[#FFC94D] text-[11px] font-black">RESERVED</div>}
                     <span className="shop-info-i" title={`${metaLine(def)} · ${def.w}×${def.h} · ${def.rarity}`}>i</span>
                     {!slot.sold && (
@@ -1524,6 +1708,10 @@ export default function App() {
             </div>
           </div>
         </>
+      )}
+
+      {builderOpen && (
+        <BuildBuilder slots={deckData.slots} equipped={deckData.equipped} onSlotChange={updateDeckSlot} onEquip={equipDeck} onClose={() => setBuilderOpen(false)} />
       )}
 
       {guideDrawer}
