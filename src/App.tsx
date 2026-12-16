@@ -549,13 +549,35 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
                 {items.map((it, idx) => {
                   const def = defById(it.defId);
                   const { w, h } = dimsOf(def, it.rot);
+                  const handlers = {
+                    onPointerDown: (ev: ReactPointerEvent) => beginBuilderDrag({ kind: "move", defId: it.defId, fromIdx: idx, rot: it.rot }, ev),
+                    onClick: (ev: ReactMouseEvent) => { ev.stopPropagation(); if (justDraggedRef.current) { justDraggedRef.current = false; return; } removeAt(idx); },
+                    onContextMenu: (ev: ReactMouseEvent) => { ev.preventDefault(); rotateItemAt(idx); },
+                  };
+                  const title = `${def.name} — drag to move, click to delete, right-click to rotate`;
+                  if (def.mask) {
+                    const cells = cellsOf({ defId: it.defId, x: it.x, y: it.y, rot: it.rot });
+                    const minX = Math.min(...cells.map((c) => c.x)), minY = Math.min(...cells.map((c) => c.y));
+                    return (
+                      <Fragment key={idx}>
+                        {cells.map((c, ci) => (
+                          <div key={ci} title={title}
+                            className="placed-item rarity-common cursor-grab active:cursor-grabbing touch-none"
+                            style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%", background: "transparent", borderColor: "#FFC94D" }}
+                            {...handlers} />
+                        ))}
+                        <div className="placed-item-asset"
+                          style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%" }}>
+                          <ItemIcon def={def} />
+                        </div>
+                      </Fragment>
+                    );
+                  }
                   return (
-                    <div key={idx} title={`${def.name} — drag to move, click to delete, right-click to rotate`}
+                    <div key={idx} title={title}
                       className="placed-item rarity-common cursor-grab active:cursor-grabbing touch-none"
                       style={{ left: (it.x * 100) / COLS + "%", top: (it.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%", background: "transparent", borderColor: "#FFC94D" }}
-                      onPointerDown={(ev) => beginBuilderDrag({ kind: "move", defId: it.defId, fromIdx: idx, rot: it.rot }, ev)}
-                      onClick={(ev) => { ev.stopPropagation(); if (justDraggedRef.current) { justDraggedRef.current = false; return; } removeAt(idx); }}
-                      onContextMenu={(ev) => { ev.preventDefault(); rotateItemAt(idx); }}>
+                      {...handlers}>
                       <ItemIcon def={def} />
                     </div>
                   );
@@ -1603,6 +1625,22 @@ export default function App() {
                 <p className="text-[11px] text-[#D8CFF2]">{metaLine(hoverDef)} · {hoverDef.w}×{hoverDef.h} · {hoverDef.rarity}</p>
               </div>
             </div>
+            {(() => {
+              const fpCells = maskOf(hoverDef, 0);
+              const fpDims = dimsOf(hoverDef, 0);
+              const filled = new Set(fpCells.map(([x, y]) => x + "," + y));
+              return (
+                <div className="mt-1.5" aria-hidden="true">
+                  <div style={{ display: "grid", gridTemplateColumns: `repeat(${fpDims.w},14px)`, gap: 2 }}>
+                    {Array.from({ length: fpDims.w * fpDims.h }, (_, i) => {
+                      const fx = i % fpDims.w, fy = Math.floor(i / fpDims.w);
+                      return <span key={i} style={{ width: 14, height: 14, borderRadius: 3 }} className={filled.has(fx + "," + fy) ? "bg-[#FFC94D] border border-[#241B35]" : "bg-white/10 border border-white/25"} />;
+                    })}
+                  </div>
+                  <p className="text-[11px] text-[#D8CFF2] mt-1">{fpDims.w}×{fpDims.h}{hoverDef.mask ? ` footprint (${fpCells.length} cells)` : ""}</p>
+                </div>
+              );
+            })()}
             <p className="text-sm mt-1.5 leading-snug">{hoverDef.desc}</p>
             {hoverDef.type === "weapon" && <p className="text-[#FFC94D] text-xs font-semibold mt-1">{weaponStatLine(hoverStats ?? hoverDef)}</p>}
             {!hoverNoPrices && <p className="text-xs text-[#D8CFF2] mt-1">Buy {hoverBuyPrice ?? hoverDef.price}g · Sell {sellPriceOf(hoverDef)}g{hoverDef.sockets ? ` · ${hoverDef.sockets} socket(s)` : ""}</p>}
