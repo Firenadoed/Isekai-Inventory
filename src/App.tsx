@@ -678,7 +678,7 @@ function BuildBuilder({ slots, equipped, onSlotChange, onEquip, onClose }: Build
 }
 
 export default function App() {
-  const [gold, setGold] = useState(() => goldForRound(1)); // wiki: start 13g
+  const [gold, setGold] = useState(() => goldForRound(1)); // rebalanced start gold (round 1 income)
   const [rerollsUsedThisRound, setRerollsUsedThisRound] = useState(0);
   const [customerFreeUsed, setCustomerFreeUsed] = useState(false); // Customer Card adaptation: first buy free per round
   const [round, setRound] = useState(1);
@@ -968,7 +968,7 @@ export default function App() {
   const reroll = () => {
     // Shop carries 3 items; reroll replaces every non-reserved slot (sold
     // slots refill, unwanted unsold items are replaced; Reserve keeps a slot).
-    // Cost: 1g for the first four rerolls of this shop visit, then 2g (wiki).
+    // Cost: 1g x2, then 2g x2, then 3g per reroll (rebalanced curve).
     if (inBattle || gold < currentRerollCost || !shopHasRerollableSlot(shop)) return;
     setGold(gold - currentRerollCost);
     playSfx("click");
@@ -1526,7 +1526,7 @@ export default function App() {
           <button type="button" onClick={() => setGuideOpen(false)} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold text-sm">Close</button>
         </div>
         <ul className="space-y-2.5 text-sm leading-snug text-[#FFF1CF]">
-          <li><b>Shop:</b> 3 items. Reroll replaces every non-reserved item — unwanted items and sold slots both refresh (1g x4, then 2g). Reserve an item to keep it through rerolls and into next round. Sales are half price (rounded up). You always start each run with a Rule Breaker dagger already in your bag.</li>
+          <li><b>Shop:</b> 3 items. Reroll replaces every non-reserved item — unwanted items and sold slots both refresh (1g x2, then 2g, then 3g). Reserve an item to keep it through rerolls and into next round. Sales are half price (rounded up). You always start each run with a Rule Breaker dagger already in your bag.</li>
           <li><b>Bag:</b> Drag or click-place. Rotate a held item any way you like: R clockwise, Shift+R/Q counter-clockwise, right-click (Alt+right-click back), or the ↺/↻ buttons — L-shaped items have all 4 orientations. Esc puts back. Drag a placed item onto the Stash to un-place it back into your inventory.</li>
           <li><b>Synergies:</b> Neighbours matter. Hold a gem over a weapon to socket it; click its chip to unsocket.</li>
           <li><b>Star patterns:</b> Teal = affected, purple = in range only, blue = socket target.</li>
