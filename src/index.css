@@ -733,7 +733,7 @@ body {
 .placed-bag.bag-grab-top { z-index: 6; background: rgba(255, 201, 77, 0.24); border-style: solid; }
 .placed-bag-tab {
   position: absolute;
-  top: -12px;
+  top: -16px;
   left: 6px;
   z-index: 4;
   font-size: 9px;
@@ -859,8 +859,8 @@ body {
 }
 .stash-slots-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
 }
 .stash-slot {
   height: 68px;

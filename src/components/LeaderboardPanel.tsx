@@ -1,4 +1,6 @@
 import type { Profile } from "../game/auth.ts";
+import { rankForRating } from "../game/ranks.ts";
+import { RankEmblem } from "./RankEmblem.tsx";
 
 // Leaderboard modal (presentational): App fetches rows when the panel
 // opens / on Refresh, since bare useEffect fetching is banned outside hooks.
@@ -49,11 +51,17 @@ export function LeaderboardPanel({ rows, loading, myId, myPlace, error, onRefres
               <tbody>
                 {rows.map((p, i) => {
                   const isMe = p.id === myId;
+                  const rank = rankForRating(p.rating);
                   return (
                     <tr key={p.id} className={isMe ? "bg-[#FFC94D]/15 text-[#FFF1CF] font-bold" : "text-[#CFC6EC]"}>
                       <td className="py-1.5 pr-2 font-black text-[#FFC94D]">{i + 1}</td>
                       <td className="py-1.5 pr-2">{p.display_name}{isMe ? " (you)" : ""}</td>
-                      <td className="py-1.5 pr-2 text-right font-black">{p.rating}</td>
+                      <td className="py-1.5 pr-2 text-right font-black">
+                        <span className="inline-flex items-center justify-end gap-1" title={`${rank.name} (${p.rating})`}>
+                          <RankEmblem tier={rank} size={15} />
+                          <span style={{ color: rank.color }}>{p.rating}</span>
+                        </span>
+                      </td>
                       <td className="py-1.5 text-right">{p.wins} / {p.losses}</td>
                     </tr>
                   );

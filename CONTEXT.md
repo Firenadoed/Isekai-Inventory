@@ -1445,6 +1445,13 @@ not finished — go back and do it before reporting.
 
 ### Changelog (newest first)
 
+### 2026-12-16 — Main Menu Profile Card & MMR Rank Emblems
+- Session/agent: main session.
+- Files: `src/game/ranks.ts` (new), `src/components/RankEmblem.tsx` (new), `src/components/LeaderboardPanel.tsx`, `src/App.tsx`, `CONTEXT.md`.
+- Behaviour: converted the main-menu Character Stats card into the player **Profile** card — removed Gold, Health, and Stamina pills; **Sekai Power** now reads the player's MMR rating (`auth.profile.rating` when signed in, else `1000 + wins * 15`); replaced the static `Class: Wanderer` row with **Rank** mapped from MMR across 7 tiers (Bronze `<950`, Silver `950+`, Gold `1100+`, Platinum `1250+`, Diamond `1400+`, Master `1600+`, Grandmaster `1800+`) with original free-use vector SVG `<RankEmblem>` icons beside the rank name (also shown on the Leaderboard).
+- Verification: `npm.cmd run lint` (0 errors), `npm.cmd run build` (`tsc --noEmit && vite build`) ✓.
+- Known issues / next: none.
+
 ### 2026-12-16 — 5 Shop Slots & Round-Scaled HP (25 → 350)
 - Session/agent: main session.
 - Files: `src/game/items.ts`, `src/game/battle.ts`, `src/game/ghosts.ts`, `src/App.tsx`, `CONTEXT.md`.

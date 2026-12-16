@@ -37,6 +37,8 @@ import { useInterval } from "./lib/hooks/useInterval.ts";
 import { useTimeout } from "./lib/hooks/useTimeout.ts";
 import { BattleStatPlate } from "./components/BattleStatPlate.tsx";
 import { BattleResultCard } from "./components/BattleResultCard.tsx";
+import { RankEmblem } from "./components/RankEmblem.tsx";
+import { rankForRating, rankProgressPct } from "./game/ranks.ts";
 import { GameIcon } from "./components/GameIcons.tsx";
 import { PrepBuildSummary } from "./components/PrepBuildSummary.tsx";
 import AttackEffects from "./components/AttackEffects.tsx";
@@ -795,7 +797,7 @@ export default function App() {
   const showTip = (def: ItemDef, ev?: { clientX: number; clientY: number }, buyPrice?: number | null, noPrices = false, stats: WeaponStats | null = null): void => { setHoverDef(def); setHoverBuyPrice(buyPrice ?? null); setHoverNoPrices(noPrices); setHoverStats(stats); if (ev) trackTip(ev); };
   const [mode, setMode] = useState("monster");
   const [opponent, setOpponent] = useState<CombatantDef>(() => makeMonster(1));
-  const [opponentLoading, setOpponentLoading] = useState(false);
+  const [, setOpponentLoading] = useState(false);
   const [ghostName, setGhostName] = useState("You");
   // Account session (Supabase Auth): login gates ranked Live 1v1 / Arena
   // when online is configured; solo modes stay guest-friendly.
@@ -2434,12 +2436,9 @@ export default function App() {
   }
 
   if (screen === "menu") {
-    const sekaiPower = 1000 + wins * 15;
-    const sekaiTierIdx = Math.min(4, Math.floor(wins / 5));
-    const sekaiTierLabels = ["Tier I", "Tier II", "Tier III", "Tier IV", "Tier V"];
-    const sekaiTierLabel = sekaiTierLabels[sekaiTierIdx];
-    const sekaiNextPower = 1000 + (Math.floor(wins / 5) + 1) * 75;
-    const sekaiProgressPct = sekaiTierIdx >= 4 ? 100 : Math.round(14 + ((wins % 5) / 5) * 86);
+    const sekaiPower = auth.profile?.rating ?? (1000 + wins * 15);
+    const sekaiRank = rankForRating(sekaiPower);
+    const sekaiProgressPct = rankProgressPct(sekaiPower);
     return (
       <div className="relative min-h-[100dvh] overflow-x-hidden overflow-y-auto bg-[#17102E] text-[#F6ECD4] flex flex-col">
         <MenuHutBackground />
@@ -2593,11 +2592,14 @@ export default function App() {
 
         {/* bottom bar in normal flow so Character Stats never covers the banners */}
         <footer className="relative z-20 flex flex-col sm:flex-row items-center sm:items-end justify-between gap-3 px-7 sm:px-8 pb-5 sm:pb-6 pt-1 shrink-0">
-          {/* character stats glass card, bottom-left (hero portrait integrated inside) */}
+          {/* player profile glass card, bottom-left (hero portrait integrated inside) */}
           <div className="menu-char-card">
             <div className="menu-char-header">
-              <span>Character Stats</span>
-              <span className="text-[10px] font-sans font-bold tracking-wider text-[#B6ACC9]">{sekaiTierLabel}</span>
+              <span>Profile</span>
+              <span className="inline-flex items-center gap-1 text-[10px] font-sans font-bold tracking-wider" style={{ color: sekaiRank.color }}>
+                <RankEmblem tier={sekaiRank} size={15} />
+                {sekaiRank.name}
+              </span>
             </div>
             <div className="menu-char-body p-2.5 sm:p-3 flex flex-col gap-2">
               <div className="flex items-stretch gap-3">
@@ -2615,9 +2617,9 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* identity rows + compact 3-column stat strip */}
-                <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5 text-xs">
-                  <div className="space-y-1">
+                {/* profile identity rows: Name, Hero, and MMR Rank + emblem */}
+                <div className="flex-1 min-w-0 flex flex-col justify-center gap-1.5 text-xs">
+                  <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[#B6ACC9]">Name</span>
                       <input value={ghostName} onChange={(e) => setGhostName(e.target.value)} aria-label="Character name"
@@ -2628,58 +2630,29 @@ export default function App() {
                       <b className="text-[#FFD97D] truncate">{selectedChar.name}</b>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#B6ACC9]">Class</span>
-                      <b className="text-[#7BE3A8]">Wanderer</b>
-                    </div>
-                  </div>
-
-                  {/* compact 3-column Gold / Health / Stamina strip */}
-                  <div className="grid grid-cols-3 gap-1.5 pt-0.5">
-                    <div className="menu-stat-pill" title="Starting Gold">
-                      <span className="inline-flex items-center gap-1 font-bold text-[#FFD97D] text-xs leading-none">
-                        <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                          <circle cx="12" cy="12" r="9" fill="#E4B95E" stroke="#8C6220" strokeWidth="1.8" />
-                          <circle cx="12" cy="12" r="5" stroke="#FFF1CF" strokeWidth="1.4" opacity="0.85" />
-                        </svg>
-                        {gold}
+                      <span className="text-[#B6ACC9]">Rank</span>
+                      <span className="inline-flex items-center gap-1.5 font-black truncate" style={{ color: sekaiRank.color }}>
+                        <RankEmblem tier={sekaiRank} size={18} />
+                        <span>{sekaiRank.name}</span>
                       </span>
-                      <span className="text-[9px] uppercase tracking-wider text-[#B6ACC9]">Gold</span>
-                    </div>
-                    <div className="menu-stat-pill" title="Max Health">
-                      <span className="inline-flex items-center gap-1 font-bold text-[#FF8599] text-xs leading-none">
-                        <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                          <path d="M12 20.5s-7.2-4.7-9.6-8.9C.9 8.1 2.8 4.8 6.2 4.8c1.9 0 3.3 1 4.1 2.2h3.4c.8-1.2 2.2-2.2 4.1-2.2 3.4 0 5.3 3.3 3.8 6.8-2.4 4.2-9.6 8.9-9.6 8.9z" fill="#FF6B81" stroke="#9E2A42" strokeWidth="1.5" strokeLinejoin="round" />
-                        </svg>
-                        {playerMaxHpForRound(round)}
-                      </span>
-                      <span className="text-[9px] uppercase tracking-wider text-[#B6ACC9]">Health</span>
-                    </div>
-                    <div className="menu-stat-pill" title="Max Stamina">
-                      <span className="inline-flex items-center gap-1 font-bold text-[#4DE8D8] text-xs leading-none">
-                        <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                          <path d="M13 2L4.5 13.5h6L9.5 22 19.5 10.5h-6L13 2z" fill="#4DE8D8" stroke="#187872" strokeWidth="1.5" strokeLinejoin="round" />
-                        </svg>
-                        5
-                      </span>
-                      <span className="text-[9px] uppercase tracking-wider text-[#B6ACC9]">Stamina</span>
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Sekai Power progress bar */}
+              {/* Sekai Power (MMR rating) progress bar */}
               <div className="border-t border-[#E4B95E]/25 pt-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-[#B6ACC9] font-semibold">Sekai Power</span>
                   <span className="inline-flex items-baseline gap-1.5">
-                    <b className="text-[#FFD97D]">{sekaiPower}</b>
+                    <b style={{ color: sekaiRank.color }}>{sekaiPower}</b>
                     <span className="text-[10px] text-[#B6ACC9]">
-                      {sekaiTierIdx >= 4 ? "Max Tier" : `/ ${sekaiNextPower}`}
+                      {sekaiRank.nextRating == null ? "Max Rank" : `/ ${sekaiRank.nextRating}`}
                     </span>
                   </span>
                 </div>
                 <div className="h-2 mt-1 rounded-full bg-[#090B18]/80 border border-[#E4B95E]/30 overflow-hidden">
-                  <div className="hp-fill h-full rounded-full bg-gradient-to-r from-[#C88B2E] via-[#E4B95E] to-[#FFE59A]" style={{ width: `${sekaiProgressPct}%` }} />
+                  <div className="hp-fill h-full rounded-full" style={{ width: `${sekaiProgressPct}%`, background: `linear-gradient(90deg, ${sekaiRank.stroke}, ${sekaiRank.color}, ${sekaiRank.accent})` }} />
                 </div>
               </div>
             </div>
@@ -3290,12 +3263,6 @@ export default function App() {
                   <GameIcon name="coins" className="w-3 h-3" />
                   +{goldForRound(round + 1)}g
                 </span>
-              </div>
-              <div className="flex gap-1.5 mb-2.5 flex-wrap">
-                <button onClick={fightMonster} disabled={inBattle || mode === "monster" || mode === "arena" || mode === "live"} aria-pressed={mode === "monster"} className={`flex-1 px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-70 ${mode === "monster" ? "bg-[#FFC94D] text-[#241B35] border border-[#FFC94D]" : "bg-[#2E2452] border border-[#8B7BB8] hover:bg-[#9B6BFF]"}`}>Monster</button>
-                <button onClick={loadGhostOpponent} disabled={inBattle || opponentLoading || mode === "arena" || mode === "live"} aria-pressed={mode === "ghost"} className={`flex-1 px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-70 ${mode === "ghost" ? "bg-[#FFC94D] text-[#241B35] border border-[#FFC94D]" : "bg-[#2E2452] border border-[#8B7BB8] hover:bg-[#9B6BFF]"}`}>
-                  {opponentLoading ? "Finding…" : "Random Ghost"}
-                </button>
               </div>
               <div className="flex items-center gap-3 rounded-lg bg-[#17102E]/75 border border-[#8B7BB8]/45 p-2.5">
                 <div className="shrink-0">
