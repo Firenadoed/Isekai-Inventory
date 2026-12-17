@@ -2,8 +2,8 @@ import { Fragment, Suspense, lazy, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import type { ItemDef, PlacedItem, StashItem, ShopSlot, CombatantDef, WeaponStats, Recipe, CarriedItem, TradeOffer } from "./game/items.ts";
 import type { Battle, BattleWeapon, AttackEvent, SideKey } from "./game/battle.ts";
-import { PRESET_DECKS, loadDecks, saveDecks, recommendedDefIds, deckCost } from "./game/decks.ts";
-import type { DeckSlot } from "./game/decks.ts";
+import { PRESET_DECKS, loadDecks, saveDecks, recommendedDefIds, deckCost, fetchCommunityDecks, postCommunityDeck } from "./game/decks.ts";
+import type { DeckSlot, CommunityDeck, PresetDeck } from "./game/decks.ts";
 
 export interface HeldItem {
   uid?: any; defId: string; rot: number; sockets?: string[];
@@ -588,6 +588,11 @@ interface BuildBuilderProps {
   slots: Array<DeckSlot | null>;
   equipped: number;
   isSignedIn?: boolean;
+  authorName?: string;
+  communityDecks?: CommunityDeck[];
+  communityLoading?: boolean;
+  onRefreshCommunity?: () => void;
+  onPostBuild?: (name: string, desc: string, items: DeckSlot["items"]) => Promise<{ ok: boolean; error?: string; source: "supabase" | "local" }>;
   onRequestLogin?: () => void;
   onSlotChange: (i: number, slot: DeckSlot | null) => void;
   onEquip: (i: number) => void;
@@ -602,7 +607,20 @@ const RARITY_BORDER_HEX: Record<string, string> = {
   godly: "#FF7EB6",
 };
 
-function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChange, onEquip, onClose }: BuildBuilderProps) {
+function BuildBuilder({
+  slots,
+  equipped,
+  isSignedIn,
+  authorName = "Wanderer",
+  communityDecks = [],
+  communityLoading = false,
+  onRefreshCommunity,
+  onPostBuild,
+  onRequestLogin,
+  onSlotChange,
+  onEquip,
+  onClose,
+}: BuildBuilderProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialogFocus(dialogRef, onClose);
   const [active, setActive] = useState(equipped);
@@ -611,7 +629,12 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<PaletteCategoryId>("all");
   const [howItWorksOpen, setHowItWorksOpen] = useState(false);
-  const [confirmPresetId, setConfirmPresetId] = useState<string | null>(null);
+  const [browseTab, setBrowseTab] = useState<"official" | "community">("official");
+  const [confirmDeck, setConfirmDeck] = useState<PresetDeck | null>(null);
+  const [postOpen, setPostOpen] = useState(false);
+  const [postDesc, setPostDesc] = useState("");
+  const [postBusy, setPostBusy] = useState(false);
+  const [postMsg, setPostMsg] = useState<{ text: string; isError?: boolean } | null>(null);
   const [hoverCell, setHoverCell] = useState<{ x: number; y: number } | null>(null);
   const [dragGhost, setDragGhost] = useState<{ defId: string; rot: number; fromIdx: number; x: number; y: number; cell: { x: number; y: number } | null } | null>(null);
   const [tipDef, setTipDef] = useState<ItemDef | null>(null);
@@ -622,11 +645,11 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
   const slot = slots[active];
   const items = slot?.items ?? [];
   const placedView: PlacedItem[] = items.map((it, i) => ({ uid: i, ...it }));
-  const presetById = (id: string) => PRESET_DECKS.find((d) => d.id === id);
 
   useDocumentKeydown(true, (ev: KeyboardEvent): void => {
     if (ev.key === "Escape") {
-      if (confirmPresetId) { setConfirmPresetId(null); return; }
+      if (postOpen) { setPostOpen(false); return; }
+      if (confirmDeck) { setConfirmDeck(null); return; }
       onClose();
       return;
     }
@@ -669,19 +692,42 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
     commit(items.map((x, i) => (i === idx ? { ...x, rot: nextRot } : x)));
     playSfx("place", { volume: 0.3 });
   };
-  const loadPresetImmediate = (presetId: string): void => {
-    const preset = presetById(presetId);
-    if (!preset) return;
-    onSlotChange(active, { name: preset.name, items: preset.items.map((it) => ({ ...it })) });
-    setConfirmPresetId(null);
+  const loadDeckImmediate = (deck: PresetDeck): void => {
+    onSlotChange(active, { name: deck.name, items: deck.items.map((it) => ({ ...it })) });
+    setConfirmDeck(null);
     setPaletteDef(null);
     playSfx("confirm", { volume: 0.4 });
   };
-  const requestLoadPreset = (presetId: string): void => {
+  const requestLoadDeck = (deck: PresetDeck): void => {
     if (items.length > 0) {
-      setConfirmPresetId(presetId);
+      setConfirmDeck(deck);
     } else {
-      loadPresetImmediate(presetId);
+      loadDeckImmediate(deck);
+    }
+  };
+  const submitPostBuild = async (): Promise<void> => {
+    if (!onPostBuild || !items.length || postBusy) return;
+    const deckName = (slot?.name ?? "").trim() || `Deck ${active + 1}`;
+    setPostBusy(true);
+    setPostMsg(null);
+    try {
+      const res = await onPostBuild(deckName, postDesc, items);
+      if (res.ok) {
+        setPostOpen(false);
+        setPostDesc("");
+        setBrowseTab("community");
+        setPostMsg({
+          text: res.source === "supabase"
+            ? `Published "${deckName}" — Made by: ${authorName}!`
+            : `Saved "${deckName}" locally (Made by: ${authorName}).`,
+        });
+        playSfx("confirm", { volume: 0.45 });
+      } else {
+        setPostMsg({ text: res.error || "Could not publish build.", isError: true });
+        playSfx("denied", { volume: 0.35 });
+      }
+    } finally {
+      setPostBusy(false);
     }
   };
 
@@ -776,7 +822,7 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
     .filter((d) => categoryTest(d) && (d.name.toLowerCase().includes(search.toLowerCase()) || d.id.includes(search.toLowerCase())))
     .sort((a, b) => ((a.type === "weapon" ? 0 : 1) - (b.type === "weapon" ? 0 : 1)) || a.name.localeCompare(b.name));
   const totalGold = deckCost(items);
-  const confirmPreset = confirmPresetId ? presetById(confirmPresetId) : null;
+  const shownDecks: PresetDeck[] = browseTab === "official" ? PRESET_DECKS : communityDecks;
 
   return (
     <>
@@ -867,7 +913,7 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
                     type="button"
                     role="tab"
                     aria-selected={isSelected}
-                    onClick={() => { setActive(i); setConfirmPresetId(null); }}
+                    onClick={() => { setActive(i); setConfirmDeck(null); setPostOpen(false); }}
                     className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm border transition-colors cursor-pointer truncate ${
                       isSelected
                         ? "bg-[#FFC94D] text-[#1B1338] border-[#FFC94D] shadow-[0_2px_10px_rgba(255,201,77,0.3)]"
@@ -995,66 +1041,122 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
 
             {/* RIGHT COLUMN: Recommended deck cards, larger centered grid, hint, and build summary (scrolls independently) */}
             <div className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 space-y-3.5">
-              {/* Recommended decks as compact cards */}
+              {/* Recommended & Community Builds */}
               <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-[#FFC94D]">Recommended decks</span>
-                  <span className="text-[11px] text-[#9A8FB5]">Load a starter blueprint</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {PRESET_DECKS.map((preset) => {
-                    const keyDefs = Array.from(new Set(preset.items.map((it) => it.defId)))
-                      .slice(0, 4)
-                      .map((id) => defById(id))
-                      .filter(Boolean);
-                    return (
-                      <div
-                        key={preset.id}
-                        title={preset.desc}
-                        className="min-w-0 overflow-hidden rounded-xl bg-[#2E2452]/65 border border-[#8B7BB8]/50 p-2.5 flex flex-col gap-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2 min-w-0">
-                          <span className="font-bold text-xs text-[#FFF1CF] truncate">{preset.name}</span>
-                          <span className="text-[11px] font-black text-[#FFC94D] tabular-nums shrink-0">~{deckCost(preset.items)}g</span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2 min-w-0">
-                          <div className="flex items-center gap-1 min-w-0">
-                            {keyDefs.map((kd) => (
-                              <span key={kd.id} title={kd.name} className="w-6 h-6 shrink-0 rounded bg-[#120C29] border border-[#8B7BB8]/45 flex items-center justify-center p-0.5 overflow-hidden">
-                                <ItemIcon def={kd} />
-                              </span>
-                            ))}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => requestLoadPreset(preset.id)}
-                            className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8]/80 hover:bg-[#9B6BFF] hover:border-[#FFC94D] text-[11px] font-black text-[#FFF1CF] transition-colors cursor-pointer shrink-0"
-                          >
-                            Load
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                  <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#120C29] border border-[#8B7BB8]/50" role="tablist" aria-label="Build browser">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={browseTab === "official"}
+                      onClick={() => setBrowseTab("official")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-black transition-colors cursor-pointer ${
+                        browseTab === "official" ? "bg-[#FFC94D] text-[#1B1338]" : "text-[#CFC6EC] hover:text-[#FFF1CF]"
+                      }`}
+                    >
+                      Recommended ({PRESET_DECKS.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={browseTab === "community"}
+                      onClick={() => { setBrowseTab("community"); if (!communityDecks.length && onRefreshCommunity) onRefreshCommunity(); }}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-black transition-colors cursor-pointer ${
+                        browseTab === "community" ? "bg-[#4DE8D8] text-[#1B1338]" : "text-[#CFC6EC] hover:text-[#FFF1CF]"
+                      }`}
+                    >
+                      Community ({communityDecks.length})
+                    </button>
+                  </div>
+                  {browseTab === "community" && onRefreshCommunity ? (
+                    <button
+                      type="button"
+                      onClick={onRefreshCommunity}
+                      disabled={communityLoading}
+                      className="text-[11px] font-bold text-[#4DE8D8] hover:text-[#FFF1CF] disabled:opacity-50 cursor-pointer"
+                    >
+                      {communityLoading ? "Loading…" : "Refresh"}
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-[#9A8FB5]">Load a starter blueprint</span>
+                  )}
                 </div>
 
+                {browseTab === "community" && communityLoading && communityDecks.length === 0 ? (
+                  <p className="text-xs text-[#CFC6EC] py-3 text-center">Loading community builds…</p>
+                ) : shownDecks.length === 0 ? (
+                  <div className="rounded-xl bg-[#120C29]/75 border border-dashed border-[#8B7BB8]/45 px-3 py-4 text-center text-xs text-[#CFC6EC]">
+                    No community builds posted yet — design a build below and click <b className="text-[#4DE8D8]">Post build</b> to be the first!
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {shownDecks.map((preset) => {
+                      const keyDefs = Array.from(new Set(preset.items.map((it) => it.defId)))
+                        .slice(0, 4)
+                        .map((id) => defById(id))
+                        .filter(Boolean);
+                      const isCommunity = browseTab === "community";
+                      return (
+                        <div
+                          key={preset.id}
+                          title={preset.desc || `${preset.name} — Made by: ${preset.authorName}`}
+                          className="min-w-0 overflow-hidden rounded-xl bg-[#2E2452]/65 border border-[#8B7BB8]/50 p-2.5 flex flex-col gap-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 min-w-0">
+                            <span className="font-bold text-xs text-[#FFF1CF] truncate">{preset.name}</span>
+                            <span className="text-[11px] font-black text-[#FFC94D] tabular-nums shrink-0">~{deckCost(preset.items)}g</span>
+                          </div>
+                          <p className="text-[10px] font-semibold truncate text-[#CFC6EC]">
+                            Made by:{" "}
+                            <span className={isCommunity ? "text-[#4DE8D8] font-bold" : "text-[#FFC94D]/90 font-bold"}>
+                              {preset.authorName}
+                            </span>
+                          </p>
+                          <div className="flex items-center justify-between gap-2 min-w-0">
+                            <div className="flex items-center gap-1 min-w-0">
+                              {keyDefs.map((kd) => (
+                                <span key={kd.id} title={kd.name} className="w-6 h-6 shrink-0 rounded bg-[#120C29] border border-[#8B7BB8]/45 flex items-center justify-center p-0.5 overflow-hidden">
+                                  <ItemIcon def={kd} />
+                                </span>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => requestLoadDeck(preset)}
+                              className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8]/80 hover:bg-[#9B6BFF] hover:border-[#FFC94D] text-[11px] font-black text-[#FFF1CF] transition-colors cursor-pointer shrink-0"
+                            >
+                              Load
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {postMsg && (
+                  <p role="status" className={`mt-2 text-xs font-bold ${postMsg.isError ? "text-[#FF8FA3]" : "text-[#58D68D]"}`}>
+                    {postMsg.text}
+                  </p>
+                )}
+
                 {/* Inline confirmation banner before overwriting a non-empty deck */}
-                {confirmPreset && (
+                {confirmDeck && (
                   <div role="alert" className="mt-2 rounded-xl bg-[#FF6B81]/15 border border-[#FF7EB6]/70 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-xs font-semibold text-[#FFF1CF]">
-                      Overwrite <b className="text-[#FFC94D]">{slot?.name?.trim() || `Deck ${active + 1}`}</b> ({items.length} item{items.length === 1 ? "" : "s"}) with <b className="text-[#4DE8D8]">{confirmPreset.name}</b>?
+                      Overwrite <b className="text-[#FFC94D]">{slot?.name?.trim() || `Deck ${active + 1}`}</b> ({items.length} item{items.length === 1 ? "" : "s"}) with <b className="text-[#4DE8D8]">{confirmDeck.name}</b>?
                     </span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => loadPresetImmediate(confirmPreset.id)}
+                        onClick={() => loadDeckImmediate(confirmDeck)}
                         className="px-3 py-1 rounded-lg btn-primary text-xs font-black cursor-pointer"
                       >
                         Overwrite
                       </button>
                       <button
                         type="button"
-                        onClick={() => setConfirmPresetId(null)}
+                        onClick={() => setConfirmDeck(null)}
                         className="px-2.5 py-1 rounded-lg bg-[#2E2452] border border-[#8B7BB8] text-xs font-bold text-[#FFF1CF] hover:bg-[#3D3170] cursor-pointer"
                       >
                         Cancel
@@ -1204,6 +1306,42 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
             </div>
           </div>
 
+          {/* Inline Post Build drawer above sticky footer */}
+          {postOpen && onPostBuild && (
+            <form
+              onSubmit={(e) => { e.preventDefault(); void submitPostBuild(); }}
+              className="shrink-0 px-5 py-2.5 border-t border-[#4DE8D8]/45 bg-[#120C29] flex items-center gap-2.5 flex-wrap"
+            >
+              <span className="text-xs font-bold text-[#CFC6EC] shrink-0">
+                Made by: <b className="text-[#4DE8D8]">{authorName}</b>
+              </span>
+              <input
+                value={postDesc}
+                onChange={(e) => setPostDesc(e.target.value)}
+                placeholder="Short strategy tip (optional)"
+                maxLength={140}
+                aria-label="Build description"
+                className="flex-1 min-w-[180px] bg-[#1B1338] border border-[#8B7BB8]/75 focus:border-[#4DE8D8] rounded-lg px-3 py-1.5 text-xs text-[#FFF1CF] placeholder:text-[#9A8FB5] focus:outline-none"
+              />
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="submit"
+                  disabled={postBusy || items.length === 0}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#4DE8D8] text-[#17102E] hover:bg-[#7FF2E6] font-black text-xs cursor-pointer disabled:opacity-50"
+                >
+                  {postBusy ? "Posting…" : "Publish build"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPostOpen(false)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#2E2452] border border-[#8B7BB8]/70 text-xs font-bold text-[#FFF1CF] hover:bg-[#3D3170] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+
           {/* STICKY FOOTER (always visible at 1366x768 & 1920x1080) */}
           <footer className="shrink-0 px-5 py-3 border-t border-[#8B7BB8]/35 bg-[#150E2E]/95 flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-2 text-xs text-[#CFC6EC]">
@@ -1217,10 +1355,21 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
               {slot && (
                 <button
                   type="button"
-                  onClick={() => { onSlotChange(active, null); setConfirmPresetId(null); playSfx("back", { volume: 0.3 }); }}
+                  onClick={() => { onSlotChange(active, null); setConfirmDeck(null); setPostOpen(false); playSfx("back", { volume: 0.3 }); }}
                   className="px-3.5 py-2 rounded-xl bg-[#2E2452] border border-[#8B7BB8]/75 hover:bg-[#3D3170] hover:border-[#FF7EB6] text-xs sm:text-sm font-bold text-[#FFF1CF] transition-colors cursor-pointer"
                 >
                   Clear slot
+                </button>
+              )}
+              {onPostBuild && (
+                <button
+                  type="button"
+                  onClick={() => { setPostOpen((v) => !v); setPostMsg(null); }}
+                  disabled={!items.length}
+                  title="Share this build with other players in Community Builds"
+                  className="px-3.5 py-2 rounded-xl bg-[#2E2452] border border-[#4DE8D8]/70 text-[#4DE8D8] hover:bg-[#4DE8D8]/15 text-xs sm:text-sm font-black transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  Post build
                 </button>
               )}
               <button
@@ -1369,6 +1518,29 @@ export default function App() {
   const [recipesOpen, setRecipesOpen] = useState(false); // top-right recipe drawer
   const [deckData, setDeckData] = useState(() => loadDecks()); // Build Builder slots + equipped index (persisted)
   const [builderOpen, setBuilderOpen] = useState(false);
+  const [communityDecks, setCommunityDecks] = useState<CommunityDeck[]>([]);
+  const [communityLoading, setCommunityLoading] = useState(false);
+  const loadCommunityDecks = async (): Promise<void> => {
+    setCommunityLoading(true);
+    try {
+      setCommunityDecks(await fetchCommunityDecks());
+    } finally {
+      setCommunityLoading(false);
+    }
+  };
+  const handlePostCommunityDeck = async (name: string, desc: string, items: DeckSlot["items"]) => {
+    const res = await postCommunityDeck({
+      authorId: auth.userId ?? ownerId(),
+      authorName: liveDisplayName,
+      name,
+      desc,
+      items,
+    });
+    if (res.ok && res.deck) {
+      setCommunityDecks((prev) => [res.deck!, ...prev.filter((d) => d.id !== res.deck!.id)]);
+    }
+    return res;
+  };
   const [arenaChest, setArenaChest] = useState<string[] | null>(null); // Magic Chest reward choices after an arena win
   const [livePanelOpen, setLivePanelOpen] = useState(false);
   const [matchUi, setMatchUi] = useState<MatchState | null>(null);
@@ -3202,7 +3374,7 @@ export default function App() {
             <div className="menu-banner-slot">
               <span className="hidden md:block menu-banner-strap" aria-hidden="true" />
               <span className="hidden md:block menu-banner-ring" aria-hidden="true" />
-              <button type="button" onClick={() => setBuilderOpen(true)} className="menu-banner">
+              <button type="button" onClick={() => { setBuilderOpen(true); void loadCommunityDecks(); }} className="menu-banner">
                 <span className="banner-inner banner-cloth-indigo">
                   <svg className="banner-icon" viewBox="0 0 24 24" fill="none" stroke="#F6ECD4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <rect x="3" y="7" width="18" height="13" rx="1.5" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18M12 13v4" />
@@ -3331,6 +3503,11 @@ export default function App() {
         {builderOpen && (
           <BuildBuilder slots={deckData.slots} equipped={deckData.equipped}
             isSignedIn={Boolean(auth.userId)}
+            authorName={liveDisplayName}
+            communityDecks={communityDecks}
+            communityLoading={communityLoading}
+            onRefreshCommunity={() => void loadCommunityDecks()}
+            onPostBuild={handlePostCommunityDeck}
             onRequestLogin={supabaseConfigured ? () => { setBuilderOpen(false); openAuth("Log in to save and sync your decks across devices."); } : undefined}
             onSlotChange={updateDeckSlot} onEquip={equipDeck} onClose={() => setBuilderOpen(false)} />
         )}
@@ -4355,7 +4532,14 @@ export default function App() {
       )}
 
       {builderOpen && (
-        <BuildBuilder slots={deckData.slots} equipped={deckData.equipped} onSlotChange={updateDeckSlot} onEquip={equipDeck} onClose={() => setBuilderOpen(false)} />
+        <BuildBuilder slots={deckData.slots} equipped={deckData.equipped}
+          isSignedIn={Boolean(auth.userId)}
+          authorName={liveDisplayName}
+          communityDecks={communityDecks}
+          communityLoading={communityLoading}
+          onRefreshCommunity={() => void loadCommunityDecks()}
+          onPostBuild={handlePostCommunityDeck}
+          onSlotChange={updateDeckSlot} onEquip={equipDeck} onClose={() => setBuilderOpen(false)} />
       )}
 
       {livePanelOpen && (

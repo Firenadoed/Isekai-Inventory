@@ -339,3 +339,38 @@ grant execute on function public.record_arena_result(int, int, uuid[]) to authen
 -- Ranked match identity columns (auth user ids; nullable for guest ghosts).
 alter table public.matches add column if not exists player_id   uuid;
 alter table public.matches add column if not exists opponent_id uuid;
+
+-- ---------------------------------------------------------------------------
+-- Community Decks (Deck Builder shared blueprints — "Made by: <player>")
+-- ---------------------------------------------------------------------------
+create table if not exists public.community_decks (
+  id          uuid primary key default gen_random_uuid(),
+  author_id   text not null,
+  author_name text not null default 'Wanderer',
+  name        text not null,
+  description text not null default '',
+  items       jsonb not null default '[]'::jsonb,
+  created_at  timestamptz not null default now()
+);
+
+create index if not exists community_decks_created_idx on public.community_decks (created_at desc);
+
+alter table public.community_decks enable row level security;
+
+drop policy if exists "community_decks public read"    on public.community_decks;
+drop policy if exists "community_decks public insert"  on public.community_decks;
+drop policy if exists "community_decks author delete"  on public.community_decks;
+
+create policy "community_decks public read" on public.community_decks
+  for select using (true);
+create policy "community_decks public insert" on public.community_decks
+  for insert with check (
+    length(trim(name)) between 1 and 40
+    and length(trim(author_name)) between 1 and 32
+    and length(author_id) between 1 and 128
+    and length(description) <= 140
+    and jsonb_typeof(items) = 'array'
+    and jsonb_array_length(items) between 1 and 40
+  );
+create policy "community_decks author delete" on public.community_decks
+  for delete using (auth.uid() is not null and auth.uid()::text = author_id);
