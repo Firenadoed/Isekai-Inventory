@@ -544,8 +544,9 @@ p { text-wrap: pretty; }
   background: linear-gradient(180deg, #8a4a5a, #6e3747); color: #FFD7DE; opacity: .9;
 }
 .item-tooltip {
-  position: fixed; left: 8px; top: 8px; width: 320px; max-width: calc(100vw - 16px); z-index: 60;
-  pointer-events: none; background: rgba(23,16,46,.94); color: var(--cream);
+  position: fixed; left: 8px; top: 8px; width: 320px; max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px); overflow-y: auto; z-index: 60;
+  pointer-events: none; background: rgba(23,16,46,.96); color: var(--cream);
   border: 2px solid var(--border); border-radius: 12px; padding: 12px 14px;
   box-shadow: 0 14px 30px #000c;
 }

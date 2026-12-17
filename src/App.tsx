@@ -3735,28 +3735,24 @@ export default function App() {
                       {slot.upgraded && !slot.sold && <span className="px-1 rounded bg-portal/20 border border-portal/60 text-portal text-[11px] font-black">★ UP</span>}
                       {inEquippedDeck && !slot.sold && <span className="px-1 rounded bg-gold text-ink text-[11px] font-black">★ REC</span>}
                       {craftInfo && craftInfo.selfUpgradeReady && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-portal/25 border border-portal text-portal text-[11px] font-black max-w-full truncate"
-                          title={`Buy to merge 2× into ${craftInfo.entries.find((e) => e.isSelfUpgrade)?.resultDef.name ?? "upgrade"}! Hover card to inspect.`}>
+                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-portal/25 border border-portal text-portal text-[11px] font-black max-w-full truncate">
                           <GameIcon name="anvil" className="w-2.5 h-2.5 shrink-0" />
                           <span className="truncate">2× → {craftInfo.entries.find((e) => e.isSelfUpgrade)?.resultDef.name ?? "MERGE!"}</span>
                         </span>
                       )}
                       {craftInfo && !craftInfo.selfUpgradeReady && craftInfo.readyCount > 0 && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-portal/25 border border-portal text-portal text-[11px] font-black max-w-full truncate"
-                          title={`Buying this completes: ${craftInfo.entries.filter((e) => e.readyWithThis).map((e) => e.resultDef.name).join(", ")}`}>
+                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-portal/25 border border-portal text-portal text-[11px] font-black max-w-full truncate">
                           <GameIcon name="anvil" className="w-2.5 h-2.5 shrink-0" />
                           <span className="truncate">→ {craftInfo.entries.find((e) => e.readyWithThis)?.resultDef.name ?? "CRAFT!"}</span>
                         </span>
                       )}
                       {craftInfo && craftInfo.readyCount === 0 && craftInfo.hasSelfUpgrade && (
-                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-aurora/25 border border-[#C4A0FF]/70 text-[#E0CCFF] text-[11px] font-bold"
-                          title={`Collect 2× to make ${craftInfo.entries.find((e) => e.isSelfUpgrade)?.resultDef.name ?? "upgrade"} — hover card to see stats`}>
+                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-aurora/25 border border-[#C4A0FF]/70 text-[#E0CCFF] text-[11px] font-bold">
                           <GameIcon name="anvil" className="w-2.5 h-2.5 shrink-0" />2× Merge
                         </span>
                       )}
                       {craftInfo && craftInfo.readyCount === 0 && !craftInfo.hasSelfUpgrade && craftInfo.total > 0 && (
-                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-gold/15 border border-gold/55 text-gold text-[11px] font-bold"
-                          title={`Can make: ${craftInfo.entries.map((e) => e.resultDef.name).join(", ")} — hover card to see stats`}>
+                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-gold/15 border border-gold/55 text-gold text-[11px] font-bold">
                           <GameIcon name="anvil" className="w-2.5 h-2.5 shrink-0" />Recipe
                         </span>
                       )}
@@ -4293,7 +4289,16 @@ export default function App() {
         {hoverDef && !held && !dragPos && (() => {
           const btn = typeof document !== "undefined" ? document.getElementById("battle-start-btn") : null;
           const br = btn ? btn.getBoundingClientRect() : null;
+          const fpCells = maskOf(hoverDef, 0);
+          const fpDims = dimsOf(hoverDef, 0);
+          const tipCraft = recipePartnerStatus(hoverDef.id, ownedDefIds, hoverBuyPrice != null);
+          const estH = Math.min(
+            (typeof window !== "undefined" ? window.innerHeight : 768) - 16,
+            195 + fpDims.h * 16 + (hoverDef.type === "weapon" ? 24 : 0)
+              + (tipCraft.entries.length > 0 ? 36 + Math.min(4, tipCraft.entries.length) * 78 : 0),
+          );
           const pos = clampTooltipPos(tipPos.x, tipPos.y, {
+            h: estH,
             avoidRect: br ? { left: br.left, top: br.top, right: br.right, bottom: br.bottom } : null,
           });
           return (
@@ -4306,8 +4311,6 @@ export default function App() {
               </div>
             </div>
             {(() => {
-              const fpCells = maskOf(hoverDef, 0);
-              const fpDims = dimsOf(hoverDef, 0);
               const filled = new Set(fpCells.map(([x, y]) => x + "," + y));
               return (
                 <div className="mt-1.5" aria-hidden="true">
@@ -4328,7 +4331,6 @@ export default function App() {
             {hoverDef.type === "weapon" && <p className="text-gold text-xs font-semibold mt-1">{weaponStatLine(hoverStats ?? hoverDef)}</p>}
             {!hoverNoPrices && <p className="text-xs text-[#D8CFF2] mt-1">Buy {hoverBuyPrice ?? hoverDef.price}g · Sell {sellPriceOf(hoverDef)}g{hoverDef.sockets ? ` · ${hoverDef.sockets} socket(s)` : ""}</p>}
             {(() => {
-              const tipCraft = recipePartnerStatus(hoverDef.id, ownedDefIds, hoverBuyPrice != null);
               if (!tipCraft.entries.length) return null;
               const rarityColors: Record<string, string> = {
                 common: "#D9D2C3", rare: "#57B8FF", epic: "#C4A0FF", legendary: "#FFC94D", godly: "#FF7EB6",
