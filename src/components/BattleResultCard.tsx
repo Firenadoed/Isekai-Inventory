@@ -56,7 +56,7 @@ export function BattleResultCard({
   const titleColor = isWin && !isGameOver ? "text-gold" : "text-danger";
 
   return (
-    <div className="result-overlay absolute inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-label={title}>
+    <div className="result-overlay absolute inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={title}>
       {/* Confetti / sparkle burst on victory */}
       {isWin && !isGameOver && (
         <div className="result-confetti pointer-events-none" aria-hidden="true">

@@ -1017,7 +1017,7 @@ function BuildBuilder({
                         <span className="flex items-center gap-1.5">
                           <span className="font-bold text-xs text-cream truncate">{d.name}</span>
                           {d.recipeOnly && (
-                            <span className="px-1 py-0.5 rounded bg-aurora/30 border border-[#C4A0FF]/60 text-[#E0CCFF] text-[9px] font-black leading-none shrink-0">
+                            <span className="px-1 py-0.5 rounded bg-aurora/30 border border-[#C4A0FF]/60 text-[#E0CCFF] text-[11px] font-black leading-none shrink-0">
                               CRAFT
                             </span>
                           )}
@@ -1027,7 +1027,7 @@ function BuildBuilder({
                           <span className="text-plum">·</span>
                           <span className="text-gold font-bold">{d.price}g</span>
                           <span className="text-plum">·</span>
-                          <span className="capitalize text-[10px]" style={{ color: rHex }}>{d.rarity}</span>
+                          <span className="capitalize text-[11px]" style={{ color: rHex }}>{d.rarity}</span>
                         </span>
                       </span>
                     </button>
@@ -1106,7 +1106,7 @@ function BuildBuilder({
                             <span className="font-bold text-xs text-cream truncate">{preset.name}</span>
                             <span className="text-[11px] font-black text-gold tabular-nums shrink-0">~{deckCost(preset.items)}g</span>
                           </div>
-                          <p className="text-[10px] font-semibold truncate text-lavender">
+                          <p className="text-[11px] font-semibold truncate text-lavender">
                             Made by:{" "}
                             <span className={isCommunity ? "text-portal font-bold" : "text-gold/90 font-bold"}>
                               {preset.authorName}

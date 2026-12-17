@@ -29,7 +29,7 @@ function GuideSprite({ id, size = 36, label }: { id: string; size?: number; labe
       {src ? (
         <img src={src} alt={label ?? def?.name ?? id} draggable={false} className="w-full h-full object-contain" />
       ) : (
-        <span className="text-[10px] font-black text-cream">{def?.icon ?? "?"}</span>
+        <span className="text-[11px] font-black text-cream">{def?.icon ?? "?"}</span>
       )}
     </span>
   );
@@ -128,7 +128,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
                         <img src="/assets/truck-kun.png" alt="Truck-kun" draggable={false} className="w-full h-full object-contain [image-rendering:pixelated]" />
                       </span>
                       <div>
-                        <span className="text-[10px] font-black uppercase tracking-wider text-gold">Step 1</span>
+                        <span className="text-[11px] font-black uppercase tracking-wider text-gold">Step 1</span>
                         <h4 className="font-black text-sm text-cream leading-tight">Draft Gear</h4>
                       </div>
                     </div>
@@ -144,7 +144,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
                         <img src={defById("whetstone")?.asset || ""} alt="Sharpening Stone" draggable={false} className="w-4 h-4 object-contain" />
                       </span>
                       <div>
-                        <span className="text-[10px] font-black uppercase tracking-wider text-portal">Step 2</span>
+                        <span className="text-[11px] font-black uppercase tracking-wider text-portal">Step 2</span>
                         <h4 className="font-black text-sm text-cream leading-tight">Pack &amp; Synergize</h4>
                       </div>
                     </div>
@@ -159,7 +159,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
                         <img src="/assets/enemies/slime.png" alt="Green Slime" draggable={false} className="w-full h-full object-contain" />
                       </span>
                       <div>
-                        <span className="text-[10px] font-black uppercase tracking-wider text-sakura">Step 3</span>
+                        <span className="text-[11px] font-black uppercase tracking-wider text-sakura">Step 3</span>
                         <h4 className="font-black text-sm text-cream leading-tight">Auto-Battle</h4>
                       </div>
                     </div>
@@ -174,23 +174,23 @@ export function GuideModal({ onClose }: GuideModalProps) {
                   <h4 className="font-black text-xs uppercase tracking-wider text-gold mb-2.5">Shop Badges at a Glance</h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                     <div className="flex items-center gap-2.5">
-                      <span className="px-1.5 py-0.5 rounded bg-heal/20 border border-heal/60 text-[#7EE2A8] text-[10px] font-black shrink-0">SALE</span>
+                      <span className="px-1.5 py-0.5 rounded bg-heal/20 border border-heal/60 text-[#7EE2A8] text-[11px] font-black shrink-0">SALE</span>
                       <span className="text-[#D8CFF2]">Half price (rounded up). Sells back for the same gold!</span>
                     </div>
                     <div className="flex items-center gap-2.5">
-                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-portal/25 border border-portal text-portal text-[10px] font-black shrink-0">
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-portal/25 border border-portal text-portal text-[11px] font-black shrink-0">
                         <GameIcon name="anvil" className="w-2.5 h-2.5" />2× MERGE!
                       </span>
                       <span className="text-[#D8CFF2]">You own 1 copy — buy this 2nd copy to upgrade it!</span>
                     </div>
                     <div className="flex items-center gap-2.5">
-                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-portal/25 border border-portal text-portal text-[10px] font-black shrink-0">
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-portal/25 border border-portal text-portal text-[11px] font-black shrink-0">
                         <GameIcon name="anvil" className="w-2.5 h-2.5" />CRAFT!
                       </span>
                       <span className="text-[#D8CFF2]">Buying this completes a recipe with items you own.</span>
                     </div>
                     <div className="flex items-center gap-2.5">
-                      <span className="px-1.5 py-0.5 rounded bg-gold text-ink text-[10px] font-black shrink-0">★ REC</span>
+                      <span className="px-1.5 py-0.5 rounded bg-gold text-ink text-[11px] font-black shrink-0">★ REC</span>
                       <span className="text-[#D8CFF2]">Part of your equipped Deck Builder blueprint.</span>
                     </div>
                   </div>
@@ -234,11 +234,11 @@ export function GuideModal({ onClose }: GuideModalProps) {
                 {/* Visual Star Adjacency Diagram */}
                 <div className="rounded-xl bg-[#120C29]/90 border border-plum/45 p-4 flex flex-col sm:flex-row items-center gap-5">
                   <div className="shrink-0">
-                    <p className="text-[10px] font-black uppercase tracking-wider text-portal text-center mb-1.5">Star Synergy Example</p>
+                    <p className="text-[11px] font-black uppercase tracking-wider text-portal text-center mb-1.5">Star Synergy Example</p>
                     <div className="grid grid-cols-3 gap-1 p-1.5 rounded-xl bg-[#1B1338] border border-plum/60">
                       {/* Row 1 */}
                       <div className="w-12 h-12 rounded-md bg-panel/40 border border-plum/30" />
-                      <div className="w-12 h-12 rounded-md bg-aurora/30 border-2 border-[#A06BFF] flex items-center justify-center text-[10px] font-bold text-[#E0CCFF]">Star</div>
+                      <div className="w-12 h-12 rounded-md bg-aurora/30 border-2 border-[#A06BFF] flex items-center justify-center text-[11px] font-bold text-[#E0CCFF]">Star</div>
                       <div className="w-12 h-12 rounded-md bg-panel/40 border border-plum/30" />
                       {/* Row 2: Sword (hit) - Whetstone (center) - Dagger (hit) */}
                       <div className="w-12 h-12 rounded-md bg-portal/35 border-2 border-portal flex items-center justify-center p-1 shadow-[0_0_10px_rgba(77,232,216,0.5)]">
@@ -252,7 +252,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
                       </div>
                       {/* Row 3 */}
                       <div className="w-12 h-12 rounded-md bg-panel/40 border border-plum/30" />
-                      <div className="w-12 h-12 rounded-md bg-aurora/30 border-2 border-[#A06BFF] flex items-center justify-center text-[10px] font-bold text-[#E0CCFF]">Star</div>
+                      <div className="w-12 h-12 rounded-md bg-aurora/30 border-2 border-[#A06BFF] flex items-center justify-center text-[11px] font-bold text-[#E0CCFF]">Star</div>
                       <div className="w-12 h-12 rounded-md bg-panel/40 border border-plum/30" />
                     </div>
                   </div>
@@ -318,7 +318,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
                       <GameIcon name="anvil" className="w-4 h-4 text-portal" />
                       <span>2× Self-Upgrades (Drag-to-Merge!)</span>
                     </h4>
-                    <span className="px-2 py-0.5 rounded-full bg-portal/20 border border-portal text-portal text-[10px] font-black">
+                    <span className="px-2 py-0.5 rounded-full bg-portal/20 border border-portal text-portal text-[11px] font-black">
                       DRAG ONTO TWIN
                     </span>
                   </div>
@@ -380,7 +380,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
                       <div key={gid} className="flex items-center gap-2">
                         <div className="flex flex-col items-center gap-0.5">
                           <GuideSprite id={gid} size={34} />
-                          <span className="text-[10px] text-lavender font-semibold">
+                          <span className="text-[11px] text-lavender font-semibold">
                             {["Chipped", "Flawed", "Regular", "Flawless", "Perfect"][i]}
                           </span>
                         </div>
@@ -452,7 +452,7 @@ export function GuideModal({ onClose }: GuideModalProps) {
                     <p><b className="text-lavender">Blind:</b> Reduces enemy accuracy (-5% per stack; Luck counters it).</p>
                     <div className="pt-2 mt-2 border-t border-plum/30">
                       <p className="font-black text-[11px] uppercase tracking-wider text-gold mb-1.5">Weapon Rarity Scaling</p>
-                      <div className="flex flex-wrap gap-1 text-[10px] font-black">
+                      <div className="flex flex-wrap gap-1 text-[11px] font-black">
                         <span className="px-1.5 py-0.5 rounded bg-[#120C29] border border-[#D9D2C3] text-[#D9D2C3]">Common</span>
                         <span className="px-1.5 py-0.5 rounded bg-[#120C29] border border-[#57B8FF] text-[#57B8FF]">Rare</span>
                         <span className="px-1.5 py-0.5 rounded bg-[#120C29] border border-[#A06BFF] text-[#C4A0FF]">Epic</span>
