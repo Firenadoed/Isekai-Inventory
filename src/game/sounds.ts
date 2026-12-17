@@ -56,14 +56,24 @@ export function setSoundVolumes(patch: Partial<SoundVolumes>): SoundVolumes {
 
 // Background music: seamless CC0 loop (see public/assets/music/README-license.txt).
 // Browsers block autoplay, so it starts on the first user gesture and then
-// loops forever at master*music volume (0 when muted).
+// loops forever at master*music volume (0 when muted). Automatically ducks
+// softly during active combat so attack SFX sit cleanly on top without clashing.
 const MUSIC_SRC = "/assets/music/heavenly-loop.ogg";
-const MUSIC_BASE_VOLUME = 0.45;
+const MUSIC_BASE_VOLUME = 0.2;
+const MUSIC_BATTLE_DUCK = 0.45;
 let musicEl: HTMLAudioElement | null = null;
 let musicStarted = false;
+let musicDucked = false;
 function applyMusicVolume(): void {
   if (!musicEl) return;
-  musicEl.volume = muted ? 0 : Math.max(0, Math.min(1, MUSIC_BASE_VOLUME * volumes.master * volumes.music));
+  const duck = musicDucked ? MUSIC_BATTLE_DUCK : 1;
+  musicEl.volume = muted ? 0 : Math.max(0, Math.min(1, MUSIC_BASE_VOLUME * duck * volumes.master * volumes.music));
+}
+export function setMusicBattleDuck(inBattle: boolean): void {
+  const next = !!inBattle;
+  if (musicDucked === next) return;
+  musicDucked = next;
+  applyMusicVolume();
 }
 export function initMusic(): void {
   if (musicStarted || typeof window === "undefined") return;
@@ -85,18 +95,37 @@ export function initMusic(): void {
   window.addEventListener("keydown", start);
 }
 
-interface PlayOpts { volume?: number; rate?: number; throttleMs?: number; channel?: SoundChannel }
+interface PlayOpts { volume?: number; rate?: number; throttleMs?: number; channel?: SoundChannel; priority?: boolean }
 
 const lastPlayedAt = new Map<string, number>();
-export function playSound(src: string, { volume = 0.5, rate = 1, throttleMs = 45, channel = "ui" }: PlayOpts = {}): void {
+let lastBattleSwingAt = 0;
+let lastBattleImpactAt = 0;
+let activeBattleVoices = 0;
+const MAX_BATTLE_VOICES = 4;
+
+export function playSound(src: string, { volume = 0.35, rate = 1, throttleMs = 55, channel = "ui", priority = false }: PlayOpts = {}): void {
   if (muted || typeof window === "undefined" || typeof Audio === "undefined" || !src) return;
   const now = performance.now();
   if (now - (lastPlayedAt.get(src) || 0) < throttleMs) return;
+  // Cap concurrent battle SFX voices so rapid multi-weapon / x4 fights never clip or distort.
+  if (channel === "battle" && activeBattleVoices >= MAX_BATTLE_VOICES && !priority) return;
   lastPlayedAt.set(src, now);
   try {
     const a = new Audio(src);
-    a.volume = Math.max(0, Math.min(1, volume * volumes.master * volumes[channel]));
-    a.playbackRate = Math.max(0.5, Math.min(2, rate * (0.94 + Math.random() * 0.12)));
+    a.volume = Math.max(0, Math.min(0.85, volume * volumes.master * volumes[channel]));
+    a.playbackRate = Math.max(0.5, Math.min(2, rate * (0.95 + Math.random() * 0.1)));
+    if (channel === "battle") {
+      activeBattleVoices++;
+      let released = false;
+      const release = (): void => {
+        if (released) return;
+        released = true;
+        activeBattleVoices = Math.max(0, activeBattleVoices - 1);
+      };
+      a.addEventListener("ended", release, { once: true });
+      a.addEventListener("error", release, { once: true });
+      setTimeout(release, 1800);
+    }
     const p = a.play();
     if (p && p.catch) p.catch(() => {}); // autoplay-policy rejections before first gesture are fine
   } catch { /* ignore */ }
@@ -139,8 +168,10 @@ export interface AttackEventLike {
 export function playSfx(name: SfxName, opts: PlayOpts = {}): void {
   const src = SFX[name];
   if (!src) return;
-  const channel: SoundChannel = name === "battleStart" || name === "death" || name === "win" ? "battle" : "ui";
-  playSound(src, { volume: name === "battleStart" ? 0.35 : 0.5, channel, ...opts });
+  const isBattle = name === "battleStart" || name === "death" || name === "win";
+  const channel: SoundChannel = isBattle ? "battle" : "ui";
+  const baseVol = name === "battleStart" ? 0.26 : isBattle ? 0.34 : 0.38;
+  playSound(src, { volume: baseVol, channel, priority: isBattle, ...opts });
 }
 
 /** Prep countdown tick for the final 10 seconds; pitch/volume rise as time runs out. */
@@ -217,22 +248,25 @@ export const CRIT_BELL_SOUNDS: readonly string[] = [0, 1, 2, 3, 4].map((i) => `$
 export const CRIT_ANVIL_SOUND = `${MED}/forge/anvil_strike_01.ogg`;
 
 export function playAttackSwing(ev: AttackEventLike): void {
+  const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+  if (now - lastBattleSwingAt < 85) return;
+  lastBattleSwingAt = now;
   const { swing } = attackSoundsFor(ev);
-  playSound(pick(swing), { volume: 0.32, throttleMs: 60, channel: "battle" });
+  playSound(pick(swing), { volume: 0.16, throttleMs: 90, channel: "battle" });
 }
 export function playAttackImpact(ev: AttackEventLike): void {
   if (!ev || ev.miss) return;
-  if (ev.blocked) { playSound(pick(BLOCK_SOUNDS), { volume: 0.55, channel: "battle" }); return; }
+  const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const minGap = ev.crit ? 45 : 70;
+  if (now - lastBattleImpactAt < minGap) return;
+  lastBattleImpactAt = now;
+  if (ev.blocked) { playSound(pick(BLOCK_SOUNDS), { volume: 0.28, throttleMs: 70, channel: "battle" }); return; }
   if (ev.crit) {
-    // Layered crit: blade clash pitched down + heavy bell clang on top;
-    // heavy weapons add a delayed anvil strike for extra weight.
-    playSound(pick(CRIT_SOUNDS), { volume: 0.95, rate: 0.92, channel: "battle" });
-    playSound(pick(CRIT_BELL_SOUNDS), { volume: 0.85, rate: 0.88, channel: "battle" });
-    if (ev.tags?.includes("heavy") || ev.effectKind === "slashHeavy") {
-      setTimeout(() => playSound(CRIT_ANVIL_SOUND, { volume: 0.7, rate: 0.8, channel: "battle" }), 25);
-    }
+    // Clean two-layer crit (clash + soft bell) balanced below clipping threshold.
+    playSound(pick(CRIT_SOUNDS), { volume: 0.36, rate: 0.94, throttleMs: 60, channel: "battle", priority: true });
+    playSound(pick(CRIT_BELL_SOUNDS), { volume: 0.2, rate: 0.9, throttleMs: 90, channel: "battle" });
     return;
   }
   const { impact } = attackSoundsFor(ev);
-  playSound(pick(impact), { volume: 0.5, channel: "battle" });
+  playSound(pick(impact), { volume: 0.25, throttleMs: 70, channel: "battle" });
 }

@@ -50,7 +50,7 @@ export default function AttackEffects({ attacks, now, speed = 1, paused = false,
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const spd = Math.max(1, speed || 1);
   const travelMs = travelMsForSpeed(spd);
-  const lifeMs = travelMs + Math.max(220, Math.round(600 / spd));
+  const lifeMs = travelMs + Math.max(360, Math.round(920 / spd));
 
   return (
     <>
@@ -100,17 +100,19 @@ export default function AttackEffects({ attacks, now, speed = 1, paused = false,
 
         return (
           <Fragment key={ev.id}>
-            {!trailActive && (
+            {!trailActive && age <= travelMs + 120 && (
               <svg className="absolute inset-0 w-full h-full pointer-events-none" style={{ zIndex: 35 }} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                 <line x1={src.x} y1={src.y} x2={dst.x} y2={dst.y} stroke={trail} strokeWidth="2" vectorEffect="non-scaling-stroke" className="attack-trail" />
               </svg>
             )}
-            <span className="attack-projectile" title={ev.label}
-              style={{ left: src.x + "%", top: src.y + "%", "--tx": dst.x + "%", "--ty": dst.y + "%", animationDuration: `${travelMs}ms` } as CSSProperties}>
-              {isProjectile
-                ? <span className="fx-sprite" style={stripStyle(preset, 1.5, { loop: true, flip })} aria-hidden="true" />
-                : (weaponIcon ? weaponIcon(ev) : ev.label)}
-            </span>
+            {age <= travelMs + 40 && (
+              <span className="attack-projectile" title={ev.label}
+                style={{ left: src.x + "%", top: src.y + "%", "--tx": dst.x + "%", "--ty": dst.y + "%", animationDuration: `${travelMs}ms` } as CSSProperties}>
+                {isProjectile
+                  ? <span className="fx-sprite" style={stripStyle(preset, 1.5, { loop: true, flip })} aria-hidden="true" />
+                  : (weaponIcon ? weaponIcon(ev) : ev.label)}
+              </span>
+            )}
             {age > travelMs && impactClip?.sheet && (
               <span className="attack-fx-impact" style={{ left: dst.x + "%", top: dst.y + "%" }}>
                 <span className="fx-sprite fx-sprite-once"

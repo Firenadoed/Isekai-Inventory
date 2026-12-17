@@ -86,6 +86,13 @@ body {
   position: relative;
 }
 .bp-cell { border: 1px solid #ffffff14; }
+.bp-cell:focus-visible,
+.placed-item:focus-visible,
+.placed-bag:focus-visible {
+  outline: 2px solid var(--twilight-gold-bright);
+  outline-offset: -2px;
+  z-index: 8;
+}
 .bp-cell.locked { background: rgba(13, 8, 32, 0.72); border-color: rgba(255, 255, 255, 0.06); }
 .bp-cell.unlocked { background: rgba(94, 70, 140, 0.34); border-color: rgba(255, 241, 207, 0.42); }
 .bp-cell.occupied { background: #ffffff10; }
@@ -431,7 +438,7 @@ body {
   0% { opacity: 0; transform: translate(-50%,-50%) scale(.65) rotate(-12deg); }
   12% { opacity: 1; }
   85% { opacity: 1; }
-  100% { left: var(--tx); top: var(--ty); opacity: .9; transform: translate(-50%,-50%) scale(1.25) rotate(24deg); }
+  100% { left: var(--tx); top: var(--ty); opacity: 0; transform: translate(-50%,-50%) scale(1.2) rotate(24deg); }
 }
 .impact-slash {
   position: absolute; z-index: 41; pointer-events: none; text-align: center;
@@ -632,6 +639,20 @@ body {
 /* While dragging an item, suppress native text/image selection highlight */
 .prep-scene.dragging, .prep-scene.dragging * { -webkit-user-select: none; user-select: none !important; }
 .prep-scene img { -webkit-user-drag: none; }
+/* Shared modal dialog surface (Settings, Auth, Leaderboard, Character Select, Deck Builder, Live rooms, results) */
+.panel {
+  border-radius: 1rem;
+  background: rgba(17, 21, 43, 0.96);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 2px solid rgba(200, 166, 94, 0.58);
+  color: var(--twilight-ivory);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 241, 207, 0.08);
+}
+.panel:focus {
+  outline: none;
+}
+
 /* One shared solid/blurred dark panel style for all three prep columns */
 .panel-col {
   background: rgba(23,16,46,.92);

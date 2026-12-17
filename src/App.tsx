@@ -35,6 +35,7 @@ import { useWindowPointerTracking } from "./lib/hooks/useWindowPointerTracking.t
 import { useDocumentKeydown } from "./lib/hooks/useDocumentKeydown.ts";
 import { useInterval } from "./lib/hooks/useInterval.ts";
 import { useTimeout } from "./lib/hooks/useTimeout.ts";
+import { useMusicBattleDuck } from "./lib/hooks/useMusicBattleDuck.ts";
 import { BattleStatPlate } from "./components/BattleStatPlate.tsx";
 import { BattleResultCard } from "./components/BattleResultCard.tsx";
 import { RankEmblem } from "./components/RankEmblem.tsx";
@@ -1812,6 +1813,7 @@ export default function App() {
     if (outcome) finishBattle(outcome);
   };
   useInterval(phase === "battle", tickBattleOnce, TICK * 1000);
+  useMusicBattleDuck(phase === "battle" && !battlePaused);
   // Solo prep countdown (50s): auto-start the battle at zero. Pauses while
   // an item is in hand so placing never races the timer.
   useInterval(screen === "game" && phase === "shop" && !isLiveMode && !held, () => {
@@ -2570,7 +2572,7 @@ export default function App() {
             attacks={battle.attacks}
             now={now}
             speed={battleSpeed}
-            paused={battlePaused || battle.over}
+            paused={battlePaused}
             sourceFor={attackSource}
             targetFor={attackTarget}
             weaponIcon={(ev) => ev.asset ? <img src={ev.asset} alt={ev.label} draggable={false} className="item-img" /> : (isMonogramText(ev.icon) ? <span className="icon-mono">{ev.icon}</span> : ev.icon)}

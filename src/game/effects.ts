@@ -46,6 +46,7 @@ export interface Clip {
   filter: string;
 }
 export interface EffectPreset extends Clip {
+  presetKey?: string;
   kind: string;
   element: string;
   mode: string;
@@ -124,9 +125,10 @@ export const EFFECT_PRESETS: Record<string, EffectPreset> = {
   },
 };
 
-// Every preset carries its element's trailColor (from TRAIL_COLORS above) so
-// overlays can read colour straight off the preset for an event.
-for (const preset of Object.values(EFFECT_PRESETS)) {
+// Every preset carries its own key + element trailColor so overlays and
+// battle events preserve exact variants (e.g. fireMelee vs fire, slashHeavy vs slash).
+for (const [key, preset] of Object.entries(EFFECT_PRESETS)) {
+  preset.presetKey = key;
   preset.trailColor = trailColorForElement(preset.element);
 }
 
@@ -161,47 +163,56 @@ export function effectForWeapon(weapon?: WeaponLike): EffectPreset {
   const w = weapon || {};
   const id = String(w.id || w.defId || "").toLowerCase();
   const name = String(w.name || w.label || "").toLowerCase();
+  const combined = `${id} ${name}`;
   const tags = (w.tags || []).map((t) => String(t).toLowerCase());
   const has = (...xs: string[]): boolean => xs.some((x) => tags.includes(x));
-  const isRanged = !!w.ranged || has("ranged");
-  const heavy = has("heavy");
-  const blade = has("blade");
-  const fireNamed = FIRE_IDS.includes(id) || FIRE_NAMES.some((n) => name.includes(n)) || has("fire", "flame");
-  const iceNamed = ICE_IDS.includes(id) || ICE_NAMES.some((n) => name.includes(n)) || has("ice", "frost", "frozen");
-  const lightningNamed = LIGHTNING_IDS.includes(id) || LIGHTNING_NAMES.some((n) => name.includes(n)) || has("lightning", "electric");
+  const isRanged = !!w.ranged || has("ranged") || /bow|crossbow|arrow|kunai|shuriken|boomerang|dart|sling|gandiva|yumi|sagittarius/.test(combined);
+  const heavy = has("heavy") || /greatsword|claymore|halberd|scythe|axe|cleaver|odachi|nodachi|dragonslayer|zweihander|reaper|glave|glaive|lance/.test(combined);
+  const blade = has("blade") || /sword|dagger|katana|blade|rapier|saber|knife|scythe|axe|cleaver|halberd|spear|muramasa|excalibur|kusanagi/.test(combined);
+  const blunt = has("blunt") || /club|mace|hammer|mallet|maul|pan|broom|flail|knuckle|baton|frying|torch|shillelagh/.test(combined);
+  const fireNamed = FIRE_IDS.includes(id)
+    || FIRE_NAMES.some((n) => name.includes(n))
+    || has("fire", "flame")
+    || /fire|flame|burn|molten|ember|solar|sun|phoenix|inferno|pyre|magma|blaz|searing|cinder|ignis/.test(combined);
+  const iceNamed = ICE_IDS.includes(id)
+    || ICE_NAMES.some((n) => name.includes(n))
+    || has("ice", "frost", "frozen")
+    || /ice|frost|snow|chill|glaci|blizzard|winter|frozen|icicle|arctic|suicune/.test(combined);
+  const lightningNamed = LIGHTNING_IDS.includes(id)
+    || LIGHTNING_NAMES.some((n) => name.includes(n))
+    || has("lightning", "electric")
+    || /lightning|thunder|volt|storm|shock|mjolnir|spark|raiden|tempest|static/.test(combined);
+  const poisonNamed = POISON_IDS.includes(id)
+    || POISON_IDS.some((n) => name.includes(n))
+    || has("poison", "venom")
+    || /poison|venom|toxic|plague|viper|cobra|stinger|blight|acid|spores|bite/.test(combined);
+  const arcaneNamed = has("arcane")
+    || /wand|staff|rod|grimoire|orb|rune|mana|crystal|magic|spell|star|moon|scepter|cane|no tsue|exorcist|spirit|soul/.test(combined);
 
   if (iceNamed) return { ...EFFECT_PRESETS.ice };
   if (lightningNamed && !isRanged) return { ...EFFECT_PRESETS.lightning };
-  // Poison identity (def id/tag, or poison carried on the battle weapon)
-  // beats generic ranged/slash, but not the named elemental weapons above.
-  if (POISON_IDS.includes(id) || POISON_IDS.some((n) => name.includes(n)) || has("poison", "venom")) {
-    return { ...EFFECT_PRESETS.poison };
-  }
+  if (poisonNamed) return { ...EFFECT_PRESETS.poison };
   if (fireNamed) {
-    if (isRanged) return { ...EFFECT_PRESETS.rangedFire }; // e.g. Agni Gandiva bow
-    const bluntFire = has("blunt") || ["searing-pan"].includes(id);
-    return { ...(bluntFire ? EFFECT_PRESETS.fireMelee : EFFECT_PRESETS.fire) };
+    if (isRanged) return { ...EFFECT_PRESETS.rangedFire };
+    return { ...(blunt || (blade && !arcaneNamed) ? EFFECT_PRESETS.fireMelee : EFFECT_PRESETS.fire) };
   }
   if (lightningNamed) return { ...EFFECT_PRESETS.lightning };
-  if (has("arcane") || id === "wand" || id === "staff" || name.includes("no tsue")) {
-    return { ...EFFECT_PRESETS.arcane };
-  }
+  if (arcaneNamed) return { ...EFFECT_PRESETS.arcane };
   if ((w.poison || 0) > 0) return { ...EFFECT_PRESETS.poison };
   if ((w.cold || 0) > 0) return { ...EFFECT_PRESETS.ice };
   if (isRanged) return { ...EFFECT_PRESETS.ranged };
-  if (has("blunt") || ["club", "mace"].includes(id)) return { ...EFFECT_PRESETS.blunt };
+  if (blunt) return { ...EFFECT_PRESETS.blunt };
   if (heavy && blade) return { ...EFFECT_PRESETS.slashHeavy };
   return { ...EFFECT_PRESETS.slash };
 }
 
-// Preset lookup for a battle attack event (kind + element stored on the event).
-export function presetForEvent(ev?: { effectKind?: string; effectElement?: string } | null): EffectPreset {
+// Preset lookup for a battle attack event (preserves exact presetKey when present).
+export function presetForEvent(ev?: { effectPreset?: string; effectKind?: string; effectElement?: string } | null): EffectPreset {
   const e = ev || {};
+  if (e.effectPreset && EFFECT_PRESETS[e.effectPreset]) return { ...EFFECT_PRESETS[e.effectPreset] };
   if (e.effectKind === "ranged" && e.effectElement === "fire") return { ...EFFECT_PRESETS.rangedFire };
   if (e.effectKind === "slash" && e.effectElement === "heavy") return { ...EFFECT_PRESETS.slashHeavy };
   if (e.effectElement === "fire" && e.effectKind === "fire") {
-    // fire preset variant is encoded by the sheet name choice at emit time;
-    // events only carry kind, so default to the projectile fire preset.
     return { ...EFFECT_PRESETS.fire };
   }
   const key = e.effectKind && EFFECT_PRESETS[e.effectKind] ? e.effectKind : "slash";

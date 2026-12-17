@@ -52,7 +52,7 @@ export interface BattleSide {
 export interface AttackEvent {
   id: number; side: SideKey; key: any; icon: string; label: string; asset: string | null;
   wid: string | null; tags: string[]; dmg: number; crit: boolean;
-  miss?: boolean; blocked?: boolean; effectKind: string; effectElement: string; createdAt: number;
+  miss?: boolean; blocked?: boolean; effectPreset?: string; effectKind: string; effectElement: string; createdAt: number;
 }
 export interface TriggerCtx {
   weaponKey?: any; weapon?: any; bonusDamage?: number; uid?: any;
@@ -558,7 +558,7 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
     const atkCtx = { weaponKey: w.key, weapon: w, bonusDamage: 0 };
     fireTriggers(b, atkSide, "onAttack", atkCtx);
     const eff = effectForWeapon(w);
-    const effectKind = eff.kind, effectElement = eff.element;
+    const effectPreset = eff.presetKey, effectKind = eff.kind, effectElement = eff.element;
 
     // Accuracy roll (attacker's Luck raises, attacker's Blind lowers). A miss procs no onHit/onCrit.
     const hitChance = clamp((w.accuracy ?? 100) + (atk.buffs.luck || 0) * 5 - (atk.debuffs.blind || 0) * 5, 0, 100);
@@ -567,7 +567,7 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
       b.attacks.push({
         id: b.nextFloaterId++, side: atkSide, key: w.key, icon: w.icon, label: w.label, asset: w.asset || null,
         wid: w.id || null, tags: w.tags || [], // for UI sound mapping (sounds.js)
-        dmg: 0, crit: false, miss: true, effectKind, effectElement, createdAt: Date.now(),
+        dmg: 0, crit: false, miss: true, effectPreset, effectKind, effectElement, createdAt: Date.now(),
       });
       log(b, `${atk.name}'s ${w.label} misses ${def.name}.`, atkSide === "player" ? "good" : "bad");
       continue;
@@ -579,7 +579,7 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
       b.attacks.push({
         id: b.nextFloaterId++, side: atkSide, key: w.key, icon: w.icon, label: w.label, asset: w.asset || null,
         wid: w.id || null, tags: w.tags || [],
-        dmg: 0, crit: false, miss: true, effectKind, effectElement, createdAt: Date.now(),
+        dmg: 0, crit: false, miss: true, effectPreset, effectKind, effectElement, createdAt: Date.now(),
       });
       log(b, `${def.name} dodges ${atk.name}'s ${w.label}!`, "info");
       continue;
@@ -607,7 +607,7 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
       b.attacks.push({
         id: b.nextFloaterId++, side: atkSide, key: w.key, icon: w.icon, label: w.label, asset: w.asset || null,
         wid: w.id || null, tags: w.tags || [], // for UI sound mapping (sounds.js)
-        dmg, crit, blocked: true, effectKind, effectElement, createdAt: Date.now(),
+        dmg, crit, blocked: true, effectPreset, effectKind, effectElement, createdAt: Date.now(),
       });
       log(b, `${def.name}'s shield blocks the hit!`, "info");
       continue;
@@ -616,7 +616,7 @@ function sideTick(b: Battle, atkSide: SideKey, dt: number): void {
     b.attacks.push({
       id: b.nextFloaterId++, side: atkSide, key: w.key, icon: w.icon, label: w.label, asset: w.asset || null,
       wid: w.id || null, tags: w.tags || [], // for UI sound mapping (sounds.js)
-      dmg, crit, effectKind, effectElement, createdAt: Date.now(),
+      dmg, crit, effectPreset, effectKind, effectElement, createdAt: Date.now(),
     });
     if (crit) log(b, `Critical hit!`, "good");
     const dealt = damage(b, atkSide, dmg, w, crit);
@@ -680,8 +680,8 @@ export function tickBattle(b?: Battle | null): string | null {
   if (!b || b.over) return b?.result ?? null;
   if (b.paused) return null;
   const now = Date.now();
-  b.attacks = b.attacks.filter((a) => now - a.createdAt < 900);
-  b.floaters = b.floaters.filter((f) => now - f.createdAt < 1400);
+  b.attacks = b.attacks.filter((a) => now - a.createdAt < 1500);
+  b.floaters = b.floaters.filter((f) => now - f.createdAt < 1600);
   for (let s = 0; s < b.speed; s++) {
     b.elapsed += TICK;
     if (b.elapsed >= 17 - 1e-6 && !b.nightfallLogged) {
