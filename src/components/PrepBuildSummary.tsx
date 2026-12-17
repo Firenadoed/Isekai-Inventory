@@ -144,7 +144,7 @@ export function PrepBuildSummary({ placed }: PrepBuildSummaryProps) {
               </span>
               <span>{c.label}</span>
               <span
-                className="px-1 rounded-full text-[10px] font-black tabular-nums"
+                className="px-1 rounded-full text-[11px] font-black tabular-nums"
                 style={{
                   backgroundColor: active ? "rgba(23, 16, 46, 0.8)" : "rgba(23, 16, 46, 0.4)",
                   color: active ? c.accent : "#9A8FB5",

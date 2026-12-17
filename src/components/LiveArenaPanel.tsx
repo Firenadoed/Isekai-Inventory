@@ -452,12 +452,12 @@ export function LiveArenaPanel({
                             {p.id === arenaUi.localId ? " (you)" : ""}
                           </span>
                           {p.id === arenaUi.hostId && (
-                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-[#FFC94D] text-[#1B1338]">
+                            <span className="text-[11px] font-black px-1.5 py-0.5 rounded bg-[#FFC94D] text-[#1B1338]">
                               HOST
                             </span>
                           )}
                           {!p.alive && (
-                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-[#FF6B81]/25 border border-[#FF6B81]/60 text-[#FF8FA3]">
+                            <span className="text-[11px] font-black px-1.5 py-0.5 rounded bg-[#FF6B81]/25 border border-[#FF6B81]/60 text-[#FF8FA3]">
                               OUT
                             </span>
                           )}

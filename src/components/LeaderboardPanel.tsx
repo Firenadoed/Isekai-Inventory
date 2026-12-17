@@ -52,7 +52,7 @@ export function LeaderboardPanel({ rows, loading, myId, myPlace, error, onLogin,
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-[10px] uppercase tracking-wider text-[#9A8FB5]">
+                <tr className="text-left text-[11px] uppercase tracking-wider text-[#9A8FB5]">
                   <th className="py-1 pr-2 font-black">#</th>
                   <th className="py-1 pr-2 font-black">Player</th>
                   <th className="py-1 pr-2 font-black text-right">Rating</th>

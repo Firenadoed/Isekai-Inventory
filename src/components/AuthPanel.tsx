@@ -79,15 +79,15 @@ export function AuthPanel({ profile, email, reason, onClose, onSignedIn }: AuthP
             </p>
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-lg bg-black/30 border border-[#8B7BB8]/50 px-2 py-2">
-                <div className="text-[10px] uppercase tracking-wider text-[#9A8FB5] font-black">Rating</div>
+                <div className="text-[11px] uppercase tracking-wider text-[#9A8FB5] font-black">Rating</div>
                 <div className="font-black text-[#FFC94D]">{profile.rating}</div>
               </div>
               <div className="rounded-lg bg-black/30 border border-[#8B7BB8]/50 px-2 py-2">
-                <div className="text-[10px] uppercase tracking-wider text-[#9A8FB5] font-black">Wins</div>
+                <div className="text-[11px] uppercase tracking-wider text-[#9A8FB5] font-black">Wins</div>
                 <div className="font-black text-[#7EE2A8]">{profile.wins}</div>
               </div>
               <div className="rounded-lg bg-black/30 border border-[#8B7BB8]/50 px-2 py-2">
-                <div className="text-[10px] uppercase tracking-wider text-[#9A8FB5] font-black">Losses</div>
+                <div className="text-[11px] uppercase tracking-wider text-[#9A8FB5] font-black">Losses</div>
                 <div className="font-black text-[#FF8FA3]">{profile.losses}</div>
               </div>
             </div>

@@ -252,7 +252,7 @@ export function BattleStatPlate({ side, name, isEnemy = false, speed = 1, paused
         <span className="truncate">{name}</span>
         {blockVal > 0 && (
           <span
-            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#17102E]/90 border border-[#6EC6FF] text-[#6EC6FF] text-[10px] font-black leading-none shrink-0"
+            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#17102E]/90 border border-[#6EC6FF] text-[#6EC6FF] text-[11px] font-black leading-none shrink-0"
             title={`Guard: ${blockVal}`}
           >
             <StatusSvg type="shield" />
@@ -303,7 +303,7 @@ export function BattleStatPlate({ side, name, isEnemy = false, speed = 1, paused
                 key={c.key}
                 title={c.label}
                 aria-label={c.label}
-                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none border border-[#241B35]/60"
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] font-black leading-none border border-[#241B35]/60"
                 style={{ color: c.color, backgroundColor: c.bg }}
               >
                 {c.icon}

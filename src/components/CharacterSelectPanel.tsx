@@ -40,7 +40,7 @@ export function CharacterSelectPanel({ selectedId, onSelect, onClose }: Characte
                 </div>
                 <span className="font-black text-sm text-[#FFF1CF] leading-tight">{c.name}</span>
                 <span className="text-[11px] text-[#CFC6EC] leading-tight">{c.title}</span>
-                {selected && <span className="text-[10px] font-black text-[#FFC94D]">SELECTED</span>}
+                {selected && <span className="text-[11px] font-black text-[#FFC94D]">SELECTED</span>}
               </button>
             );
           })}

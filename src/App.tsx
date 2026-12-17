@@ -769,7 +769,7 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
                     onPointerDown={(ev) => beginBuilderDrag({ kind: "palette", defId: d.id, fromIdx: -1, rot: rotSteps }, ev)}
                     className={`w-full flex items-center gap-2 px-2 py-1 rounded-lg text-left text-xs border cursor-grab active:cursor-grabbing ${paletteDef === d.id ? "bg-[#FFC94D] text-[#241B35] border-[#FFC94D] font-bold" : "bg-[#17102E]/85 text-[#FFF1CF] border-[#8B7BB8]/50 hover:bg-[#3D3170]"}`}>
                     <ItemIcon def={d} />
-                    <span className="flex-1 leading-tight">{d.name}{d.recipeOnly && <span className="ml-1 px-1 rounded bg-[#A06BFF] text-white text-[9px] font-black align-middle">COMBINED</span>}<span className="block opacity-75">{d.w}×{d.h} · {d.price}g</span></span>
+                    <span className="flex-1 leading-tight">{d.name}{d.recipeOnly && <span className="ml-1 px-1 rounded bg-[#A06BFF] text-white text-[11px] font-black align-middle">COMBINED</span>}<span className="block opacity-75">{d.w}×{d.h} · {d.price}g</span></span>
                   </button>
                 ))}
                 {palette.length === 0 && <p className="text-xs text-[#CFC6EC] italic">No items match.</p>}
@@ -2496,7 +2496,7 @@ export default function App() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-black text-sm text-[#FFF1CF] truncate">{opponent.name}</span>
                   {opponent.boss && (
-                    <span className="px-1.5 py-0.5 rounded bg-[#FF6B81] text-[#17102E] text-[10px] font-black uppercase tracking-wider shrink-0">Boss</span>
+                    <span className="px-1.5 py-0.5 rounded bg-[#FF6B81] text-[#17102E] text-[11px] font-black uppercase tracking-wider shrink-0">Boss</span>
                   )}
                 </div>
                 {enemyWeapon && (
@@ -2850,7 +2850,7 @@ export default function App() {
           <div className="menu-char-card">
             <div className="menu-char-header">
               <span>Profile</span>
-              <span className="inline-flex items-center gap-1 text-[10px] font-sans font-bold tracking-wider" style={{ color: sekaiRank.color }}>
+              <span className="inline-flex items-center gap-1 text-[11px] font-sans font-bold tracking-wider" style={{ color: sekaiRank.color }}>
                 <RankEmblem tier={sekaiRank} size={15} />
                 {sekaiRank.name}
               </span>
@@ -2900,7 +2900,7 @@ export default function App() {
                   <span className="text-[#B6ACC9] font-semibold">Sekai Power</span>
                   <span className="inline-flex items-baseline gap-1.5">
                     <b style={{ color: sekaiRank.color }}>{sekaiPower}</b>
-                    <span className="text-[10px] text-[#B6ACC9]">
+                    <span className="text-[11px] text-[#B6ACC9]">
                       {sekaiRank.nextRating == null ? "Max Rank" : `/ ${sekaiRank.nextRating}`}
                     </span>
                   </span>
@@ -2979,7 +2979,7 @@ export default function App() {
                   <img src="/assets/truck-kun.png" alt="Truck-kun, your travelling shopkeeper" draggable={false} className="relative z-10 block h-9 w-auto object-contain shrink-0 [image-rendering:pixelated] drop-shadow-[0_3px_0_rgba(0,0,0,0.35)]" />
                   <div className="min-w-0">
                     <p className="relative z-10 font-black text-sm text-[#FFF1CF] leading-tight truncate [text-shadow:0_2px_0_#241B35]">Truck-kun's Shop</p>
-                    <p className="text-[10px] text-[#CFC6EC] truncate">Honest goods, fair gold</p>
+                    <p className="text-[11px] text-[#CFC6EC] truncate">Honest goods, fair gold</p>
                   </div>
                 </div>
                 <div className="purse-badge shrink-0 !py-1 !px-2.5 text-xs" title="Your gold">
@@ -2988,7 +2988,7 @@ export default function App() {
                 </div>
               </div>
               <button onClick={reroll} disabled={inBattle || gold < currentRerollCost || !shopHasRerollableSlot(shop)} title={shopHasRerollableSlot(shop) ? "Replace all non-reserved shop items (sold slots refill too). Reserve items you want to keep. Rerolling cancels any active Trade Offer." : "All shop items are reserved — unreserve one to reroll"} className="w-full px-3 py-1.5 rounded-lg bg-[#17102E]/85 border border-[#FFC94D] text-[#FFC94D] hover:bg-[#2E2452] disabled:opacity-70 font-bold text-xs cursor-pointer">Reroll shop ({currentRerollCost}g)</button>
-              <div className="mt-1.5 flex flex-wrap justify-center gap-1 text-[10px] font-bold" title="Current round shop rarity odds">
+              <div className="mt-1.5 flex flex-wrap justify-center gap-1 text-[11px] font-bold" title="Current round shop rarity odds">
                 {RARITY_ORDER.filter((t) => currentRoundOdds[t] > 0).map((t) => (
                   <span key={t} className="px-1.5 py-0.5 rounded bg-[#17102E]/80 border border-white/15"
                     style={{ color: ({ common: "#D9D2C3", rare: "#57B8FF", epic: "#C4A0FF", legendary: "#FFC94D", godly: "#FF7EB6" })[t] }}>
@@ -2997,7 +2997,7 @@ export default function App() {
                 ))}
               </div>
               {currentTradeChancePct > 5 && (
-                <p className="text-[10px] text-[#4DE8D8] mt-1 font-semibold">Trade Offer chance: {currentTradeChancePct}%</p>
+                <p className="text-[11px] text-[#4DE8D8] mt-1 font-semibold">Trade Offer chance: {currentTradeChancePct}%</p>
               )}
             </div>
             {tradeOffer && (() => {
@@ -3010,14 +3010,14 @@ export default function App() {
                   className={`trade-box mb-2.5 ${dragPos && dragOverTrade ? "trade-drop-active" : held && matchesHeld ? "trade-drop-ready cursor-pointer" : ""}`}>
                   <div className="flex items-center justify-between gap-1 mb-1">
                     <span className="text-[11px] font-black text-[#FFC94D] uppercase tracking-wide">Trade Offer</span>
-                    <span className="text-[10px] text-[#CFC6EC]">Reroll cancels</span>
+                    <span className="text-[11px] text-[#CFC6EC]">Reroll cancels</span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0 flex-1"
                       onMouseEnter={(ev) => showTip(wantDef, ev)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}>
                       <span className="text-xl shrink-0"><ItemIcon def={wantDef} /></span>
                       <div className="min-w-0">
-                        <div className="text-[10px] text-[#CFC6EC]">Give</div>
+                        <div className="text-[11px] text-[#CFC6EC]">Give</div>
                         <div className="text-xs font-bold text-[#FFF1CF] truncate">{wantDef.name}</div>
                       </div>
                     </div>
@@ -3026,12 +3026,12 @@ export default function App() {
                       onMouseEnter={(ev) => showTip(giveDef, ev)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}>
                       <span className="text-xl shrink-0"><ItemIcon def={giveDef} /></span>
                       <div className="min-w-0">
-                        <div className="text-[10px] text-[#4DE8D8]">Get</div>
+                        <div className="text-[11px] text-[#4DE8D8]">Get</div>
                         <div className="text-xs font-bold text-[#FFF1CF] truncate">{giveDef.name}</div>
                       </div>
                     </div>
                   </div>
-                  <p className="text-[10px] text-[#FFF1CF]/85 mt-1 text-center">
+                  <p className="text-[11px] text-[#FFF1CF]/85 mt-1 text-center">
                     {matchesHeld ? "Drop or click here to complete trade!" : `Drag your ${wantDef.name} here to swap`}
                   </p>
                 </div>
@@ -3057,28 +3057,28 @@ export default function App() {
                     )}
                     <div className="shop-card-icon mt-2"><ItemIcon def={def} /></div>
                     <div className="font-bold text-xs leading-tight text-[#FFF1CF] mt-1 line-clamp-2">{def.name}</div>
-                    <div className="text-[#CFC6EC] text-[10px] leading-tight mt-0.5 line-clamp-2">{def.desc}</div>
+                    <div className="text-[#CFC6EC] text-[11px] leading-tight mt-0.5 line-clamp-2">{def.desc}</div>
                     <div className="flex flex-wrap justify-center gap-1 mt-1">
-                      {slot.sale && !slot.sold && <span className="px-1 rounded bg-[#58D68D]/20 border border-[#58D68D]/60 text-[#7EE2A8] text-[9px] font-black">SALE</span>}
-                      {slot.upgraded && !slot.sold && <span className="px-1 rounded bg-[#4DE8D8]/20 border border-[#4DE8D8]/60 text-[#4DE8D8] text-[9px] font-black">★ UP</span>}
-                      {inEquippedDeck && !slot.sold && <span className="px-1 rounded bg-[#FFC94D] text-[#241B35] text-[9px] font-black">★ REC</span>}
+                      {slot.sale && !slot.sold && <span className="px-1 rounded bg-[#58D68D]/20 border border-[#58D68D]/60 text-[#7EE2A8] text-[11px] font-black">SALE</span>}
+                      {slot.upgraded && !slot.sold && <span className="px-1 rounded bg-[#4DE8D8]/20 border border-[#4DE8D8]/60 text-[#4DE8D8] text-[11px] font-black">★ UP</span>}
+                      {inEquippedDeck && !slot.sold && <span className="px-1 rounded bg-[#FFC94D] text-[#241B35] text-[11px] font-black">★ REC</span>}
                       {craftInfo && craftInfo.selfUpgradeReady && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-[#4DE8D8]/25 border border-[#4DE8D8] text-[#4DE8D8] text-[9px] font-black" title="You own 1 — buy to merge 2× into an upgrade!">
+                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-[#4DE8D8]/25 border border-[#4DE8D8] text-[#4DE8D8] text-[11px] font-black" title="You own 1 — buy to merge 2× into an upgrade!">
                           <GameIcon name="anvil" className="w-2.5 h-2.5" />2× MERGE!
                         </span>
                       )}
                       {craftInfo && !craftInfo.selfUpgradeReady && craftInfo.readyCount > 0 && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-[#4DE8D8]/25 border border-[#4DE8D8] text-[#4DE8D8] text-[9px] font-black" title="Buying this completes a craftable recipe!">
+                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-[#4DE8D8]/25 border border-[#4DE8D8] text-[#4DE8D8] text-[11px] font-black" title="Buying this completes a craftable recipe!">
                           <GameIcon name="anvil" className="w-2.5 h-2.5" />CRAFT!
                         </span>
                       )}
                       {craftInfo && craftInfo.readyCount === 0 && craftInfo.hasSelfUpgrade && (
-                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-[#9B6BFF]/25 border border-[#C4A0FF]/70 text-[#E0CCFF] text-[9px] font-bold" title="Collect 2× of this item to merge into an upgrade — hover to inspect">
+                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-[#9B6BFF]/25 border border-[#C4A0FF]/70 text-[#E0CCFF] text-[11px] font-bold" title="Collect 2× of this item to merge into an upgrade — hover to inspect">
                           <GameIcon name="anvil" className="w-2.5 h-2.5" />2× Merge
                         </span>
                       )}
                       {craftInfo && craftInfo.readyCount === 0 && !craftInfo.hasSelfUpgrade && craftInfo.total > 0 && (
-                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-[#FFC94D]/15 border border-[#FFC94D]/55 text-[#FFC94D] text-[9px] font-bold" title={`Used in ${craftInfo.total} recipe${craftInfo.total > 1 ? "s" : ""} — hover to inspect`}>
+                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-[#FFC94D]/15 border border-[#FFC94D]/55 text-[#FFC94D] text-[11px] font-bold" title={`Used in ${craftInfo.total} recipe${craftInfo.total > 1 ? "s" : ""} — hover to inspect`}>
                           <GameIcon name="anvil" className="w-2.5 h-2.5" />Recipe
                         </span>
                       )}
@@ -3106,7 +3106,7 @@ export default function App() {
                             });
                           })()}
                         </span>
-                        <span className="text-[10px] font-bold text-[#9A8FB5]">{def.w}×{def.h}</span>
+                        <span className="text-[11px] font-bold text-[#9A8FB5]">{def.w}×{def.h}</span>
                       </span>
                     </div>
                   </div>
@@ -3498,7 +3498,7 @@ export default function App() {
               className={`stash-tray flex-1 min-w-0 rounded-xl p-2 transition ${dragPos && dragOverStash ? "stash-drop-active" : held && dragPos ? "stash-drop-ready" : ""}`}>
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <h3 className="font-bold text-xs uppercase tracking-wider text-[#FFF1CF]/90">Stash (owned, not placed)</h3>
-                <span className="text-[10px] text-[#CFC6EC]">{stash.length} item{stash.length === 1 ? "" : "s"}</span>
+                <span className="text-[11px] text-[#CFC6EC]">{stash.length} item{stash.length === 1 ? "" : "s"}</span>
               </div>
               <div className="stash-slots-row">
                 {stash.map((it) => {
@@ -3514,7 +3514,7 @@ export default function App() {
                       <div className="stash-slot-icon"><ItemIcon def={def} /></div>
                       <span className="stash-slot-name">{def.name}</span>
                       {(it.sockets || []).length > 0 && (
-                        <span className="text-[9px] font-black text-[#4DE8D8] leading-none">{(it.sockets || []).length} gem</span>
+                        <span className="text-[11px] font-black text-[#4DE8D8] leading-none">{(it.sockets || []).length} gem</span>
                       )}
                       {craftInfo.readyCount > 0 && (
                         <span
@@ -3559,15 +3559,15 @@ export default function App() {
                     heldSellable ? (
                       <>
                         <span className="text-[11px] font-black text-[#FFC94D] leading-tight">+{heldSellGold}g</span>
-                        <span className="text-[10px] font-bold text-[#FFF1CF]/90 leading-none">Drop to sell</span>
+                        <span className="text-[11px] font-bold text-[#FFF1CF]/90 leading-none">Drop to sell</span>
                       </>
                     ) : (
-                      <span className="text-[10px] font-bold text-[#FF8FA3] leading-tight">Cannot sell</span>
+                      <span className="text-[11px] font-bold text-[#FF8FA3] leading-tight">Cannot sell</span>
                     )
                   ) : (
                     <>
                       <span className="text-[11px] font-bold text-[#FFF1CF]/85 leading-tight">Sell</span>
-                      <span className="text-[9px] text-[#9A8FB5] leading-tight">Drop item</span>
+                      <span className="text-[11px] text-[#9A8FB5] leading-tight">Drop item</span>
                     </>
                   )}
                 </div>
@@ -3624,7 +3624,7 @@ export default function App() {
               if (!tipCraft.entries.length) return null;
               return (
                 <div className="mt-2 pt-1.5 border-t border-[#8B7BB8]/45 space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-black uppercase tracking-wider text-[#4DE8D8]">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-black uppercase tracking-wider text-[#4DE8D8]">
                     <span className="inline-flex items-center gap-1">
                       <GameIcon name="anvil" className="w-3 h-3" />
                       Combinable ({tipCraft.total})
@@ -3638,7 +3638,7 @@ export default function App() {
                           <span className={entry.readyWithThis ? "text-[#58D68D] font-black" : "text-[#E0CCFF] font-bold"}>
                             {entry.readyWithThis ? "✓ " : ""}2× {hoverDef.name}
                           </span>
-                          <span className="text-[10px] text-[#9A8FB5]">
+                          <span className="text-[11px] text-[#9A8FB5]">
                             ({Math.min(entry.neededCopies, entry.ownedCopies + (hoverBuyPrice != null ? 1 : 0))}/{entry.neededCopies})
                           </span>
                           <span className="text-[#9A8FB5]">→</span>
@@ -3663,7 +3663,7 @@ export default function App() {
                     </div>
                   ))}
                   {tipCraft.entries.length > 3 && (
-                    <div className="text-[10px] text-[#9A8FB5]">+{tipCraft.entries.length - 3} more in Recipe Book</div>
+                    <div className="text-[11px] text-[#9A8FB5]">+{tipCraft.entries.length - 3} more in Recipe Book</div>
                   )}
                 </div>
               );
@@ -3690,21 +3690,21 @@ export default function App() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-1.5">
                   <p className="font-black text-sm text-[#FFF1CF] truncate">{ghostName || "Wanderer"}</p>
-                  <span className="px-1.5 py-0.5 rounded bg-[#17102E]/85 border border-[#58D68D]/50 text-[#58D68D] text-[10px] font-bold shrink-0">Wanderer</span>
+                  <span className="px-1.5 py-0.5 rounded bg-[#17102E]/85 border border-[#58D68D]/50 text-[#58D68D] text-[11px] font-bold shrink-0">Wanderer</span>
                 </div>
                 <p className="text-[11px] text-[#FFC94D] font-semibold truncate">{selectedChar.name}</p>
                 <div className="grid grid-cols-3 gap-1.5 mt-1.5 text-center">
                   <div className="rounded-md bg-[#17102E]/80 border border-[#8B7BB8]/35 py-1">
                     <div className="text-xs font-black text-[#FF7EB6] leading-none">{playerMaxHpForRound(round)}</div>
-                    <div className="text-[9px] uppercase tracking-wider text-[#CFC6EC] mt-0.5">HP</div>
+                    <div className="text-[11px] uppercase tracking-wider text-[#CFC6EC] mt-0.5">HP</div>
                   </div>
                   <div className="rounded-md bg-[#17102E]/80 border border-[#8B7BB8]/35 py-1">
                     <div className="text-xs font-black text-[#4DE8D8] leading-none">5</div>
-                    <div className="text-[9px] uppercase tracking-wider text-[#CFC6EC] mt-0.5">Stam</div>
+                    <div className="text-[11px] uppercase tracking-wider text-[#CFC6EC] mt-0.5">Stam</div>
                   </div>
                   <div className="rounded-md bg-[#17102E]/80 border border-[#8B7BB8]/35 py-1">
                     <div className="text-xs font-black text-[#FFC94D] leading-none">{wins}</div>
-                    <div className="text-[9px] uppercase tracking-wider text-[#CFC6EC] mt-0.5">Wins</div>
+                    <div className="text-[11px] uppercase tracking-wider text-[#CFC6EC] mt-0.5">Wins</div>
                   </div>
                 </div>
               </div>
@@ -3727,7 +3727,7 @@ export default function App() {
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <b className="text-sm text-[#FFF1CF] truncate">{opponent.name}</b>
                     {opponent.boss && (
-                      <span className="px-1.5 py-0.5 rounded bg-[#FF6B81] text-[#17102E] text-[9px] font-black uppercase">Boss</span>
+                      <span className="px-1.5 py-0.5 rounded bg-[#FF6B81] text-[#17102E] text-[11px] font-black uppercase">Boss</span>
                     )}
                   </div>
                   <div className="flex items-center gap-2 text-xs font-bold flex-wrap">
