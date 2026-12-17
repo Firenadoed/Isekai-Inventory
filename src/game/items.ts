@@ -1185,6 +1185,183 @@ for (const def of ITEM_DEFS) {
   def.desc = buildWeaponDesc(def);
 }
 
+// --- Multi-cell support rebalance ---------------------------------------------
+// Supports of 2+ cells (especially 3-cell L-tromino / 1x3 and 4-cell 2x2) should
+// never sit at 1x1-tier flat +1 dmg / +1 regen / +1 mana. Scale their primary
+// effect by footprint size + rarity, add a thematic secondary synergy, and
+// rebuild `desc` from the actual buff/passive fields so tooltips stay truthful.
+const SUPPORT_RARITY_TIER: Record<string, number> = {
+  common: 0, rare: 1, epic: 2, legendary: 3, godly: 4,
+};
+
+function buildSupportDesc(def: ItemDef): string {
+  const parts: string[] = [];
+  const b = def.buff;
+  if (b) {
+    const bParts: string[] = [];
+    if (b.damage) bParts.push(`+${b.damage} dmg`);
+    if (b.crit) bParts.push(`+${Math.round(b.crit * 100)}% Crit`);
+    if (b.speedPct) bParts.push(`+${b.speedPct}% Speed`);
+    if (b.accuracy) bParts.push(`+${b.accuracy}% Acc`);
+    if (b.poison) bParts.push(`+${b.poison} Poison/hit`);
+    if (bParts.length) parts.push(`Adjacent weapons: ${bParts.join(", ")}`);
+  }
+  const p = def.passive;
+  if (p) {
+    if (p.block && p.interval) parts.push(`Gain ${p.block} Block every ${p.interval}s`);
+    else if (p.block) parts.push(`+${p.block} Block at start`);
+    if (p.heal && p.atStart) parts.push(`Heal ${p.heal} HP at battle start (excess becomes Block)`);
+    else if (p.heal && p.interval) parts.push(`Heal ${p.heal} HP every ${p.interval}s`);
+    if (p.mana && p.interval) parts.push(`Gain ${p.mana} Mana every ${p.interval}s`);
+    if (p.blockChance) parts.push(`${Math.round(p.blockChance * 100)}% Block chance`);
+    if (p.damageReduction) parts.push(`+${Math.round(p.damageReduction * 100)}% Damage Reduction`);
+    if (p.critResist) parts.push(`+${Math.round(p.critResist * 100)}% Crit Resist`);
+    if (p.healAmp) parts.push(`+${Math.round(p.healAmp * 100)}% Healing`);
+    if (p.regen) parts.push(`+${p.regen} Regen`);
+    if (p.empower) parts.push(`+${p.empower} Empower`);
+    if (p.heat) parts.push(`+${p.heat} Heat`);
+    if (p.luck) parts.push(`+${p.luck} Luck`);
+    if (p.spikes) parts.push(`+${p.spikes} Spikes`);
+    if (p.vampirism) parts.push(`+${p.vampirism} Vampirism`);
+    if (p.reflect) parts.push(`+${p.reflect} Reflect`);
+    if (p.resist) parts.push(`+${p.resist} Resist`);
+    if (p.dodge) parts.push(`+${p.dodge} Dodge`);
+  }
+  return parts.length ? parts.join("; ") : def.desc;
+}
+
+for (const def of ITEM_DEFS) {
+  if (def.type !== "support" || def.isBag || def.gem || def.economy) continue;
+  const cells = maskOf(def, 0).length;
+  if (cells < 2) continue;
+  const tier = SUPPORT_RARITY_TIER[def.rarity] ?? 0;
+  const sizeBonus = cells >= 4 ? 2 : cells === 3 ? 1 : 0;
+  const idLower = def.id.toLowerCase();
+  const h = hashDefId(def.id);
+  let changed = false;
+
+  // 1. Weak adjacent-damage buffers (e.g. 2x2 / 3-cell items that only gave +1 dmg)
+  if (def.buff && (def.buff.damage || 0) === 1 && !(def.passive?.block && def.passive.block >= 8)) {
+    def.buff = {
+      ...def.buff,
+      damage: 2 + sizeBonus + Math.floor(tier / 2),
+    };
+    if (cells >= 3) {
+      if (h % 2 === 0) {
+        def.buff.crit = Math.max(def.buff.crit || 0, +(0.08 + tier * 0.04).toFixed(2));
+      } else {
+        def.buff.speedPct = Math.max(def.buff.speedPct || 0, 8 + tier * 4);
+      }
+      def.passive = {
+        star: "self",
+        affects: ["owner"],
+        ...(def.passive || {}),
+        ...(h % 3 === 0 ? { empower: Math.max(def.passive?.empower || 0, 1 + Math.floor(tier / 2)) }
+          : h % 3 === 1 ? { luck: Math.max(def.passive?.luck || 0, 1 + tier) }
+          : { heat: Math.max(def.passive?.heat || 0, 1 + tier) }),
+      };
+    } else {
+      def.buff.crit = Math.max(def.buff.crit || 0, +(0.05 + tier * 0.02).toFixed(2));
+    }
+    changed = true;
+  }
+
+  // 2. Weak crit-only buffers on 2+ cell items
+  if (def.buff && (def.buff.crit || 0) > 0 && (def.buff.crit || 0) <= 0.12 && !(def.buff.damage)) {
+    def.buff = {
+      ...def.buff,
+      crit: +(0.12 + sizeBonus * 0.05 + tier * 0.04).toFixed(2),
+      ...(cells >= 3 ? { damage: 1 + Math.floor((tier + 1) / 2) } : {}),
+    };
+    if (cells >= 3) {
+      def.passive = {
+        star: "self",
+        affects: ["owner"],
+        ...(def.passive || {}),
+        luck: Math.max(def.passive?.luck || 0, 1 + tier),
+      };
+    }
+    changed = true;
+  }
+
+  // 3. Weak poison-only buffers on 2+ cell items
+  if (def.buff && (def.buff.poison || 0) === 1 && !def.passive?.regen && !def.passive?.heal) {
+    def.buff = {
+      ...def.buff,
+      poison: 2 + Math.floor((sizeBonus + tier) / 2),
+      ...(cells >= 3 ? { damage: Math.max(def.buff.damage || 0, 1 + Math.floor(tier / 2)) } : {}),
+    };
+    if (cells >= 3) {
+      def.passive = {
+        star: "self",
+        affects: ["owner"],
+        ...(def.passive || {}),
+        regen: Math.max(def.passive?.regen || 0, 1 + Math.floor(tier / 2)),
+      };
+    }
+    changed = true;
+  }
+
+  // 4. Weak periodic block / armor / shield supports on 3+ cell items
+  if (def.passive?.block && def.passive.interval && def.passive.block <= 5 && cells >= 3) {
+    def.passive = {
+      ...def.passive,
+      block: 5 + sizeBonus * 2 + tier * 2,
+      blockChance: Math.max(def.passive.blockChance || 0, +(0.2 + tier * 0.05).toFixed(2)),
+      ...(cells >= 4 || tier >= 1 ? { damageReduction: Math.max(def.passive.damageReduction || 0, +(0.08 + tier * 0.03).toFixed(2)) } : {}),
+      ...(/spik|thorn|wall|pine/.test(idLower) ? { spikes: Math.max(def.passive.spikes || 0, 1 + tier) } : {}),
+      ...(/heart|vamp|blood/.test(idLower) ? { regen: Math.max(def.passive.regen || 0, 1 + Math.floor(tier / 2)) } : {}),
+      ...(/sun|holy|crown|king/.test(idLower) ? { heat: Math.max(def.passive.heat || 0, 1 + tier) } : {}),
+      ...(/moon|frost|frozen|ice|arcane/.test(idLower) ? { resist: Math.max(def.passive.resist || 0, 1 + tier) } : {}),
+    };
+    def.sockets = Math.max(def.sockets || 0, cells >= 4 ? 2 : 1);
+    changed = true;
+  }
+
+  // 5. Weak regen-only supports on 2+ cell items
+  if (def.passive?.regen === 1 && !def.buff && !def.passive.block && !def.passive.heal) {
+    def.passive = {
+      ...def.passive,
+      regen: 2 + sizeBonus + Math.floor(tier / 2),
+      ...(cells >= 3 ? { healAmp: Math.max(def.passive.healAmp || 0, +(0.1 + tier * 0.05).toFixed(2)) } : {}),
+      ...(cells >= 3 ? { resist: Math.max(def.passive.resist || 0, 1 + Math.floor(tier / 2)) } : {}),
+    };
+    changed = true;
+  }
+
+  // 6. Weak periodic heal supports on 2+ cell items
+  if (def.passive?.heal && def.passive.interval && def.passive.heal <= 2 && !def.passive.atStart) {
+    def.passive = {
+      ...def.passive,
+      heal: 4 + sizeBonus * 2 + tier * 2,
+      ...(cells >= 3 ? { regen: Math.max(def.passive.regen || 0, 1 + Math.floor(tier / 2)) } : {}),
+    };
+    changed = true;
+  }
+
+  // 7. Weak periodic mana supports on 2+ cell items
+  if (def.passive?.mana === 1 && def.passive.interval) {
+    def.passive = {
+      ...def.passive,
+      mana: 2 + Math.floor((sizeBonus + tier) / 2),
+      ...(cells >= 3 ? { resist: Math.max(def.passive.resist || 0, 1 + Math.floor(tier / 2)) } : {}),
+    };
+    if (cells >= 3) {
+      def.star = def.star === "self" ? "plus" : def.star;
+      def.affects = def.affects?.length ? def.affects : ["weapon"];
+      def.buff = {
+        ...(def.buff || {}),
+        speedPct: Math.max(def.buff?.speedPct || 0, 8 + tier * 4),
+      };
+    }
+    changed = true;
+  }
+
+  if (changed) {
+    def.desc = buildSupportDesc(def);
+  }
+}
+
 export const RARITY_ORDER = ["common", "rare", "epic", "legendary", "godly"] as const;
 export type Rarity = typeof RARITY_ORDER[number];
 
@@ -1552,9 +1729,16 @@ export function itemSpeedBonusPct(placed: PlacedItem[], item: PlacedItem): numbe
   }
   for (const source of placed) {
     const sdef = defById(source.defId);
-    if (!sdef?.economy?.starGoldSpeedPct) continue;
-    if (!targetsForItem(placed, source).some((t) => t.uid === item.uid)) continue;
-    speedPct += Math.min(30, Math.max(0, def.price || 0));
+    if (!sdef) continue;
+    const touches = (sdef.economy?.starGoldSpeedPct || sdef.buff?.speedPct)
+      && targetsForItem(placed, source).some((t) => t.uid === item.uid);
+    if (!touches) continue;
+    if (sdef.economy?.starGoldSpeedPct) {
+      speedPct += Math.min(30, Math.max(0, def.price || 0));
+    }
+    if (sdef.buff?.speedPct) {
+      speedPct += sdef.buff.speedPct;
+    }
   }
   return speedPct;
 }
@@ -2182,7 +2366,14 @@ export function canMerge(stash: StashItem[], placed: PlacedItem[], recipe: Recip
     return count >= 2;
   }
   const pool = new Map<string, number>();
-  for (const it of [...stash, ...placed]) pool.set(it.defId, (pool.get(it.defId) || 0) + 1);
+  for (const it of [...stash, ...placed]) {
+    pool.set(it.defId, (pool.get(it.defId) || 0) + 1);
+  }
+  for (const p of placed) {
+    for (const g of p.sockets || []) {
+      pool.set(g, (pool.get(g) || 0) + 1);
+    }
+  }
   for (const c of recipe.components) {
     const n = pool.get(c) || 0;
     if (n <= 0) return false;
@@ -2248,9 +2439,17 @@ export function applyRecipe(stash: StashItem[], placed: PlacedItem[], recipe: Re
     const si = newStash.findIndex((s) => s.defId === comp);
     if (si >= 0) { newStash.splice(si, 1); continue; }
     const pi = newPlaced.findIndex((p) => p.defId === comp);
-    if (pi < 0) return null;
-    const [item] = newPlaced.splice(pi, 1);
-    for (const gemId of item.sockets || []) newStash.push({ uid: uidOf(), defId: gemId, rot: 0 });
+    if (pi >= 0) {
+      const [item] = newPlaced.splice(pi, 1);
+      for (const gemId of item.sockets || []) newStash.push({ uid: uidOf(), defId: gemId, rot: 0 });
+      continue;
+    }
+    // Also allow consuming a socketed gem (e.g. ruby socketed in a weapon) for infusion recipes.
+    const hostIdx = newPlaced.findIndex((p) => (p.sockets || []).includes(comp));
+    if (hostIdx < 0) return null;
+    const socks = [...(newPlaced[hostIdx].sockets || [])];
+    socks.splice(socks.indexOf(comp), 1);
+    newPlaced[hostIdx] = { ...newPlaced[hostIdx], sockets: socks };
   }
   const resultUid = uidOf();
   newStash.push({ uid: resultUid, defId: recipe.result, rot: 0 });

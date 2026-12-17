@@ -2832,7 +2832,7 @@ export default function App() {
   // Recipe-ready prompt: all pieces PLACED on the board. Dismissing ("Later")
   // suppresses this exact ready-set; the Recipe Book (badged) still merges anytime.
   const readyRecipesNow = phase === "shop" ? readyPlacedRecipes(placed) : [];
-  const readyKey = readyRecipesNow.map((r) => r.result).sort().join(",");
+  const readyKey = readyRecipesNow.map((r) => `${r.result}:${r.components.join("+")}`).sort().join(",");
   const promptRecipe = readyRecipesNow.length && readyKey !== dismissedReadyKey ? readyRecipesNow[0] : null;
   const readyMergeCount = RECIPES.filter((r) => canMerge(stash, placed, r)).length;
 
@@ -3729,23 +3729,29 @@ export default function App() {
                       {slot.upgraded && !slot.sold && <span className="px-1 rounded bg-portal/20 border border-portal/60 text-portal text-[11px] font-black">★ UP</span>}
                       {inEquippedDeck && !slot.sold && <span className="px-1 rounded bg-gold text-ink text-[11px] font-black">★ REC</span>}
                       {craftInfo && craftInfo.selfUpgradeReady && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-portal/25 border border-portal text-portal text-[11px] font-black" title="You own 1 — buy to merge 2× into an upgrade!">
-                          <GameIcon name="anvil" className="w-2.5 h-2.5" />2× MERGE!
+                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-portal/25 border border-portal text-portal text-[11px] font-black max-w-full truncate"
+                          title={`Buy to merge 2× into ${craftInfo.entries.find((e) => e.isSelfUpgrade)?.resultDef.name ?? "upgrade"}! Hover card to inspect.`}>
+                          <GameIcon name="anvil" className="w-2.5 h-2.5 shrink-0" />
+                          <span className="truncate">2× → {craftInfo.entries.find((e) => e.isSelfUpgrade)?.resultDef.name ?? "MERGE!"}</span>
                         </span>
                       )}
                       {craftInfo && !craftInfo.selfUpgradeReady && craftInfo.readyCount > 0 && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-portal/25 border border-portal text-portal text-[11px] font-black" title="Buying this completes a craftable recipe!">
-                          <GameIcon name="anvil" className="w-2.5 h-2.5" />CRAFT!
+                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-portal/25 border border-portal text-portal text-[11px] font-black max-w-full truncate"
+                          title={`Buying this completes: ${craftInfo.entries.filter((e) => e.readyWithThis).map((e) => e.resultDef.name).join(", ")}`}>
+                          <GameIcon name="anvil" className="w-2.5 h-2.5 shrink-0" />
+                          <span className="truncate">→ {craftInfo.entries.find((e) => e.readyWithThis)?.resultDef.name ?? "CRAFT!"}</span>
                         </span>
                       )}
                       {craftInfo && craftInfo.readyCount === 0 && craftInfo.hasSelfUpgrade && (
-                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-aurora/25 border border-[#C4A0FF]/70 text-[#E0CCFF] text-[11px] font-bold" title="Collect 2× of this item to merge into an upgrade — hover to inspect">
-                          <GameIcon name="anvil" className="w-2.5 h-2.5" />2× Merge
+                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-aurora/25 border border-[#C4A0FF]/70 text-[#E0CCFF] text-[11px] font-bold"
+                          title={`Collect 2× to make ${craftInfo.entries.find((e) => e.isSelfUpgrade)?.resultDef.name ?? "upgrade"} — hover card to see stats`}>
+                          <GameIcon name="anvil" className="w-2.5 h-2.5 shrink-0" />2× Merge
                         </span>
                       )}
                       {craftInfo && craftInfo.readyCount === 0 && !craftInfo.hasSelfUpgrade && craftInfo.total > 0 && (
-                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-gold/15 border border-gold/55 text-gold text-[11px] font-bold" title={`Used in ${craftInfo.total} recipe${craftInfo.total > 1 ? "s" : ""} — hover to inspect`}>
-                          <GameIcon name="anvil" className="w-2.5 h-2.5" />Recipe
+                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-gold/15 border border-gold/55 text-gold text-[11px] font-bold"
+                          title={`Can make: ${craftInfo.entries.map((e) => e.resultDef.name).join(", ")} — hover card to see stats`}>
+                          <GameIcon name="anvil" className="w-2.5 h-2.5 shrink-0" />Recipe
                         </span>
                       )}
                     </div>
@@ -4288,48 +4294,55 @@ export default function App() {
             {(() => {
               const tipCraft = recipePartnerStatus(hoverDef.id, ownedDefIds, hoverBuyPrice != null);
               if (!tipCraft.entries.length) return null;
+              const rarityColors: Record<string, string> = {
+                common: "#D9D2C3", rare: "#57B8FF", epic: "#C4A0FF", legendary: "#FFC94D", godly: "#FF7EB6",
+              };
               return (
-                <div className="mt-2 pt-1.5 border-t border-plum/45 space-y-1">
+                <div className="mt-2 pt-1.5 border-t border-plum/45 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-[11px] font-black uppercase tracking-wider text-portal">
                     <span className="inline-flex items-center gap-1">
                       <GameIcon name="anvil" className="w-3 h-3" />
-                      Combinable ({tipCraft.total})
+                      Can Craft ({tipCraft.total})
                     </span>
                     {tipCraft.readyCount > 0 && <span className="text-heal">Ready!</span>}
                   </div>
-                  {tipCraft.entries.slice(0, 3).map((entry) => (
-                    <div key={entry.recipe.result} className="flex items-center gap-1 text-[11px] leading-tight flex-wrap">
-                      {entry.isSelfUpgrade ? (
-                        <>
-                          <span className={entry.readyWithThis ? "text-heal font-black" : "text-[#E0CCFF] font-bold"}>
-                            {entry.readyWithThis ? "✓ " : ""}2× {hoverDef.name}
-                          </span>
-                          <span className="text-[11px] text-muted">
-                            ({Math.min(entry.neededCopies, entry.ownedCopies + (hoverBuyPrice != null ? 1 : 0))}/{entry.neededCopies})
-                          </span>
-                          <span className="text-muted">→</span>
-                          <span className={entry.readyWithThis ? "text-gold font-black" : "text-cream font-bold"}>
-                            {entry.resultDef.name}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-lavender">+</span>
-                          {entry.partners.map((p, pi) => (
-                            <span key={`${p.def.id}-${pi}`} className={p.owned ? "text-heal font-bold" : "text-[#D8CFF2]"}>
-                              {p.owned ? "✓" : "·"} {p.def.name}{pi < entry.partners.length - 1 ? "," : ""}
-                            </span>
-                          ))}
-                          <span className="text-muted">→</span>
-                          <span className={entry.readyWithThis ? "text-gold font-black" : "text-cream font-bold"}>
-                            {entry.resultDef.name}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  ))}
-                  {tipCraft.entries.length > 3 && (
-                    <div className="text-[11px] text-muted">+{tipCraft.entries.length - 3} more in Recipe Book</div>
+                  {tipCraft.entries.slice(0, 4).map((entry) => {
+                    const rKey = `${entry.recipe.result}:${entry.recipe.components.join("+")}`;
+                    const rColor = rarityColors[entry.resultDef.rarity] || "#FFF1CF";
+                    return (
+                      <div key={rKey} className={`rounded-md px-2 py-1.5 border ${entry.readyWithThis ? "bg-heal/10 border-heal/50" : "bg-black/25 border-plum/35"}`}>
+                        <div className="flex items-center gap-1.5 text-[11px] leading-tight">
+                          <span className="w-5 h-5 shrink-0 inline-flex items-center justify-center"><ItemIcon def={entry.resultDef} /></span>
+                          <span className="font-black truncate" style={{ color: rColor }}>{entry.resultDef.name}</span>
+                          <span className="text-[11px] capitalize text-muted ml-auto shrink-0">{entry.resultDef.rarity}</span>
+                        </div>
+                        <div className="flex items-center gap-1 text-[11px] leading-tight flex-wrap mt-0.5">
+                          {entry.isSelfUpgrade ? (
+                            <>
+                              <span className={entry.readyWithThis ? "text-heal font-black" : "text-[#E0CCFF] font-bold"}>
+                                {entry.readyWithThis ? "✓ " : ""}2× {hoverDef.name}
+                              </span>
+                              <span className="text-[11px] text-muted">
+                                ({Math.min(entry.neededCopies, entry.ownedCopies + (hoverBuyPrice != null ? 1 : 0))}/{entry.neededCopies})
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="text-lavender">Needs:</span>
+                              {entry.partners.map((p, pi) => (
+                                <span key={`${p.def.id}-${pi}`} className={p.owned ? "text-heal font-bold" : "text-[#D8CFF2]"}>
+                                  {p.owned ? "✓" : "·"} {p.def.name}{pi < entry.partners.length - 1 ? "," : ""}
+                                </span>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-cream/85 leading-snug mt-0.5 line-clamp-2">{entry.resultDef.desc}</p>
+                      </div>
+                    );
+                  })}
+                  {tipCraft.entries.length > 4 && (
+                    <div className="text-[11px] text-muted">+{tipCraft.entries.length - 4} more in Recipe Book</div>
                   )}
                 </div>
               );
@@ -4534,9 +4547,11 @@ export default function App() {
               {RECIPES.map((recipe) => {
                 const rdef = defById(recipe.result);
                 const ok = canMerge(stash, placed, recipe);
-                const ownedCount = (id: string): number => [...stash, ...placed].filter((x) => x.defId === id).length;
+                const rKey = `${recipe.result}:${recipe.components.join("+")}`;
+                const remaining = new Map<string, number>();
+                for (const id of ownedDefIds) remaining.set(id, (remaining.get(id) || 0) + 1);
                 return (
-                  <div key={recipe.result} className="bg-black/30 border border-plum rounded-lg p-2 text-sm">
+                  <div key={rKey} className="bg-black/30 border border-plum rounded-lg p-2 text-sm">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xl"><ItemIcon def={rdef} /></span>
                       <b className="text-cream">{rdef.name}</b>
@@ -4545,7 +4560,9 @@ export default function App() {
                     <div className="flex gap-1.5 flex-wrap mt-1.5 items-center">
                       {recipe.components.map((c, i) => {
                         const cdef = defById(c);
-                        const have = ownedCount(c) > 0;
+                        const left = remaining.get(c) || 0;
+                        const have = left > 0;
+                        if (have) remaining.set(c, left - 1);
                         return <span key={i} className={`px-1.5 py-0.5 rounded border text-xs ${have ? "border-heal text-heal" : "border-danger/60 text-danger-soft"}`}>{have ? "✓" : "✗"} {cdef.name}</span>;
                       })}
                       {(recipe.catalysts || []).map((c, i) => {
