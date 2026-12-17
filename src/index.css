@@ -493,105 +493,14 @@ p { text-wrap: pretty; }
 #battle-log::-webkit-scrollbar { width: 8px; }
 #battle-log::-webkit-scrollbar-thumb { background: #8B7BB8; border-radius: 4px; }
 
-/* Main menu */
-.menu-title { text-shadow: 0 4px 0 #241B35, 0 10px 28px #000a; }
-.menu-btn {
-  background: #2E2452e6; border: 2px solid #8B7BB8; color: #FFF1CF;
-  box-shadow: 0 6px 18px #0007; transition: transform .12s, border-color .12s, background .12s;
-}
-.menu-btn:hover { border-color: #4DE8D8; background: #3D3170; transform: translateX(4px); }
-
-/* Truck-kun shop scene (prep phase) */
-.shop-scene {
-  background:
-    radial-gradient(600px 220px at 50% 0%, #FFC94D26 0%, transparent 65%),
-    repeating-linear-gradient(90deg, #00000000 0 86px, #00000030 86px 90px),
-    linear-gradient(180deg, #7A5638, #5D4230 55%, #46301F) !important;
-}
-.shop-shelves { background: transparent; padding: 2px 4px 0; }
-.shop-item {
-  background: transparent !important; border: none !important; border-radius: 0 !important;
-  box-shadow: none !important; position: relative; padding-bottom: 16px;
-}
-/* shelf plank under each shop row, like goods standing on wall shelves */
-.shop-item::after {
-  content: ""; position: absolute; left: -6px; right: -6px; bottom: 0; height: 10px;
-  background: linear-gradient(180deg, #A67C52, #6B4632 60%, #3E2A18);
-  border-radius: 3px; box-shadow: 0 5px 8px #000a;
-}
-.price-tag {
-  flex-shrink: 0; transform: rotate(-5deg);
-  background: linear-gradient(180deg, #FFE39A, #FFC94D); color: #241B35;
-  border: 2px solid #241B35; border-radius: 6px; padding: 4px 10px;
-  font-weight: 900; box-shadow: 0 3px 0 #241B35; cursor: pointer;
-}
-.price-tag:hover:not(:disabled) { transform: rotate(-5deg) scale(1.07); }
-.price-tag:disabled { opacity: .75; cursor: not-allowed; }
-.price-tag.sold { background: #9A8FB5; cursor: default; }
-.stash-chest {
-  background: linear-gradient(180deg, #7A5638, #5D4230 70%, #46301F);
-  border: 3px solid #241B35; border-radius: 8px 8px 14px 14px; padding: 10px;
-  box-shadow: inset 0 3px 0 #ffffff2e, inset 0 -8px 14px #0009, 0 8px 16px #000a;
-}
-.stash-item { background: transparent; border: none; }
-.stash-item:hover { transform: translateY(-3px); }
 /* Stash as a drag-drop target (drag a placed item back here to un-place it) */
 .stash-drop-ready { box-shadow: inset 0 0 0 2px #57b8ff66; }
 .stash-drop-active { background: #57b8ff26; box-shadow: inset 0 0 0 2px #57b8ff; }
 
-/* WWM-style prep format: far-left vertical Shop column, dark Bag tiles, tooltip, recipe drawer */
-.shop-column { width: 208px; flex-shrink: 0; }
+/* Prep shop cards, price tags, floating tooltip, and recipe drawer */
 .shop-list { display: grid; grid-auto-rows: 1fr; gap: 10px; }
 .shop-card {
-  position: relative; min-height: 116px; padding: 8px 8px 10px; text-align: center;
-  display: flex; flex-direction: column;
-  background: rgba(23,16,46,.88); border: 2px solid #8B7BB8; border-radius: 10px;
-  box-shadow: 0 8px 16px #000a;
-}
-.shop-card:hover { border-color: #FFC94D; }
-.shop-card-icon img { height: 44px; width: auto; max-width: 72px; object-fit: contain; margin: 0 auto; }
-.price-tag-shop {
-  align-self: flex-start; margin-top: auto; transform: rotate(-4deg);
-  background: linear-gradient(180deg, #FFE39A, #FFC94D); color: #241B35;
-  border: 2px solid #241B35; border-radius: 6px; padding: 2px 9px;
-  font-weight: 900; font-size: 13px; box-shadow: 0 3px 0 #241B35; cursor: pointer;
-}
-.price-tag-shop s { text-decoration: line-through; text-decoration-thickness: 2px; opacity: .6; }
-.price-tag-shop:hover:not(:disabled) { transform: rotate(-4deg) scale(1.08); }
-.price-tag-shop:disabled { opacity: .75; cursor: not-allowed; }
-.price-tag-shop.sold { background: #9A8FB5; cursor: default; }
-.shop-card.cant-afford { opacity: .55; filter: saturate(.15); }
-.shop-card.cant-afford:hover { border-color: #8B7BB8; }
-.price-tag-shop.cant-afford {
-  background: linear-gradient(180deg, #8a4a5a, #6e3747); color: #FFD7DE; opacity: .9;
-}
-.shop-info-i {
-  position: absolute; right: 8px; bottom: 8px; width: 24px; height: 24px;
-  border: 1.5px solid #CFC6EC; border-radius: 999px; color: #CFC6EC;
-  font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center;
-}
-.item-tooltip {
-  position: fixed; left: 8px; top: 8px; width: 320px; max-width: calc(100vw - 16px); z-index: 60;
-  pointer-events: none; background: rgba(23,16,46,.94); color: #FFF1CF;
-  border: 2px solid #8B7BB8; border-radius: 12px; padding: 12px 14px;
-  box-shadow: 0 14px 30px #000c;
-}
-.recipes-drawer {
-  position: fixed; top: 0; right: 0; height: 100dvh; width: min(360px, 92vw); z-index: 70;
-  background: #241B35; border-left: 3px solid #FFC94D; box-shadow: -16px 0 32px #000a;
-  overflow-y: auto;
-  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) 16px;
-  animation: drawerIn .22s ease-out;
-}
-@keyframes drawerIn { from { transform: translateX(36px); opacity: 0; } to { transform: none; opacity: 1; } }
-.prep-scene .bp-cell { background: rgba(23,16,46,.55); border: 1.5px solid rgba(255,241,207,.65); }
-.prep-scene .bp-cell.occupied { background: rgba(23,16,46,.28); }
-
-/* WWM-style prep layout: far-left vertical Shop column + Bag tiles + tooltip */
-.shop-column { width: 200px; flex-shrink: 0; }
-.shop-list { display: grid; grid-auto-rows: 1fr; gap: 10px; }
-.shop-card {
-  position: relative; min-height: 132px; padding: 10px 10px 10px; text-align: center;
+  position: relative; min-height: 132px; padding: 10px; text-align: center;
   display: flex; flex-direction: column;
   background: rgba(23,16,46,.86); border: 2px solid #8B7BB8; border-radius: 10px;
   box-shadow: 0 8px 16px #000a;
@@ -613,19 +522,20 @@ p { text-wrap: pretty; }
 .price-tag-shop.cant-afford {
   background: linear-gradient(180deg, #8a4a5a, #6e3747); color: #FFD7DE; opacity: .9;
 }
-.shop-info-i {
-  position: absolute; right: 8px; bottom: 8px; width: 24px; height: 24px;
-  border: 1.5px solid #CFC6EC; border-radius: 999px; color: #CFC6EC;
-  font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center;
-}
 .item-tooltip {
   position: fixed; left: 8px; top: 8px; width: 320px; max-width: calc(100vw - 16px); z-index: 60;
   pointer-events: none; background: rgba(23,16,46,.94); color: #FFF1CF;
   border: 2px solid #8B7BB8; border-radius: 12px; padding: 12px 14px;
   box-shadow: 0 14px 30px #000c;
 }
-.prep-scene .bp-cell { background: rgba(23,16,46,.55); border: 1.5px solid rgba(255,241,207,.65); }
-.prep-scene .bp-cell.occupied { background: rgba(23,16,46,.28); }
+.recipes-drawer {
+  position: fixed; top: 0; right: 0; height: 100dvh; width: min(360px, 92vw); z-index: 70;
+  background: #241B35; border-left: 3px solid #FFC94D; box-shadow: -16px 0 32px #000a;
+  overflow-y: auto;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) 16px;
+  animation: drawerIn .22s ease-out;
+}
+@keyframes drawerIn { from { transform: translateX(36px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* Scene-style prep screen: UI painted over a full-bleed backdrop, solid panels on top */
 .prep-scene { position: relative; background: #241B35; }
@@ -1118,16 +1028,6 @@ p { text-wrap: pretty; }
   border-color: #58D68D;
   background: rgba(88, 214, 141, 0.2);
 }
-.speech-bubble {
-  position: relative; background: #FFF1CF; color: #241B35;
-  border: 2px solid #241B35; border-radius: 14px; padding: 8px 12px;
-  box-shadow: 0 4px 0 #241B35;
-}
-.speech-bubble::before {
-  content: ""; position: absolute; left: -12px; bottom: 14px;
-  border-width: 8px 12px 8px 0; border-style: solid;
-  border-color: transparent #241B35 transparent transparent;
-}
 .purse-badge {
   display: inline-flex; align-items: center; gap: 7px; margin-left: auto;
   background: linear-gradient(180deg, #FFE39A, #FFC94D); color: #241B35;
@@ -1590,7 +1490,6 @@ p { text-wrap: pretty; }
   .menu-nav-btn { min-height: 44px; padding-inline: 0.9rem; }
   .menu-char-change-btn { min-height: 40px; font-size: 0.78rem; }
   .price-tag-shop { min-height: 36px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
-  .shop-info-i { width: 32px; height: 32px; }
   .stash-slot { min-height: 76px; }
 }
 @media (hover: none) {
