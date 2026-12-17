@@ -21,7 +21,7 @@ import {
   shopOddsForRound, drawShopDefForRound, upgradeShopSlots, rollTradeOffer, tradeChanceForPlaced, RARITY_ORDER,
   weaponStats, placedWeapons, makeShop, makeMonster, randomShopDef, sellPriceOf, playerMaxHpForRound,
   goldForRound, rerollCostForCount, rerollShopSlots, shopHasRerollableSlot, carryReservedShop, priceForSlot, resolveBuyPrice, hasFirstBuyFree, shopEnteredEffects, RUN_MAX_HP, RUN_WIN_HEAL, runLossDamage,
-  RECIPES, canMerge, applyRecipe, readyPlacedRecipes, startingBackpack, combatantFromPlaced, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
+  RECIPES, canMerge, applyRecipe, readyPlacedRecipes, recipePartnerStatus, startingBackpack, combatantFromPlaced, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
 } from "./game/items.ts";
 import { createBattle, tickBattle, TICK } from "./game/battle.ts";
 import { playSfx, playAttackSwing, playAttackImpact, isSoundMuted, setSoundMuted, getSoundVolumes, setSoundVolumes, initMusic, playCountdownTick } from "./game/sounds.ts";
@@ -135,6 +135,7 @@ function MiniBackpack({
   activeKeys,
   weapons,
   battleOver = false,
+  showLinks = false,
   style,
   onItemEnter,
   onItemMove,
@@ -145,6 +146,7 @@ function MiniBackpack({
   activeKeys?: Set<string>;
   weapons?: BattleWeapon[];
   battleOver?: boolean;
+  showLinks?: boolean;
   style?: CSSProperties;
   onItemEnter?: (item: PlacedItem, def: ItemDef, ev: ReactMouseEvent) => void;
   onItemMove?: (ev: ReactMouseEvent) => void;
@@ -163,6 +165,42 @@ function MiniBackpack({
   const weaponByKey = new Map<string, BattleWeapon>();
   if (weapons) {
     for (const w of weapons) weaponByKey.set(String(w.key), w);
+  }
+  const battleLinks: Array<{ key: string; x1: number; y1: number; x2: number; y2: number; color: string; active: boolean }> = [];
+  const activeSupportUids = new Set<string>();
+  if (showLinks) {
+    const centerOf = (it: PlacedItem) => {
+      const cs = cellsOf(it);
+      const sx = cs.reduce((s, c) => s + c.x + 0.5, 0) / Math.max(1, cs.length);
+      const sy = cs.reduce((s, c) => s + c.y + 0.5, 0) / Math.max(1, cs.length);
+      return { x: (sx * 100) / COLS, y: (sy * 100) / ROWS };
+    };
+    const linkColorFor = (d: ItemDef): string => {
+      if ((d.buff?.poison || 0) > 0 || (d.passive?.poison || 0) > 0 || d.tags?.includes("poison")) return "#C77DFF";
+      if (d.tags?.includes("ice") || d.tags?.includes("mana") || (d.buff?.speed || 0) > 0 || (d.buff?.accuracy || 0) > 0 || (d.passive?.cold || 0) > 0) return "#4DE8D8";
+      if ((d.passive?.block || 0) > 0 || d.tags?.includes("armor") || d.tags?.includes("shield")) return "#57B8FF";
+      return "#FFC94D";
+    };
+    for (const src of items) {
+      const srcDef = defById(src.defId);
+      if (!srcDef.star || srcDef.star === "self" || !srcDef.affects?.length) continue;
+      const starSet = new Set(starCellsOf(src).map((c) => c.x + "," + c.y));
+      if (!starSet.size) continue;
+      const sc = centerOf(src);
+      const color = linkColorFor(srcDef);
+      for (const dst of items) {
+        if (String(dst.uid) === String(src.uid)) continue;
+        const dstDef = defById(dst.defId);
+        if (!matchesAffects(dstDef, srcDef.affects)) continue;
+        if (!cellsOf(dst).some((c) => starSet.has(c.x + "," + c.y))) continue;
+        const dc = centerOf(dst);
+        const dstActive = !battleOver && isItemActive(dst.uid);
+        const srcActive = !battleOver && isItemActive(src.uid);
+        const active = dstActive || srcActive;
+        if (dstActive) activeSupportUids.add(String(src.uid));
+        battleLinks.push({ key: `${src.uid}->${dst.uid}`, x1: sc.x, y1: sc.y, x2: dc.x, y2: dc.y, color, active });
+      }
+    }
   }
   const tipHandlers = (item: PlacedItem, def: ItemDef) => (onItemEnter ? {
     onMouseEnter: (ev: ReactMouseEvent) => onItemEnter(item, def, ev),
@@ -201,6 +239,7 @@ function MiniBackpack({
         const def = defById(item.defId);
         const { w, h } = dimsOf(def, item.rot);
         const attacking = isItemActive(item.uid);
+        const supporting = activeSupportUids.has(String(item.uid));
         const bw = weaponByKey.get(String(item.uid));
         const cdTotal = bw ? (bw.maxTimer || bw.cooldown || 1) : 0;
         const cdPct = bw && !battleOver && cdTotal > 0
@@ -220,11 +259,11 @@ function MiniBackpack({
             <Fragment key={item.uid}>
               {cells.map((c, ci) => (
                 <div key={item.uid + ":" + ci}
-                  className={`placed-item rarity-${def.rarity} ${attacking ? "attacking" : ""}`}
+                  className={`placed-item rarity-${def.rarity} ${attacking ? "attacking" : ""} ${supporting ? "supporting-active" : ""}`}
                   style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%" }}
                   {...tipHandlers(item, def)} />
               ))}
-              <div className={`placed-item-asset ${attacking ? "attacking" : ""}`}
+              <div className={`placed-item-asset ${attacking ? "attacking" : ""} ${supporting ? "supporting-active" : ""}`}
                 style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bwSpan * 100) / COLS + "%", height: (bhSpan * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bwSpan, bhSpan) }}>
                 <ItemIcon def={def} />
                 {(item.sockets || []).length > 0 && (
@@ -237,7 +276,7 @@ function MiniBackpack({
         }
         return (
           <div key={item.uid}
-            className={`placed-item rarity-${def.rarity} ${attacking ? "attacking" : ""}`}
+            className={`placed-item rarity-${def.rarity} ${attacking ? "attacking" : ""} ${supporting ? "supporting-active" : ""}`}
             style={{ left: (item.x * 100) / COLS + "%", top: (item.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%" }}
             {...tipHandlers(item, def)}>
             <ItemIcon def={def} />
@@ -248,6 +287,17 @@ function MiniBackpack({
           </div>
         );
       })}
+      {battleLinks.length > 0 && (
+        <svg className="battle-links-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          {battleLinks.map((ln) => (
+            <g key={ln.key} className={ln.active ? "battle-link battle-link-active" : "battle-link"} style={{ color: ln.color }}>
+              <line x1={ln.x1} y1={ln.y1} x2={ln.x2} y2={ln.y2} stroke="currentColor" vectorEffect="non-scaling-stroke" />
+              <circle cx={ln.x1} cy={ln.y1} r={ln.active ? 1.8 : 1.15} fill="currentColor" />
+              <circle cx={ln.x2} cy={ln.y2} r={ln.active ? 2.1 : 1.35} fill="currentColor" />
+            </g>
+          ))}
+        </svg>
+      )}
     </div>
   );
 }
@@ -2014,6 +2064,11 @@ export default function App() {
   }
   const currentRoundOdds = shopOddsForRound(round);
   const currentTradeChancePct = Math.round(tradeChanceForPlaced(placed) * 100);
+  const ownedDefIds = [
+    ...placed.map((p) => p.defId),
+    ...placed.flatMap((p) => p.sockets || []),
+    ...stash.map((s) => s.defId),
+  ];
   const enemyFlashKey = battle && !battle.over && battle.flash?.side === "enemy" && Date.now() - battle.flash.at < 300
     ? battle.flash.key : null;
 
@@ -2276,6 +2331,7 @@ export default function App() {
               activeKeys={activePlayerKeys}
               weapons={battle.player.weapons}
               battleOver={battle.over}
+              showLinks
               style={{ width: "100%" }}
             />
           </div>
@@ -2289,6 +2345,7 @@ export default function App() {
                 activeKeys={activeEnemyKeys}
                 weapons={battle.enemy.weapons}
                 battleOver={battle.over}
+                showLinks
                 style={{ width: "100%" }}
               />
             ) : (
@@ -2843,6 +2900,7 @@ export default function App() {
                 const effPrice = freeFirstBuyAvailable ? 0 : priceForSlot(slot);
                 const cantAfford = !slot.sold && gold < effPrice;
                 const inEquippedDeck = equippedDeckIds.has(def.id);
+                const craftInfo = !slot.sold ? recipePartnerStatus(def.id, ownedDefIds, true) : null;
                 return (
                   <div key={i}
                     onMouseEnter={(ev) => showTip(def, ev, slot.sold ? null : effPrice)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}
@@ -2861,6 +2919,16 @@ export default function App() {
                       {slot.sale && !slot.sold && <span className="px-1 rounded bg-[#58D68D]/20 border border-[#58D68D]/60 text-[#7EE2A8] text-[9px] font-black">SALE</span>}
                       {slot.upgraded && !slot.sold && <span className="px-1 rounded bg-[#4DE8D8]/20 border border-[#4DE8D8]/60 text-[#4DE8D8] text-[9px] font-black">★ UP</span>}
                       {inEquippedDeck && !slot.sold && <span className="px-1 rounded bg-[#FFC94D] text-[#241B35] text-[9px] font-black">★ REC</span>}
+                      {craftInfo && craftInfo.readyCount > 0 && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-[#4DE8D8]/25 border border-[#4DE8D8] text-[#4DE8D8] text-[9px] font-black" title="Buying this completes a craftable recipe!">
+                          <GameIcon name="anvil" className="w-2.5 h-2.5" />CRAFT!
+                        </span>
+                      )}
+                      {craftInfo && craftInfo.readyCount === 0 && craftInfo.total > 0 && (
+                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-[#FFC94D]/15 border border-[#FFC94D]/55 text-[#FFC94D] text-[9px] font-bold" title={`Used in ${craftInfo.total} recipe${craftInfo.total > 1 ? "s" : ""} — hover to inspect`}>
+                          <GameIcon name="anvil" className="w-2.5 h-2.5" />Recipe
+                        </span>
+                      )}
                     </div>
                     <div className="mt-auto pt-1.5 flex items-center justify-between gap-1">
                       {slot.sold
@@ -2993,6 +3061,16 @@ export default function App() {
                 const stats = def.type === "weapon" ? weaponStats(placed, item) : null;
                 const isFlash = battle && battle.flash?.side === "player" && String(battle.flash.key) === String(item.uid) && Date.now() - battle.flash.at < 300;
                 const isSynergyLinked = synergyLinkedUids.has(String(item.uid));
+                const craftInfo = recipePartnerStatus(def.id, ownedDefIds, false);
+                const craftDot = craftInfo.total > 0 ? (
+                  <span
+                    className={craftInfo.readyCount > 0 ? "craft-dot craft-dot-ready" : "craft-dot"}
+                    title={craftInfo.readyCount > 0 ? "Ready to combine! Open Recipe Book to merge" : `Combinable (${craftInfo.total} recipe${craftInfo.total > 1 ? "s" : ""})`}
+                    aria-hidden="true"
+                  >
+                    <GameIcon name="anvil" className="w-2.5 h-2.5" />
+                  </span>
+                ) : null;
                 const chips = (item.sockets || []).map((g, gi) => (
                   <button key={gi} title={`${defById(g)?.name} socketed — click ✕ to unsocket to stash`}
                     className="socket-chip"
@@ -3028,6 +3106,7 @@ export default function App() {
                   {withText && !def.asset && <span className="pname">{def.name}</span>}
                   {withText && !def.asset && <span className="psize">{w}×{h}{stats ? ` · ${stats.damageMin}–${stats.damageMax}` : ""}</span>}
                   {withText && chips.length > 0 && <span className="socket-chips">{chips}</span>}
+                  {craftDot}
                 </>);
                 if (def.mask) {
                   const cells = cellsOf(item);
@@ -3046,6 +3125,7 @@ export default function App() {
                         style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bw * 100) / COLS + "%", height: (bh * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bw, bh) }}>
                         <ItemIcon def={def} />
                         {chips.length > 0 && <span className="socket-chips">{chips}</span>}
+                        {craftDot}
                       </div>
                     </Fragment>
                   );
@@ -3159,17 +3239,27 @@ export default function App() {
               <div className="stash-slots-row">
                 {stash.map((it) => {
                   const def = defById(it.defId);
+                  const craftInfo = recipePartnerStatus(def.id, ownedDefIds, false);
                   return (
                     <button key={it.uid}
                       onPointerDown={(ev) => beginDrag(ev, () => pickUpFromStash(it.uid))}
                       onClick={(ev) => { if (ev.detail === 0) pickUpFromStash(it.uid); }}
                       onMouseEnter={(ev) => showTip(def, ev)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}
-                      className={`stash-slot stash-slot-filled rarity-${def.rarity} touch-none select-none cursor-grab active:cursor-grabbing`}
+                      className={`relative stash-slot stash-slot-filled rarity-${def.rarity} touch-none select-none cursor-grab active:cursor-grabbing`}
                       title={`${def.name} (${def.w}×${def.h}) — drag into backpack`}>
                       <div className="stash-slot-icon"><ItemIcon def={def} /></div>
                       <span className="stash-slot-name">{def.name}</span>
                       {(it.sockets || []).length > 0 && (
                         <span className="text-[9px] font-black text-[#4DE8D8] leading-none">{(it.sockets || []).length} gem</span>
+                      )}
+                      {craftInfo.total > 0 && (
+                        <span
+                          className={craftInfo.readyCount > 0 ? "craft-dot craft-dot-ready" : "craft-dot"}
+                          title={craftInfo.readyCount > 0 ? "Ready to combine!" : `Combinable (${craftInfo.total} recipe${craftInfo.total > 1 ? "s" : ""})`}
+                          aria-hidden="true"
+                        >
+                          <GameIcon name="anvil" className="w-2.5 h-2.5" />
+                        </span>
                       )}
                     </button>
                   );
@@ -3265,6 +3355,38 @@ export default function App() {
             )}
             {hoverDef.type === "weapon" && <p className="text-[#FFC94D] text-xs font-semibold mt-1">{weaponStatLine(hoverStats ?? hoverDef)}</p>}
             {!hoverNoPrices && <p className="text-xs text-[#D8CFF2] mt-1">Buy {hoverBuyPrice ?? hoverDef.price}g · Sell {sellPriceOf(hoverDef)}g{hoverDef.sockets ? ` · ${hoverDef.sockets} socket(s)` : ""}</p>}
+            {(() => {
+              const tipCraft = recipePartnerStatus(hoverDef.id, ownedDefIds, hoverBuyPrice != null);
+              if (!tipCraft.entries.length) return null;
+              return (
+                <div className="mt-2 pt-1.5 border-t border-[#8B7BB8]/45 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-black uppercase tracking-wider text-[#4DE8D8]">
+                    <span className="inline-flex items-center gap-1">
+                      <GameIcon name="anvil" className="w-3 h-3" />
+                      Combinable ({tipCraft.total})
+                    </span>
+                    {tipCraft.readyCount > 0 && <span className="text-[#58D68D]">Ready!</span>}
+                  </div>
+                  {tipCraft.entries.slice(0, 3).map((entry) => (
+                    <div key={entry.recipe.result} className="flex items-center gap-1 text-[11px] leading-tight flex-wrap">
+                      <span className="text-[#CFC6EC]">+</span>
+                      {entry.partners.map((p, pi) => (
+                        <span key={`${p.def.id}-${pi}`} className={p.owned ? "text-[#58D68D] font-bold" : "text-[#D8CFF2]"}>
+                          {p.owned ? "✓" : "·"} {p.def.name}{pi < entry.partners.length - 1 ? "," : ""}
+                        </span>
+                      ))}
+                      <span className="text-[#9A8FB5]">→</span>
+                      <span className={entry.readyWithThis ? "text-[#FFC94D] font-black" : "text-[#FFF1CF] font-bold"}>
+                        {entry.resultDef.name}
+                      </span>
+                    </div>
+                  ))}
+                  {tipCraft.entries.length > 3 && (
+                    <div className="text-[10px] text-[#9A8FB5]">+{tipCraft.entries.length - 3} more in Recipe Book</div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
           );
         })()}

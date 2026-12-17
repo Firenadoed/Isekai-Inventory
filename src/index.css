@@ -831,6 +831,80 @@ body {
 }
 @keyframes synergyDash { to { stroke-dashoffset: -9; } }
 
+/* Combinable corner anvil indicator on placed backpack items & stash slots */
+.craft-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 6;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(23, 16, 46, 0.9);
+  border: 1.5px solid rgba(255, 201, 77, 0.75);
+  color: #FFC94D;
+  pointer-events: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+.craft-dot-ready {
+  background: #4DE8D8;
+  border-color: #17102E;
+  color: #17102E;
+  box-shadow: 0 0 8px rgba(77, 232, 216, 0.9), 0 1px 4px rgba(0, 0, 0, 0.6);
+  animation: craftReadyPulse 1.4s ease-in-out infinite;
+}
+@keyframes craftReadyPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 6px rgba(77, 232, 216, 0.85); }
+  50% { transform: scale(1.16); box-shadow: 0 0 12px rgba(77, 232, 216, 1); }
+}
+
+/* In-battle Backpack Battles-style support/modifier connection overlay */
+.battle-links-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 6;
+  pointer-events: none;
+  overflow: visible;
+}
+.battle-link line {
+  stroke-width: 1.8;
+  stroke-dasharray: 4 3;
+  opacity: 0.42;
+  transition: opacity .15s ease, stroke-width .15s ease;
+}
+.battle-link circle {
+  opacity: 0.55;
+  transition: opacity .15s ease;
+}
+.battle-link-active line {
+  stroke-width: 3;
+  stroke-dasharray: 5 3;
+  opacity: 0.98;
+  filter: drop-shadow(0 0 5px currentColor);
+  animation: battleLinkFlow .45s linear infinite;
+}
+.battle-link-active circle {
+  opacity: 1;
+  filter: drop-shadow(0 0 4px currentColor);
+}
+@keyframes battleLinkFlow {
+  to { stroke-dashoffset: -8; }
+}
+.placed-item.supporting-active {
+  border-color: #4DE8D8 !important;
+  box-shadow: 0 0 10px rgba(77, 232, 216, 0.85), inset 0 0 8px rgba(77, 232, 216, 0.45);
+  z-index: 5;
+}
+.placed-item-asset.supporting-active {
+  filter: drop-shadow(0 0 7px rgba(77, 232, 216, 0.95)) brightness(1.15);
+  z-index: 5;
+}
+
 /* Compact 2-column shop grid */
 .shop-list-compact {
   display: grid;
@@ -1393,7 +1467,7 @@ body {
   background: linear-gradient(to top, rgba(10, 12, 26, 0.86) 0%, rgba(10, 12, 26, 0.48) 52%, transparent 100%);
 }
 @media (prefers-reduced-motion: reduce) {
-  .menu-banner, .firefly { animation: none !important; }
+  .menu-banner, .firefly, .craft-dot-ready, .battle-link-active line, .synergy-line { animation: none !important; }
 }
 
 /* Three.js particle trail canvas (TrailRenderer.jsx): above the old SVG trail
