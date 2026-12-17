@@ -43,6 +43,7 @@ import { RankEmblem } from "./components/RankEmblem.tsx";
 import { rankForRating, rankProgressPct } from "./game/ranks.ts";
 import { GameIcon } from "./components/GameIcons.tsx";
 import { PrepBuildSummary } from "./components/PrepBuildSummary.tsx";
+import { GuideModal } from "./components/GuideModal.tsx";
 import AttackEffects from "./components/AttackEffects.tsx";
 import { fetchRandomGhost, saveGhost, recordAdventureStageGhost, saveMatchResult, supabaseConfigured, ownerId } from "./game/ghosts.ts";
 import { LiveMatchSession, generateRoomCode, normalizeRoomCode, isValidRoomCode, roundKind, seedForPvP, seedForMonsterBattle, monsterForLiveRound, PREP_SECONDS, SOLO_PREP_SECONDS, normalizePrepSeconds, RESULT_TIMEOUT_MS } from "./game/liveMatch.ts";
@@ -2659,30 +2660,7 @@ export default function App() {
   const promptRecipe = readyRecipesNow.length && readyKey !== dismissedReadyKey ? readyRecipesNow[0] : null;
   const readyMergeCount = RECIPES.filter((r) => canMerge(stash, placed, r)).length;
 
-  const guideDrawer = guideOpen ? (
-    <>
-      <div className="fixed inset-0 bg-black/55 z-[65]" onClick={() => setGuideOpen(false)} aria-hidden="true" />
-      <aside className="recipes-drawer" aria-label="Guide">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-xl font-black text-[#FFF1CF]">Guide</h3>
-          <button type="button" onClick={() => setGuideOpen(false)} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold text-sm">Close</button>
-        </div>
-        <ul className="space-y-2.5 text-sm leading-snug text-[#FFF1CF]">
-          <li><b>Shop:</b> 3 items. Reroll replaces every non-reserved item — unwanted items and sold slots both refresh (1g x2, then 2g, then 3g). Reserve an item to keep it through rerolls and into next round. Sales are half price (rounded up). You always start each run with a Rule Breaker dagger already in your bag.</li>
-          <li><b>Bag:</b> Drag or click-place. Rotate a held item any way you like: R clockwise, Shift+R/Q counter-clockwise, right-click (Alt+right-click back), or the ↺/↻ buttons — L-shaped items have all 4 orientations. Esc puts back. Drag a placed item onto the Stash to un-place it back into your inventory.</li>
-          <li><b>Synergies:</b> Neighbours matter. Hold a gem over a weapon to socket it; click its chip to unsocket.</li>
-          <li><b>Star patterns:</b> Teal = affected, purple = in range only, blue = socket target.</li>
-          <li><b>Recipes:</b> When all pieces of a recipe are on your board, the game asks if you want to combine — answer Combine now, or Later and merge anytime from the Recipe Book (top bar; its badge shows how many recipes you can merge). Result goes to stash.</li>
-          <li><b>Decks:</b> In the menu's Build Builder, fill 3 deck slots (your own build or a recommended deck) and equip one. Shop items that are part of your equipped deck get a ★ RECOMMENDED tag — including the components of combined items in your deck, until you've made them.</li>
-          <li><b>Arena:</b> Live last-man-standing for 2-4 players (menu Arena banner → create/join a room, host starts). Synchronized rounds: monster rounds, PvP pairings every 5th round. Losing costs pool damage (round base + winner's remaining HP, like TFT); at 0 pool you're out and spectate — last alive wins. Monster-round wins open a Magic Chest in the next prep.</li>
-          <li><b>Live 1v1:</b> From the menu's Live 1v1 banner, create or join a room by code (second tab in this browser works locally; online via Supabase when configured). Login is required for ranked live rooms when online play is configured — solo modes stay open to guests. 15 synchronized rounds — build simultaneously, then Lock Build within the host's prep time (20s / 40s / 1m, chosen in the host menu). Solo prep is 50s and auto-starts the battle.</li>
-          <li><b>Leaderboard:</b> Ranked by Elo rating from live matches (header/menu button). Wins and losses count toward your account rating; arena placement is scored against the field average.</li>
-          <li><b>Battle:</b> Pick a monster or ghost, then Start Battle. Stamina gates attacks; fatigue begins at 17s. No weapon placed? You fight bare-handed (1–2 dmg every 1.4s, 90% acc, 1 stamina) — weaker than any real weapon.</li>
-          <li><b>Ghosts:</b> Save Ghost shares your backpack. Ctrl+1–3 saves a loadout, 1–3 restores it.</li>
-        </ul>
-      </aside>
-    </>
-  ) : null;
+  const guideDrawer = guideOpen ? <GuideModal onClose={() => setGuideOpen(false)} /> : null;
 
   const header = (
       <header className="relative z-20 shrink-0 w-full max-w-[1600px] mx-auto flex items-center justify-between gap-3 px-4 pt-3 pb-2">
