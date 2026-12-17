@@ -673,6 +673,7 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
     if (!preset) return;
     onSlotChange(active, { name: preset.name, items: preset.items.map((it) => ({ ...it })) });
     setConfirmPresetId(null);
+    setPaletteDef(null);
     playSfx("confirm", { volume: 0.4 });
   };
   const requestLoadPreset = (presetId: string): void => {
@@ -999,7 +1000,7 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
                   <span className="text-[11px] font-black uppercase tracking-wider text-[#FFC94D]">Recommended decks</span>
                   <span className="text-[11px] text-[#9A8FB5]">Load a starter blueprint</span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {PRESET_DECKS.map((preset) => {
                     const keyDefs = Array.from(new Set(preset.items.map((it) => it.defId)))
                       .slice(0, 4)
@@ -1009,16 +1010,16 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
                       <div
                         key={preset.id}
                         title={preset.desc}
-                        className="rounded-xl bg-[#2E2452]/65 border border-[#8B7BB8]/50 p-2.5 flex flex-col gap-1.5"
+                        className="min-w-0 overflow-hidden rounded-xl bg-[#2E2452]/65 border border-[#8B7BB8]/50 p-2.5 flex flex-col gap-1.5"
                       >
-                        <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center justify-between gap-2 min-w-0">
                           <span className="font-bold text-xs text-[#FFF1CF] truncate">{preset.name}</span>
                           <span className="text-[11px] font-black text-[#FFC94D] tabular-nums shrink-0">~{deckCost(preset.items)}g</span>
                         </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1">
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                          <div className="flex items-center gap-1 min-w-0">
                             {keyDefs.map((kd) => (
-                              <span key={kd.id} title={kd.name} className="w-6 h-6 rounded bg-[#120C29] border border-[#8B7BB8]/45 flex items-center justify-center p-0.5 overflow-hidden">
+                              <span key={kd.id} title={kd.name} className="w-6 h-6 shrink-0 rounded bg-[#120C29] border border-[#8B7BB8]/45 flex items-center justify-center p-0.5 overflow-hidden">
                                 <ItemIcon def={kd} />
                               </span>
                             ))}
@@ -1040,7 +1041,7 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
                 {confirmPreset && (
                   <div role="alert" className="mt-2 rounded-xl bg-[#FF6B81]/15 border border-[#FF7EB6]/70 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-xs font-semibold text-[#FFF1CF]">
-                      Overwrite <b className="text-[#FFC94D]">{slot?.name?.trim() || `Deck ${active + 1}`}</b> ({items.length} items) with <b className="text-[#4DE8D8]">{confirmPreset.name}</b>?
+                      Overwrite <b className="text-[#FFC94D]">{slot?.name?.trim() || `Deck ${active + 1}`}</b> ({items.length} item{items.length === 1 ? "" : "s"}) with <b className="text-[#4DE8D8]">{confirmPreset.name}</b>?
                     </span>
                     <div className="flex items-center gap-1.5">
                       <button
