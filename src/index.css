@@ -633,11 +633,31 @@ p { text-wrap: pretty; }
   border: 1px dashed rgba(139, 123, 184, 0.34);
 }
 .prep-scene .bp-cell.unlocked {
-  background: rgba(82, 62, 132, 0.72);
-  border: 1.5px solid rgba(255, 241, 207, 0.52);
-  box-shadow: inset 0 1px 0 rgba(255, 241, 207, 0.12);
+  background: rgba(52, 40, 92, 0.85);
+  border: 1.5px solid rgba(255, 241, 207, 0.35);
 }
-.prep-scene .bp-cell.occupied { background: rgba(52, 40, 92, 0.85); }
+/* Empty unlocked slots: recessed dark well + dashed teal border + centered '+' so open space is unmistakable */
+.prep-scene .bp-cell.unlocked:not(.occupied) {
+  background: rgba(12, 16, 36, 0.88);
+  border: 1.5px dashed rgba(77, 232, 216, 0.52);
+  box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.72), inset 0 0 0 1px rgba(77, 232, 216, 0.12);
+}
+.prep-scene .bp-cell.unlocked:not(.occupied):not(.cell-pulse-hint)::after {
+  content: "+";
+  color: rgba(77, 232, 216, 0.45);
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+.prep-scene .bp-grid.has-held .bp-cell.unlocked:not(.occupied) {
+  border-color: rgba(77, 232, 216, 0.85);
+  background: rgba(16, 26, 48, 0.9);
+}
+.prep-scene .bp-grid.has-held .bp-cell.unlocked:not(.occupied):not(.cell-pulse-hint)::after {
+  color: rgba(77, 232, 216, 0.82);
+}
+.prep-scene .bp-cell.occupied { background: rgba(44, 33, 82, 0.92); }
 .prep-scene .bp-cell.valid { background: rgba(88,214,141,.52); box-shadow: inset 0 0 0 2px var(--heal); }
 .prep-scene .bp-cell.swapping { background: rgba(255,201,77,.42); box-shadow: inset 0 0 0 2px var(--star-gold); }
 .prep-scene .bp-cell.invalid { background: rgba(255,107,129,.52); box-shadow: inset 0 0 0 2px var(--danger); }
@@ -727,25 +747,25 @@ p { text-wrap: pretty; }
   opacity: 1;
 }
 
-/* Rarity-colored cell fills and borders on placed items in prep */
+/* Rarity-colored cell fills and borders on placed items in prep (solid & raised vs recessed empty slots) */
 .prep-placed-item.rarity-common {
-  background: rgba(217, 210, 195, 0.16);
-  border-color: rgba(217, 210, 195, 0.78);
+  background: rgba(217, 210, 195, 0.24);
+  border-color: rgba(217, 210, 195, 0.88);
 }
 .prep-placed-item.rarity-rare {
-  background: rgba(87, 184, 255, 0.2);
-  border-color: rgba(87, 184, 255, 0.88);
+  background: rgba(87, 184, 255, 0.28);
+  border-color: rgba(87, 184, 255, 0.94);
 }
 .prep-placed-item.rarity-epic {
-  background: rgba(160, 107, 255, 0.22);
-  border-color: rgba(160, 107, 255, 0.9);
+  background: rgba(160, 107, 255, 0.3);
+  border-color: rgba(160, 107, 255, 0.96);
 }
 .prep-placed-item.rarity-legendary {
-  background: rgba(255, 201, 77, 0.22);
-  border-color: rgba(255, 201, 77, 0.94);
+  background: rgba(255, 201, 77, 0.3);
+  border-color: rgba(255, 201, 77, 0.96);
 }
 .prep-placed-item.rarity-godly {
-  background: linear-gradient(135deg, rgba(255, 126, 182, 0.25), rgba(155, 107, 255, 0.25), rgba(77, 232, 216, 0.25));
+  background: linear-gradient(135deg, rgba(255, 126, 182, 0.32), rgba(155, 107, 255, 0.32), rgba(77, 232, 216, 0.32));
   border-color: var(--sakura);
   box-shadow: inset 0 0 8px rgba(77, 232, 216, 0.45);
 }

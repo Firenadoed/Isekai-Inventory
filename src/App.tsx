@@ -3795,9 +3795,18 @@ export default function App() {
             <div className="flex items-center gap-2">
               <GameIcon name="knapsack" className="w-5 h-5 text-gold" />
               <h2 className="text-lg font-black text-cream [text-shadow:0_2px_0_#241B35]">Backpack</h2>
-              <span className="px-2 py-0.5 rounded-full bg-void/85 border border-plum/60 text-[11px] font-bold text-[#D8CFF2] tabular-nums">
-                {bagCells.size} / {COLS * ROWS} slots
-              </span>
+              {(() => {
+                let freeCount = 0;
+                for (const k of bagCells) if (!occupied.has(k)) freeCount++;
+                return (
+                  <span
+                    className={`px-2 py-0.5 rounded-full bg-void/85 border text-[11px] font-bold tabular-nums ${freeCount > 0 ? "border-portal/60 text-portal" : "border-gold/60 text-gold"}`}
+                    title={`${freeCount} open slot${freeCount === 1 ? "" : "s"} out of ${bagCells.size} unlocked (${COLS * ROWS} max)`}
+                  >
+                    {freeCount > 0 ? `${freeCount} free` : "Full"} · {bagCells.size}/{COLS * ROWS}
+                  </span>
+                );
+              })()}
             </div>
             <div className="flex items-center gap-1.5 flex-wrap">
               {held && (
@@ -3821,10 +3830,11 @@ export default function App() {
 
           {/* Bag grid fills the middle panel (~48px-56px responsive cells); top padding leaves room for top-edge bag tabs when moving bags */}
           <div className="pt-2 pb-1">
-            <div id="backpack-grid" className={`bp-grid prep-bp-grid mx-auto ${moveBagsMode || heldIsBag ? "show-bag-layer" : ""}`}>
+            <div id="backpack-grid" className={`bp-grid prep-bp-grid mx-auto ${moveBagsMode || heldIsBag ? "show-bag-layer" : ""} ${held ? "has-held" : ""}`}>
               {Array.from({ length: ROWS * COLS }, (_, i) => {
                 const x = i % COLS, y = Math.floor(i / COLS), k = x + "," + y;
                 const unlocked = bagCells.has(k);
+                const isOccupied = occupied.has(k);
                 const isPulseHint = firstFreeCellKey === k;
                 // Priority: socket/merge target > swap target > placement footprint > star pattern.
                 const cellCls = socketCells.has(k) || mergeCells.has(k) ? " socketing"
@@ -3837,14 +3847,14 @@ export default function App() {
                     className={
                       "bp-cell"
                       + (unlocked ? " unlocked" : " locked")
-                      + (occupied.has(k) ? " occupied" : "")
+                      + (isOccupied ? " occupied" : "")
                       + (isPulseHint ? " cell-pulse-hint" : "")
                       + cellCls
                     }
-                    title={unlocked ? undefined : "Locked slot — buy bags in the shop to unlock more space"}
+                    title={unlocked ? (isOccupied ? undefined : "Open slot — drop or click an item to place here") : "Locked slot — buy bags in the shop to unlock more space"}
                     role="button"
                     tabIndex={!inBattle && (unlocked || !!held) ? 0 : -1}
-                    aria-label={`Backpack cell ${x + 1},${y + 1}${unlocked ? "" : " (locked)"}`}
+                    aria-label={`Backpack cell ${x + 1},${y + 1}${!unlocked ? " (locked)" : isOccupied ? " (occupied)" : " (open)"}`}
                     onMouseEnter={() => { if (held && (!hover || hover.x !== x || hover.y !== y)) setHover({ x, y }); }}
                     onFocus={() => { if (held && (!hover || hover.x !== x || hover.y !== y)) setHover({ x, y }); }}
                     onClick={() => tryPlaceAt(x, y)}
@@ -4039,17 +4049,37 @@ export default function App() {
                 </>);
                 if (def.mask) {
                   const cells = cellsOf(item);
+                  const cellSet = new Set(cells.map((c) => `${c.x},${c.y}`));
                   const minX = Math.min(...cells.map((c) => c.x)), maxX = Math.max(...cells.map((c) => c.x));
                   const minY = Math.min(...cells.map((c) => c.y)), maxY = Math.max(...cells.map((c) => c.y));
                   const bw = maxX - minX + 1, bh = maxY - minY + 1;
                   return (
                     <Fragment key={item.uid}>
-                      {cells.map((c, ci) => (
-                        <div key={item.uid + ":" + ci} title={`${def.name} (${cells.length} slots) — Right-click to stash`}
-                          className={`placed-item prep-placed-item rarity-${def.rarity} ${itemStateCls}`}
-                          style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%" }}
-                          {...handlers} />
-                      ))}
+                      {cells.map((c, ci) => {
+                        const hasN = cellSet.has(`${c.x},${c.y - 1}`);
+                        const hasS = cellSet.has(`${c.x},${c.y + 1}`);
+                        const hasW = cellSet.has(`${c.x - 1},${c.y}`);
+                        const hasE = cellSet.has(`${c.x + 1},${c.y}`);
+                        return (
+                          <div key={item.uid + ":" + ci} title={`${def.name} (${cells.length} slots) — Right-click to stash`}
+                            className={`placed-item prep-placed-item rarity-${def.rarity} ${itemStateCls}`}
+                            style={{
+                              left: (c.x * 100) / COLS + "%",
+                              top: (c.y * 100) / ROWS + "%",
+                              width: (100 / COLS) + "%",
+                              height: (100 / ROWS) + "%",
+                              borderTopWidth: hasN ? 0 : 2,
+                              borderBottomWidth: hasS ? 0 : 2,
+                              borderLeftWidth: hasW ? 0 : 2,
+                              borderRightWidth: hasE ? 0 : 2,
+                              borderTopLeftRadius: hasN || hasW ? 0 : 8,
+                              borderTopRightRadius: hasN || hasE ? 0 : 8,
+                              borderBottomLeftRadius: hasS || hasW ? 0 : 8,
+                              borderBottomRightRadius: hasS || hasE ? 0 : 8,
+                            }}
+                            {...handlers} />
+                        );
+                      })}
                       <div className={`placed-item-asset ${isDimmedOther ? "dimmed-other" : ""}`}
                         style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bw * 100) / COLS + "%", height: (bh * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bw, bh) }}>
                         <ItemIcon def={def} />
