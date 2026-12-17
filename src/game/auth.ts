@@ -108,10 +108,14 @@ export async function fetchLeaderboard(limit = 100): Promise<Profile[]> {
 
 export async function signUpWithPassword(email: string, password: string, displayName: string): Promise<{ error: string | null }> {
   if (!supabaseClient) return { error: "Online accounts are not configured (set VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)." };
+  const emailRedirectTo = typeof window !== "undefined" ? window.location.origin : undefined;
   const { error } = await supabaseClient.auth.signUp({
     email,
     password,
-    options: { data: { display_name: displayName.trim().slice(0, 24) || undefined } },
+    options: {
+      emailRedirectTo,
+      data: { display_name: displayName.trim().slice(0, 24) || undefined },
+    },
   });
   return { error: error ? error.message : null };
 }

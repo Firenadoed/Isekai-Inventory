@@ -68,21 +68,46 @@ create trigger trg_prune_round_ghosts
   after insert or update on public.builds
   for each row execute function public.prune_round_ghosts();
 
+revoke all on function public.prune_round_ghosts() from public, anon, authenticated;
+
 alter table public.builds  enable row level security;
 alter table public.matches enable row level security;
 
--- DEMO policies: public read/write for the prototype.
--- Before a real launch, tie owner_id to auth.uid() and restrict writes.
--- (Live 1v1 / Arena rooms require login — see the profiles section below.)
-drop policy if exists "builds public read"  on public.builds;
-drop policy if exists "builds public write" on public.builds;
-drop policy if exists "matches public read"  on public.matches;
-drop policy if exists "matches public write" on public.matches;
+-- Hardened policies: public read + validated inserts/upserts; DELETE is denied
+-- from API roles (the prune_round_ghosts trigger handles rolling eviction),
+-- and matches are append-only (no UPDATE or DELETE).
+drop policy if exists "builds public read"    on public.builds;
+drop policy if exists "builds public write"   on public.builds;
+drop policy if exists "builds public insert"  on public.builds;
+drop policy if exists "builds public update"  on public.builds;
+drop policy if exists "matches public read"   on public.matches;
+drop policy if exists "matches public write"  on public.matches;
+drop policy if exists "matches public insert" on public.matches;
 
-create policy "builds public read"  on public.builds  for select using (true);
-create policy "builds public write" on public.builds  for all    using (true) with check (true);
-create policy "matches public read"  on public.matches for select using (true);
-create policy "matches public write" on public.matches for all    using (true) with check (true);
+create policy "builds public read" on public.builds
+  for select using (true);
+create policy "builds public insert" on public.builds
+  for insert with check (
+    round >= 1 and round <= 100
+    and jsonb_typeof(layout) = 'array'
+    and length(owner_id) between 1 and 128
+    and length(owner_name) between 1 and 64
+  );
+create policy "builds public update" on public.builds
+  for update using (true) with check (
+    round >= 1 and round <= 100
+    and jsonb_typeof(layout) = 'array'
+    and length(owner_id) between 1 and 128
+    and length(owner_name) between 1 and 64
+  );
+
+create policy "matches public read" on public.matches
+  for select using (true);
+create policy "matches public insert" on public.matches
+  for insert with check (
+    result in ('win', 'loss')
+    and length(coalesce(mode, '')) <= 32
+  );
 
 -- ---------------------------------------------------------------------------
 -- Accounts + leaderboard (added for login-gated ranked play)
@@ -140,6 +165,8 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
+
+revoke all on function public.handle_new_user() from public, anon, authenticated;
 
 -- Ranked match identity columns (auth user ids; nullable for guest ghosts).
 alter table public.matches add column if not exists player_id   uuid;
