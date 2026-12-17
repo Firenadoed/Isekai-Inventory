@@ -1589,6 +1589,7 @@ export default function App() {
   const [battlePaused, setBattlePaused] = useState(false);
   const [battleSpeed, setBattleSpeed] = useState(1);
   const [resultCardVisible, setResultCardVisible] = useState(false);
+  const [pendingBonusGems, setPendingBonusGems] = useState<string[]>([]);
   const battleRef = useRef<Battle | null>(null);
   const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
   const [soundVolumes, setSoundVolumesState] = useState<SoundVolumes>(() => getSoundVolumes());
@@ -2142,7 +2143,7 @@ export default function App() {
       setOpponent(opp);
       battleRef.current = createBattle(myBuild, opp, { seed: seedForArenaMonsterBattle(state.code, round, localId), playerMaxHp: roundHp });
     }
-    setBattlePaused(false); setBattleSpeed(1); setResultCardVisible(false);
+    setBattlePaused(false); setBattleSpeed(1); setResultCardVisible(false); setPendingBonusGems([]);
     setPhase("battle");
     setUiTick((t) => t + 1);
   };
@@ -2353,7 +2354,7 @@ export default function App() {
     const roundHp = playerMaxHpForRound(round);
     const oppForBattle = mode === "ghost" ? { ...opponent, maxHp: roundHp } : opponent;
     battleRef.current = createBattle(placed, oppForBattle, { playerMaxHp: roundHp });
-    setBattlePaused(false); setBattleSpeed(1); setResultCardVisible(false);
+    setBattlePaused(false); setBattleSpeed(1); setResultCardVisible(false); setPendingBonusGems([]);
     setPhase("battle");
     setUiTick((t) => t + 1);
   };
@@ -2499,6 +2500,7 @@ export default function App() {
     if (phase !== "result") return;
     battleRef.current = null;
     setResultCardVisible(false);
+    setPendingBonusGems([]);
     setPhase("shop");
     if (lives <= 0) {
       // New run: fresh shop (reserves do not carry into a restart), wiki start gold.
@@ -2511,13 +2513,14 @@ export default function App() {
     // Wiki economy: round-only income (no interest, no win bonus), unspent gold
     // carries over, plus shop-entered effects from PLACED gold items.
     const entered = shopEnteredEffects(placed);
+    const bonusGems = pendingBonusGems.length ? pendingBonusGems : entered.gems;
     const bagTiles = bagCellsOf(placed).size;
     setShop(upgradeShopSlots(carryReservedShop(shop, () => drawShopDefForRound(next, bagTiles)), placed));
     setTradeOffer(rollTradeOffer(placed, stash, next));
     setRerollsUsedThisRound(0); setCustomerFreeUsed(false);
     setRound(next);
     setGold(gold + goldForRound(next) + entered.gold + extraGold);
-    if (entered.gems.length) setStash((prev) => [...prev, ...entered.gems.map((defId) => ({ uid: uidRef.current++, defId, rot: 0 }))]);
+    if (bonusGems.length) setStash((prev) => [...prev, ...bonusGems.map((defId) => ({ uid: uidRef.current++, defId, rot: 0 }))]);
     setPrepSeconds(SOLO_PREP_SECONDS);
     if (mode === "ghost") void loadGhostOpponent(next);
     else setOpponent(makeMonster(next));
@@ -2558,7 +2561,7 @@ export default function App() {
       const myPlaced = (state.localId && state.builds[state.localId]) || placed;
       battleRef.current = createBattle(myPlaced, opp, { seed: seedForMonsterBattle(state.code, round, state.localId ?? ""), playerMaxHp: playerMaxHpForRound(round) });
     }
-    setBattlePaused(false); setBattleSpeed(1); setResultCardVisible(false);
+    setBattlePaused(false); setBattleSpeed(1); setResultCardVisible(false); setPendingBonusGems([]);
     setPhase("battle");
     setUiTick((t) => t + 1);
   };
@@ -2841,6 +2844,7 @@ export default function App() {
     else if (mode === "arena") leaveArena();
     battleRef.current = null;
     setResultCardVisible(false);
+    setPendingBonusGems([]);
     setArenaChest(null);
     setRecipesOpen(false);
     setGuideOpen(false);
@@ -2961,7 +2965,10 @@ export default function App() {
   const enemyDied = !!(battle && battle.over && battle.enemy.hp <= 0);
   useTimeout(
     phase === "result" && !!battle && !resultCardVisible,
-    () => setResultCardVisible(true),
+    () => {
+      setPendingBonusGems(!isLiveMode && lives <= 0 ? [] : shopEnteredEffects(placed).gems);
+      setResultCardVisible(true);
+    },
     reducedMotion ? 0 : enemyDied ? 760 : 320,
   );
 
@@ -3081,10 +3088,9 @@ export default function App() {
       }
       return sum + add;
     }, 0);
-    const bonusGemCount = placed.reduce((sum, p) => sum + (defById(p.defId)?.economy?.shopEnteredGems || 0), 0);
     const resultLootDefs: ItemDef[] = [
       ...(arenaChest ? arenaChest.map((id) => defById(id)).filter(Boolean) : []),
-      ...Array.from({ length: bonusGemCount }, () => defById("ruby")).filter(Boolean),
+      ...pendingBonusGems.map((id) => defById(id)).filter(Boolean),
     ];
     const enemySpriteSize = hasEnemyItems ? 164 : 196;
     const enemyWeapon = opponent.weapons?.[0];
