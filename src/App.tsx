@@ -1089,6 +1089,35 @@ export default function App() {
     playSfx("stash", { volume: 0.35 });
     if (h.source === "backpack") setNotice(`${hdef.name} returned to your stash.`);
   };
+  // Right-click or Shift+Click any placed item to instantly move it to Stash.
+  const quickStashItem = (uid: any): void => {
+    if (inBattle || held) return;
+    const item = placed.find((p) => p.uid === uid);
+    if (!item || isBagDef(defById(item.defId))) return;
+    setPlaced(placed.filter((p) => p.uid !== uid));
+    setStash((prev) => [
+      ...prev,
+      { uid: item.uid, defId: item.defId, rot: item.rot, ...(item.sockets?.length ? { sockets: [...item.sockets] } : {}) },
+    ]);
+    setHoverDef(null);
+    setHoveredBoardUid(null);
+    playSfx("stash", { volume: 0.35 });
+  };
+  // One-click "Unpack All" — moves all non-bag items to Stash, keeping bags on the board.
+  const unpackAllToStash = (): void => {
+    if (inBattle || held) return;
+    const nonBags = placedItems(placed);
+    if (!nonBags.length) return;
+    setPlaced(placedBags(placed));
+    setStash((prev) => [
+      ...prev,
+      ...nonBags.map((it) => ({ uid: it.uid, defId: it.defId, rot: it.rot, ...(it.sockets?.length ? { sockets: [...it.sockets] } : {}) })),
+    ]);
+    setHoverDef(null);
+    setHoveredBoardUid(null);
+    playSfx("stash", { volume: 0.35 });
+    setNotice(`Unpacked ${nonBags.length} item${nonBags.length === 1 ? "" : "s"} to your stash.`);
+  };
   const isOverStash = (clientX: number, clientY: number): boolean =>
     document.elementFromPoint(clientX, clientY)?.closest?.("[data-stash-drop]") != null;
   const isOverSell = (clientX: number, clientY: number): boolean =>
@@ -1202,6 +1231,24 @@ export default function App() {
     }
     setHeld({ ...held, rot: (((held.rot + dir) % 4) + 4) % 4 });
   };
+  // Auto-Swap on Drop: if a non-bag held item fits inside unlocked bag cells at (x, y)
+  // and overlaps exactly 1 placed non-bag item, return that single displaced item.
+  const swapTargetAt = (x: number, y: number): PlacedItem | null => {
+    if (!held) return null;
+    const hdef = defById(held.defId);
+    if (isBagDef(hdef)) return null;
+    const bCells = bagCellsOf(placed);
+    const footKeys = new Set<string>();
+    for (const [dx, dy] of maskOf(hdef, held.rot)) {
+      const cx = x + dx, cy = y + dy;
+      if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return null;
+      const k = cx + "," + cy;
+      if (!bCells.has(k)) return null;
+      footKeys.add(k);
+    }
+    const overlaps = placedItems(placed).filter((p) => cellsOf(p).some((c) => footKeys.has(c.x + "," + c.y)));
+    return overlaps.length === 1 ? overlaps[0] : null;
+  };
   const tryPlaceAt = (x: number, y: number): void => {
     if (!held || inBattle) return;
     // A held gem placed onto a friendly weapon with a free socket sockets in.
@@ -1232,6 +1279,26 @@ export default function App() {
       return;
     }
     if (!canPlace(placed, held.defId, held.rot, x, y)) {
+      // Auto-swap with a single overlapped item (Diablo / Backpack Battles style).
+      const displaced = swapTargetAt(x, y);
+      if (displaced) {
+        const nextPlaced = [
+          ...placed.filter((p) => p.uid !== displaced.uid),
+          { uid: held.uid, defId: held.defId, x, y, rot: held.rot, ...((held.sockets || []).length ? { sockets: [...(held.sockets || [])] } : {}) },
+        ];
+        setPlaced(nextPlaced);
+        setHeld({
+          uid: displaced.uid,
+          defId: displaced.defId,
+          rot: displaced.rot,
+          sockets: [...(displaced.sockets || [])],
+          source: "backpack",
+          from: null, // Escape/cancel sends displaced item safely to stash
+        });
+        playSfx("place", { volume: 0.4 });
+        setNotice(`Swapped with ${defById(displaced.defId).name} — place it or press Esc to stash.`);
+        return;
+      }
       const el = document.getElementById("backpack-grid");
       if (el) { el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
       return;
@@ -1294,7 +1361,7 @@ export default function App() {
     const fits = cell && (isBagDef(hdef)
       ? canPlaceBagWithCarried(placed, held.defId, held.rot, cell.x, cell.y, held.carried || [])
       : canPlace(placed, held.defId, held.rot, cell.x, cell.y));
-    if (cell && (fits || (heldIsGem && canSocketInto(weaponAtCell(cell.x, cell.y))) || (heldSelfRecipe && !!twinAtCell(cell.x, cell.y)))) tryPlaceAt(cell.x, cell.y);
+    if (cell && (fits || (heldIsGem && canSocketInto(weaponAtCell(cell.x, cell.y))) || (heldSelfRecipe && !!twinAtCell(cell.x, cell.y)) || !!swapTargetAt(cell.x, cell.y))) tryPlaceAt(cell.x, cell.y);
     else cancelHeld(); // dropped elsewhere / on invalid cells: back to origin (or stash)
   };
   useWindowPointerTracking(!!held, dragOnMove, dragOnUp);
@@ -2009,6 +2076,12 @@ export default function App() {
   // 2x self-upgrade merge target: identical twin under the hovered cell.
   const mergeTarget = !socketOk && held && hover && heldSelfRecipe ? (twinAtCell(hover.x, hover.y) ?? null) : null;
   const mergeCells = new Set(mergeTarget ? cellsOf(mergeTarget).map((c) => c.x + "," + c.y) : []);
+  // Auto-swap target: single non-bag item overlapped when dropping into unlocked slots.
+  const swapTarget = !socketOk && !mergeTarget && held && hover && !canPlace(placed, held.defId, held.rot, hover.x, hover.y)
+    ? swapTargetAt(hover.x, hover.y)
+    : null;
+  const swapCells = new Set(swapTarget ? cellsOf(swapTarget).map((c) => c.x + "," + c.y) : []);
+  const heldIsBag = held ? isBagDef(defById(held.defId)) : false;
   // Star-pattern & synergy preview: highlights cells and connected items both
   // while dragging/holding an item over the grid AND when hovering a placed item.
   const bagsOnBoard = placedBags(placed);
@@ -2984,7 +3057,23 @@ export default function App() {
                               ? <span>{cantAfford ? "✕ " : ""}<s>{def.price}g</s> {effPrice}g</span>
                               : effPrice === 0 ? "Free" : cantAfford ? `✕ ${effPrice}g` : `${effPrice}g`}
                           </button>}
-                      <span className="text-[10px] font-bold text-[#9A8FB5]">{def.w}×{def.h}</span>
+                      <span className="inline-flex items-center gap-1" title={`${def.w}×${def.h} footprint (${maskOf(def, 0).length} slot${maskOf(def, 0).length === 1 ? "" : "s"})`}>
+                        <span
+                          className="inline-grid gap-[1.5px]"
+                          style={{ gridTemplateColumns: `repeat(${dimsOf(def, 0).w}, 5px)` }}
+                          aria-hidden="true"
+                        >
+                          {(() => {
+                            const d0 = dimsOf(def, 0);
+                            const fSet = new Set(maskOf(def, 0).map(([mx, my]) => `${mx},${my}`));
+                            return Array.from({ length: d0.w * d0.h }, (_, pi) => {
+                              const px = pi % d0.w, py = Math.floor(pi / d0.w);
+                              return <span key={pi} className={fSet.has(`${px},${py}`) ? "w-[5px] h-[5px] rounded-[1px] bg-[#FFC94D]/85" : "w-[5px] h-[5px] rounded-[1px] bg-white/10"} />;
+                            });
+                          })()}
+                        </span>
+                        <span className="text-[10px] font-bold text-[#9A8FB5]">{def.w}×{def.h}</span>
+                      </span>
                     </div>
                   </div>
                 );
@@ -3004,12 +3093,17 @@ export default function App() {
                 {bagCells.size} / {COLS * ROWS} slots
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
               {held && (
                 <span className="text-[11px] font-bold text-[#4DE8D8] bg-[#17102E]/85 border border-[#4DE8D8]/45 px-2 py-0.5 rounded-md">
                   R rotate · Esc cancel
                 </span>
               )}
+              <button type="button" onClick={unpackAllToStash} disabled={inBattle || !!held || itemsOnBoard.length === 0}
+                title="Move all items from the backpack into your Stash in one click (keeps bags in place)"
+                className="px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer bg-[#17102E]/85 text-[#D8CFF2] border-[#8B7BB8]/70 hover:bg-[#2E2452] hover:text-[#FFF1CF] disabled:opacity-45 disabled:cursor-not-allowed">
+                Unpack All
+              </button>
               <button type="button" onClick={() => setMoveBagsMode((v) => !v)} disabled={inBattle}
                 title="Toggle Move Bags mode to grab even completely full bags (moves items inside with the bag)"
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${moveBagsMode ? "bg-[#FFC94D] text-[#241B35] border-[#241B35]" : "bg-[#17102E]/85 text-[#FFF1CF] border-[#8B7BB8] hover:bg-[#2E2452]"}`}>
@@ -3019,16 +3113,17 @@ export default function App() {
             </div>
           </div>
 
-          {/* Bag grid fills the middle panel (~48px-56px responsive cells); top padding leaves room for top-edge bag tabs */}
-          <div className="pt-3 pb-1">
-            <div id="backpack-grid" className="bp-grid prep-bp-grid mx-auto">
+          {/* Bag grid fills the middle panel (~48px-56px responsive cells); top padding leaves room for top-edge bag tabs when moving bags */}
+          <div className="pt-2 pb-1">
+            <div id="backpack-grid" className={`bp-grid prep-bp-grid mx-auto ${moveBagsMode || heldIsBag ? "show-bag-layer" : ""}`}>
               {Array.from({ length: ROWS * COLS }, (_, i) => {
                 const x = i % COLS, y = Math.floor(i / COLS), k = x + "," + y;
                 const unlocked = bagCells.has(k);
                 const isPulseHint = firstFreeCellKey === k;
-                // Priority: socket/merge target > placement footprint > star pattern.
+                // Priority: socket/merge target > swap target > placement footprint > star pattern.
                 const cellCls = socketCells.has(k) || mergeCells.has(k) ? " socketing"
-                  : preview.has(k) ? (preview.get(k) ? " valid" : " invalid")
+                  : swapCells.has(k) ? " swapping"
+                  : preview.has(k) ? (preview.get(k) ? " valid" : swapTarget ? " swapping" : " invalid")
                   : starHit.has(k) ? " star-hit"
                   : starMiss.has(k) ? " star-miss" : "";
                 return (
@@ -3044,11 +3139,6 @@ export default function App() {
                     onMouseEnter={() => { if (held && (!hover || hover.x !== x || hover.y !== y)) setHover({ x, y }); }}
                     onClick={() => tryPlaceAt(x, y)}
                   >
-                    {!unlocked && (
-                      <span className="bp-lock-icon" aria-hidden="true">
-                        <GameIcon name="padlock" className="w-3.5 h-3.5" />
-                      </span>
-                    )}
                     {isPulseHint && (
                       <span className="bp-hint-plus" aria-hidden="true">+</span>
                     )}
@@ -3108,11 +3198,15 @@ export default function App() {
                 const isFlash = battle && battle.flash?.side === "player" && String(battle.flash.key) === String(item.uid) && Date.now() - battle.flash.at < 300;
                 const isSynergyLinked = synergyLinkedUids.has(String(item.uid));
                 const isTwinMergeHint = !!heldSelfRecipe && held?.defId === item.defId;
+                const isSwapTarget = !!swapTarget && swapTarget.uid === item.uid;
+                const isHoveredFocus = !held && hoveredBoardUid === String(item.uid);
+                const isDimmedOther = !held && hoveredBoardUid != null && !isHoveredFocus && !isSynergyLinked;
                 const craftInfo = recipePartnerStatus(def.id, ownedDefIds, false);
-                const craftDot = craftInfo.total > 0 ? (
+                // On the backpack grid, only show the corner anvil badge when a craft is actually READY right now (reduces clutter).
+                const craftDot = craftInfo.readyCount > 0 ? (
                   <span
-                    className={craftInfo.readyCount > 0 ? "craft-dot craft-dot-ready" : "craft-dot"}
-                    title={craftInfo.readyCount > 0 ? "Ready to combine! Open Recipe Book to merge" : `Combinable (${craftInfo.total} recipe${craftInfo.total > 1 ? "s" : ""})`}
+                    className="craft-dot craft-dot-ready"
+                    title="Ready to combine! Open Recipe Book or drop onto twin to merge"
                     aria-hidden="true"
                   >
                     <GameIcon name="anvil" className="w-2.5 h-2.5" />
@@ -3136,8 +3230,20 @@ export default function App() {
                     setHoverDef(null);
                     setHoveredBoardUid((cur) => (cur === String(item.uid) ? null : cur));
                   },
+                  onContextMenu: (ev: ReactMouseEvent) => {
+                    if (!held && !inBattle) {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      quickStashItem(item.uid);
+                    }
+                  },
                   onPointerDown: (ev: ReactPointerEvent) => {
+                    if (ev.button !== 0) return;
                     ev.stopPropagation();
+                    if (ev.shiftKey && !held && !inBattle) {
+                      quickStashItem(item.uid);
+                      return;
+                    }
                     if (heldIsGem) return; // let the click socket the gem instead
                     setHoveredBoardUid(null);
                     beginDrag(ev, () => pickUpFromBackpack(item.uid));
@@ -3149,7 +3255,22 @@ export default function App() {
                     if (ev.detail === 0) pickUpFromBackpack(item.uid);
                   },
                 };
+                const itemStateCls =
+                  `${!inBattle ? "clickable touch-none" : ""}`
+                  + `${isFlash ? " attacking" : ""}`
+                  + `${isSynergyLinked ? " synergy-linked" : ""}`
+                  + `${isTwinMergeHint ? " merge-target-hint" : ""}`
+                  + `${isSwapTarget ? " swap-target-hint" : ""}`
+                  + `${isHoveredFocus ? " hovered-focus" : ""}`
+                  + `${isDimmedOther ? " dimmed-other" : ""}`;
                 const body = (withText: boolean) => (<>
+                  {(w > 1 || h > 1) && (
+                    <span
+                      className="item-slot-grid"
+                      style={{ "--iw": w, "--ih": h } as CSSProperties}
+                      aria-hidden="true"
+                    />
+                  )}
                   <ItemIcon def={def} />
                   {withText && !def.asset && <span className="pname">{def.name}</span>}
                   {withText && !def.asset && <span className="psize">{w}×{h}{stats ? ` · ${stats.damageMin}–${stats.damageMax}` : ""}</span>}
@@ -3164,12 +3285,12 @@ export default function App() {
                   return (
                     <Fragment key={item.uid}>
                       {cells.map((c, ci) => (
-                        <div key={item.uid + ":" + ci} title={def.desc}
-                          className={`placed-item prep-placed-item rarity-${def.rarity} ${!inBattle ? "clickable touch-none" : ""} ${isFlash ? "attacking" : ""} ${isSynergyLinked ? "synergy-linked" : ""} ${isTwinMergeHint ? "merge-target-hint" : ""}`}
+                        <div key={item.uid + ":" + ci} title={`${def.name} (${cells.length} slots) — Right-click to stash`}
+                          className={`placed-item prep-placed-item rarity-${def.rarity} ${itemStateCls}`}
                           style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%" }}
                           {...handlers} />
                       ))}
-                      <div className="placed-item-asset"
+                      <div className={`placed-item-asset ${isDimmedOther ? "dimmed-other" : ""}`}
                         style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bw * 100) / COLS + "%", height: (bh * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bw, bh) }}>
                         <ItemIcon def={def} />
                         {chips.length > 0 && <span className="socket-chips">{chips}</span>}
@@ -3179,8 +3300,8 @@ export default function App() {
                   );
                 }
                 return (
-                  <div key={item.uid} title={def.desc}
-                    className={`placed-item prep-placed-item rarity-${def.rarity} ${!inBattle ? "clickable touch-none" : ""} ${isFlash ? "attacking" : ""} ${isSynergyLinked ? "synergy-linked" : ""} ${isTwinMergeHint ? "merge-target-hint" : ""}`}
+                  <div key={item.uid} title={`${def.name} (${w}×${h}) — Right-click to stash`}
+                    className={`placed-item prep-placed-item rarity-${def.rarity} ${itemStateCls}`}
                     style={{ left: (item.x * 100) / COLS + "%", top: (item.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%" }}
                     {...handlers}>
                     {body(true)}
@@ -3188,11 +3309,11 @@ export default function App() {
                 );
               })}
 
-              {/* Grid-snapped drag ghost preview (green = valid, red = invalid) */}
+              {/* Grid-snapped drag ghost preview (green = valid, amber = swap 1, red = invalid) */}
               {held && hover && !socketOk && !mergeTarget && (() => {
                 const hdef = defById(held.defId);
                 const hdims = dimsOf(hdef, held.rot);
-                const ghostCls = `snap-ghost ${snapGhostValid ? "snap-ghost-valid" : "snap-ghost-invalid"}`;
+                const ghostCls = `snap-ghost ${snapGhostValid ? "snap-ghost-valid" : swapTarget ? "snap-ghost-swap" : "snap-ghost-invalid"}`;
                 if (hdef.mask) {
                   const cells = maskOf(hdef, held.rot).map(([dx, dy]) => ({ x: hover.x + dx, y: hover.y + dy }));
                   const minX = Math.min(...cells.map((c) => c.x)), maxX = Math.max(...cells.map((c) => c.x));
@@ -3246,6 +3367,8 @@ export default function App() {
                 {!defById(held.defId).unsellable ? ` (sell ${sellPriceOf(defById(held.defId))}g)` : " (starter bag)"}
                 {mergeTarget && heldSelfRecipe ? (
                   <span className="ml-1.5 text-[#4DE8D8] font-black">→ Drop to merge into {defById(heldSelfRecipe.result).name}!</span>
+                ) : swapTarget ? (
+                  <span className="ml-1.5 text-[#FFC94D] font-black">→ Drop to swap with {defById(swapTarget.defId).name}</span>
                 ) : heldSelfRecipe && itemsOnBoard.some((p) => p.defId === held.defId) ? (
                   <span className="ml-1.5 text-[#4DE8D8] font-bold">· Drop onto glowing twin to merge!</span>
                 ) : null}
@@ -3305,10 +3428,10 @@ export default function App() {
                       {(it.sockets || []).length > 0 && (
                         <span className="text-[9px] font-black text-[#4DE8D8] leading-none">{(it.sockets || []).length} gem</span>
                       )}
-                      {craftInfo.total > 0 && (
+                      {craftInfo.readyCount > 0 && (
                         <span
-                          className={craftInfo.readyCount > 0 ? "craft-dot craft-dot-ready" : "craft-dot"}
-                          title={craftInfo.readyCount > 0 ? "Ready to combine!" : `Combinable (${craftInfo.total} recipe${craftInfo.total > 1 ? "s" : ""})`}
+                          className="craft-dot craft-dot-ready"
+                          title="Ready to combine!"
                           aria-hidden="true"
                         >
                           <GameIcon name="anvil" className="w-2.5 h-2.5" />
