@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from "react";
+import { Fragment, Suspense, lazy, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import type { ItemDef, PlacedItem, StashItem, ShopSlot, CombatantDef, WeaponStats, Recipe, CarriedItem, TradeOffer } from "./game/items.ts";
 import type { Battle, BattleWeapon, AttackEvent, SideKey } from "./game/battle.ts";
@@ -26,8 +26,8 @@ import {
 import { createBattle, tickBattle, TICK } from "./game/battle.ts";
 import { playSfx, playAttackSwing, playAttackImpact, isSoundMuted, setSoundMuted, getSoundVolumes, setSoundVolumes, initMusic, playCountdownTick } from "./game/sounds.ts";
 import type { SoundVolumes } from "./game/sounds.ts";
-import { SettingsPanel } from "./components/SettingsPanel.tsx";
-import { CharacterSelectPanel } from "./components/CharacterSelectPanel.tsx";
+const SettingsPanel = lazy(() => import("./components/SettingsPanel.tsx").then((m) => ({ default: m.SettingsPanel })));
+const CharacterSelectPanel = lazy(() => import("./components/CharacterSelectPanel.tsx").then((m) => ({ default: m.CharacterSelectPanel })));
 import { CharSprite } from "./components/CharSprite.tsx";
 import { CHARACTERS, characterById, loadSelectedCharacterId, saveSelectedCharacterId, enemyCharacterForName } from "./game/characters.ts";
 import { travelMsForSpeed } from "./game/effects.ts";
@@ -50,13 +50,13 @@ import { PrepTimeSelector } from "./components/PrepTimeSelector.tsx";
 import type { MatchState } from "./game/liveMatch.ts";
 import { LiveArenaSession, pairingsForRound, seedForArenaPvP, seedForArenaMonsterBattle, arenaStandings } from "./game/liveArena.ts";
 import type { ArenaState } from "./game/liveArena.ts";
-import { LiveArenaPanel } from "./components/LiveArenaPanel.tsx";
+const LiveArenaPanel = lazy(() => import("./components/LiveArenaPanel.tsx").then((m) => ({ default: m.LiveArenaPanel })));
 import { mulberry32 } from "./game/rng.ts";
 import { useAuthSession } from "./lib/hooks/useAuthSession.ts";
 import { fetchLeaderboard, recordArenaResult, recordLive1v1Result, signOut } from "./game/auth.ts";
 import type { Profile } from "./game/auth.ts";
-import { AuthPanel } from "./components/AuthPanel.tsx";
-import { LeaderboardPanel } from "./components/LeaderboardPanel.tsx";
+const AuthPanel = lazy(() => import("./components/AuthPanel.tsx").then((m) => ({ default: m.AuthPanel })));
+const LeaderboardPanel = lazy(() => import("./components/LeaderboardPanel.tsx").then((m) => ({ default: m.LeaderboardPanel })));
 import { createLiveTransport } from "./game/liveTransport.ts";
 import type { LiveTransport } from "./game/liveTransport.ts";
 
@@ -77,7 +77,7 @@ const metaLine = (def: ItemDef): string => {
 const isMonogramText = (icon?: string | null): boolean => /^[A-Za-z]{1,3}$/.test(icon || "");
 const isMonogramDef = (def?: ItemDef | null): boolean => !!def && isMonogramText(def.icon);
 function ItemIcon({ def, className = "icon" }: { def: ItemDef; className?: string }) {
-  if (def.asset) return <img src={def.asset} alt={def.name} draggable={false} className="item-img" />;
+  if (def.asset) return <img src={def.asset} alt={def.name} loading="lazy" decoding="async" draggable={false} className="item-img" />;
   return <span className={className + (isMonogramDef(def) ? " icon-mono" : "")}>{def.icon}</span>;
 }
 
@@ -90,7 +90,7 @@ function ItemIcon({ def, className = "icon" }: { def: ItemDef; className?: strin
 const RIGHT_FACING_ENEMY_ART = /\/(?:beetle-crimson|cave-beetle|cave-snake|cave-spider|goblin-rogue|ogre-crimson|oni(?:-jade|-umber|-violet)?|orc-brute|serpent-(?:azure|lime|rose|venom)|skeleton-toxic|snake-toxic|wild-boar|wolf-(?:azure|crimson|ember|venom)|zombie)\.png$/;
 function EnemyAvatar({ opponent, size = 96, facePlayer = false }: { opponent?: AvatarOpponent | null; size?: number; facePlayer?: boolean }) {
   if (opponent?.asset) {
-    return <img src={opponent.asset} alt={opponent.name || "Enemy"} draggable={false}
+    return <img src={opponent.asset} alt={opponent.name || "Enemy"} loading="lazy" decoding="async" draggable={false}
       className="object-contain drop-shadow-lg inline-block"
       style={{ width: size, height: size, ...(opponent.pixelArt ? { imageRendering: "pixelated" } : {}),
         ...(facePlayer && RIGHT_FACING_ENEMY_ART.test(opponent.asset) ? { transform: "scaleX(-1)" } : {}) }} />;
@@ -249,7 +249,7 @@ function MiniBackpack({
           : null;
         const cdBar = cdPct !== null ? (
           <div className="item-cd-track" aria-hidden="true">
-            <div className={"item-cd-fill" + (cdPct >= 90 ? " ready" : "")} style={{ width: `${cdPct}%` }} />
+            <div className={"item-cd-fill" + (cdPct >= 90 ? " ready" : "")} style={{ transform: `scaleX(${cdPct / 100})` }} />
           </div>
         ) : null;
         if (def.mask) {
@@ -593,6 +593,14 @@ interface BuildBuilderProps {
   onClose: () => void;
 }
 
+const RARITY_BORDER_HEX: Record<string, string> = {
+  common: "#D9D2C3",
+  rare: "#57B8FF",
+  epic: "#A06BFF",
+  legendary: "#FFC94D",
+  godly: "#FF7EB6",
+};
+
 function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChange, onEquip, onClose }: BuildBuilderProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialogFocus(dialogRef, onClose);
@@ -601,7 +609,12 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
   const [rotSteps, setRotSteps] = useState(0);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<PaletteCategoryId>("all");
-  const [dragGhost, setDragGhost] = useState<{ defId: string; x: number; y: number } | null>(null);
+  const [howItWorksOpen, setHowItWorksOpen] = useState(false);
+  const [confirmPresetId, setConfirmPresetId] = useState<string | null>(null);
+  const [hoverCell, setHoverCell] = useState<{ x: number; y: number } | null>(null);
+  const [dragGhost, setDragGhost] = useState<{ defId: string; rot: number; fromIdx: number; x: number; y: number; cell: { x: number; y: number } | null } | null>(null);
+  const [tipDef, setTipDef] = useState<ItemDef | null>(null);
+  const [tipXY, setTipXY] = useState({ x: 16, y: 16 });
   const gridRef = useRef<HTMLDivElement>(null);
   const dragSessionRef = useRef<{ kind: "palette" | "move"; defId: string; fromIdx: number; rot: number; pointerId: number; startX: number; startY: number; moved: boolean } | null>(null);
   const justDraggedRef = useRef(false);
@@ -611,11 +624,27 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
   const presetById = (id: string) => PRESET_DECKS.find((d) => d.id === id);
 
   useDocumentKeydown(true, (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape") { onClose(); return; }
+    if (ev.key === "Escape") {
+      if (confirmPresetId) { setConfirmPresetId(null); return; }
+      onClose();
+      return;
+    }
     const tag = (ev.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA") return;
-    if (ev.key === "r" || ev.key === "R") setRotSteps((r) => (r + (ev.shiftKey ? 3 : 1)) % 4);
-    else if (ev.key === "q" || ev.key === "Q") setRotSteps((r) => (r + 3) % 4);
+    if (ev.key === "r" || ev.key === "R") {
+      const step = ev.shiftKey ? 3 : 1;
+      setRotSteps((r) => (r + step) % 4);
+      if (dragSessionRef.current) {
+        dragSessionRef.current.rot = (dragSessionRef.current.rot + step) % 4;
+        setDragGhost((g) => (g ? { ...g, rot: dragSessionRef.current!.rot } : null));
+      }
+    } else if (ev.key === "q" || ev.key === "Q") {
+      setRotSteps((r) => (r + 3) % 4);
+      if (dragSessionRef.current) {
+        dragSessionRef.current.rot = (dragSessionRef.current.rot + 3) % 4;
+        setDragGhost((g) => (g ? { ...g, rot: dragSessionRef.current!.rot } : null));
+      }
+    }
   });
 
   const commit = (nextItems: typeof items): void => {
@@ -639,11 +668,19 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
     commit(items.map((x, i) => (i === idx ? { ...x, rot: nextRot } : x)));
     playSfx("place", { volume: 0.3 });
   };
-  const loadPreset = (presetId: string): void => {
+  const loadPresetImmediate = (presetId: string): void => {
     const preset = presetById(presetId);
     if (!preset) return;
     onSlotChange(active, { name: preset.name, items: preset.items.map((it) => ({ ...it })) });
+    setConfirmPresetId(null);
     playSfx("confirm", { volume: 0.4 });
+  };
+  const requestLoadPreset = (presetId: string): void => {
+    if (items.length > 0) {
+      setConfirmPresetId(presetId);
+    } else {
+      loadPresetImmediate(presetId);
+    }
   };
 
   const cellFromClient = (clientX: number, clientY: number): { x: number; y: number } | null => {
@@ -655,7 +692,7 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
     return x >= 0 && y >= 0 && x < COLS && y < ROWS ? { x, y } : null;
   };
   const beginBuilderDrag = (session: { kind: "palette" | "move"; defId: string; fromIdx: number; rot: number }, ev: ReactPointerEvent): void => {
-    if (dragSessionRef.current) return;
+    if (ev.button !== 0 || dragSessionRef.current) return;
     // On touch inside the scrollable palette, let native vertical scroll work; users tap-to-select + tap-to-place.
     if (session.kind === "palette" && ev.pointerType === "touch") return;
     dragSessionRef.current = { ...session, pointerId: ev.pointerId, startX: ev.clientX, startY: ev.clientY, moved: false };
@@ -668,8 +705,14 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
     const onMove = (e: PointerEvent): void => {
       const s = dragSessionRef.current;
       if (!s || e.pointerId !== s.pointerId) return;
-      if (!s.moved && Math.hypot(e.clientX - s.startX, e.clientY - s.startY) > 6) s.moved = true;
-      if (s.moved) setDragGhost({ defId: s.defId, x: e.clientX, y: e.clientY });
+      if (!s.moved && Math.hypot(e.clientX - s.startX, e.clientY - s.startY) > 6) {
+        s.moved = true;
+        setTipDef(null);
+      }
+      if (s.moved) {
+        const cell = cellFromClient(e.clientX, e.clientY);
+        setDragGhost({ defId: s.defId, rot: s.rot, fromIdx: s.fromIdx, x: e.clientX, y: e.clientY, cell });
+      }
     };
     const onCancel = (e?: Event): void => {
       const s = dragSessionRef.current;
@@ -695,7 +738,7 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
       } else {
         const others = placedView.filter((_, i) => i !== s.fromIdx);
         if (!canPlace(others, s.defId, s.rot, cell.x, cell.y, null, { ignoreBags: true })) { playSfx("denied", { volume: 0.3 }); return; }
-        commit(items.map((it, i) => (i === s.fromIdx ? { ...it, x: cell.x, y: cell.y } : it)));
+        commit(items.map((it, i) => (i === s.fromIdx ? { ...it, x: cell.x, y: cell.y, rot: s.rot } : it)));
       }
       playSfx("place", { volume: 0.35 });
     };
@@ -705,149 +748,539 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
     window.addEventListener("blur", onCancel);
   };
 
+  // Grid-snapped placement preview (works both while dragging and while placing a selected item).
+  const activePreview = dragGhost?.cell
+    ? { defId: dragGhost.defId, rot: dragGhost.rot, cell: dragGhost.cell, ignoreIdx: dragGhost.fromIdx }
+    : paletteDef && hoverCell
+      ? { defId: paletteDef, rot: rotSteps, cell: hoverCell, ignoreIdx: -1 }
+      : null;
+  const previewCells = new Map<string, boolean>();
+  let previewValid = false;
+  if (activePreview) {
+    const pdef = defById(activePreview.defId);
+    const baseBoard = activePreview.ignoreIdx >= 0
+      ? placedView.filter((_, i) => i !== activePreview.ignoreIdx)
+      : placedView;
+    previewValid = canPlace(baseBoard, activePreview.defId, activePreview.rot, activePreview.cell.x, activePreview.cell.y, null, { ignoreBags: true });
+    for (const [dx, dy] of maskOf(pdef, activePreview.rot)) {
+      const cx = activePreview.cell.x + dx;
+      const cy = activePreview.cell.y + dy;
+      if (cx >= 0 && cy >= 0 && cx < COLS && cy < ROWS) previewCells.set(`${cx},${cy}`, previewValid);
+    }
+  }
+
   const categoryTest = PALETTE_CATEGORIES.find((c) => c.id === category)?.test ?? ((): boolean => true);
   const palette = ITEM_DEFS
     .filter((d) => categoryTest(d) && (d.name.toLowerCase().includes(search.toLowerCase()) || d.id.includes(search.toLowerCase())))
     .sort((a, b) => ((a.type === "weapon" ? 0 : 1) - (b.type === "weapon" ? 0 : 1)) || a.name.localeCompare(b.name));
+  const totalGold = deckCost(items);
+  const confirmPreset = confirmPresetId ? presetById(confirmPresetId) : null;
 
   return (
     <>
-      <div className="fixed inset-0 bg-black/60 z-[85]" onClick={onClose} aria-hidden="true" />
-      <div className="fixed inset-0 z-[86] flex items-center justify-center pointer-events-none px-3 py-6">
-        <div ref={dialogRef} tabIndex={-1} className="panel pointer-events-auto w-full max-w-4xl max-h-[94dvh] overflow-y-auto p-4" role="dialog" aria-modal="true" aria-label="Build Builder">
-          <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
-            <h3 className="flex items-center gap-2 font-black text-xl text-[#FFF1CF]"><svg className="w-6 h-6 text-[#FFC94D]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15 12l-8.5 8.5a2.12 2.12 0 1 1-3-3L12 9l3 3z"/><path d="M17.6 3.6a4 4 0 0 0-5.2 5.2L12 9l3 3 .2-.4a4 4 0 0 0 5.2-5.2l-2.9 2.9-2.1-.7-.7-2.1 2.9-2.9z"/></svg>Deck Builder</h3>
-            <div className="flex items-center gap-2">
-              {!isSignedIn && onRequestLogin && (
-                <button type="button" onClick={onRequestLogin} className="px-3 py-1.5 rounded-lg bg-[#FFC94D]/15 border border-[#FFC94D]/65 text-[#FFC94D] hover:bg-[#FFC94D]/25 font-bold text-xs">
-                  Log in to sync decks across devices
+      <div className="arena-modal-backdrop fixed inset-0 bg-[#0B071A]/82 backdrop-blur-sm z-[94]" onClick={onClose} aria-hidden="true" />
+      <div className="fixed inset-0 z-[95] flex items-center justify-center pointer-events-none p-3 sm:p-4">
+        <div
+          ref={dialogRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="deck-builder-title"
+          className="arena-modal-panel pointer-events-auto w-full max-w-[1080px] h-[min(860px,93dvh)] flex flex-col overflow-hidden rounded-2xl bg-[#1B1338]/96 backdrop-blur-md border-2 border-[#FFC94D]/65 shadow-[0_24px_64px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,241,207,0.12)] text-[#FFF1CF] focus:outline-none"
+        >
+          {/* FIXED HEADER */}
+          <header className="shrink-0 px-5 pt-4 pb-3 border-b border-[#8B7BB8]/35 bg-[#150E2E]/85">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#2E2452] border border-[#FFC94D]/55 text-[#FFC94D] shrink-0" aria-hidden="true">
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="7" width="18" height="13" rx="1.5" />
+                    <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18M12 13v4" />
+                  </svg>
+                </span>
+                <div className="min-w-0">
+                  <h3 id="deck-builder-title" className="font-black text-lg sm:text-xl leading-tight text-[#FFF1CF] truncate">
+                    Deck Builder
+                  </h3>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="text-xs text-[#CFC6EC] truncate">
+                      Plan a target build and equip it to highlight its pieces in Truck-kun&apos;s Shop.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setHowItWorksOpen((v) => !v)}
+                      aria-expanded={howItWorksOpen}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#4DE8D8] hover:text-[#FFF1CF] transition-colors cursor-pointer shrink-0"
+                    >
+                      <svg
+                        className={`w-3 h-3 transition-transform ${howItWorksOpen ? "rotate-90" : ""}`}
+                        viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+                      >
+                        <path d="M9 18l6-6-6-6" />
+                      </svg>
+                      <span>How it works</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {!isSignedIn && onRequestLogin && (
+                  <button
+                    type="button"
+                    onClick={onRequestLogin}
+                    className="hidden sm:inline-flex items-center px-2.5 py-1.5 rounded-lg bg-[#FFC94D]/15 border border-[#FFC94D]/60 text-[#FFC94D] hover:bg-[#FFC94D]/25 font-bold text-xs cursor-pointer"
+                  >
+                    Log in to sync
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close Deck Builder"
+                  title="Close (Esc)"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#2E2452] border border-[#8B7BB8]/65 text-[#FFF1CF] hover:bg-[#3D3170] hover:border-[#FFC94D] hover:text-[#FFC94D] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFC94D]"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                  </svg>
                 </button>
-              )}
-              <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm">Close</button>
+              </div>
             </div>
-          </div>
-          <p className="text-sm text-[#CFC6EC] mb-3">Design a target build in a slot (or load a recommended deck), then equip it. In the shop, pieces of your equipped deck are tagged <b className="text-[#FFC94D]">★ RECOMMENDED</b> so you can spot them. Equipping a deck only highlights items — it doesn't grant them. Combined items in your deck also tag all their components in the shop until you've made the combined item.</p>
 
-          <div className="flex gap-2 flex-wrap mb-3">
-            {slots.map((s, i) => (
-              <button key={i} type="button" onClick={() => setActive(i)}
-                className={`px-3 py-1.5 rounded-lg font-bold text-sm border ${i === active ? "bg-[#FFC94D] text-[#241B35] border-[#FFC94D]" : "bg-[#3D3170] text-[#FFF1CF] border-[#8B7BB8] hover:bg-[#9B6BFF]"}`}>
-                Deck {i + 1}: {s?.name ?? "Empty"}{i === equipped ? " ★ Equipped" : ""}
-              </button>
-            ))}
-          </div>
+            {howItWorksOpen && (
+              <p className="mt-2 rounded-lg bg-[#120C29] border border-[#8B7BB8]/40 px-3 py-2 text-xs text-[#CFC6EC] leading-relaxed">
+                Design a target loadout in any of the 3 slots (or load a recommended deck), then click <b className="text-[#FFC94D]">Equip</b>. Pieces from your equipped deck are badged <b className="text-[#FFC94D]">★ REC</b> in the shop so you can spot them fast. Equipping a deck only highlights items—it never grants free gear. Combined items in your deck also highlight their crafting components until you merge them.
+              </p>
+            )}
 
-          <div className="flex gap-2 flex-wrap items-center mb-3">
-            <span className="text-sm font-bold text-[#FFF1CF]">Recommended decks:</span>
-            {PRESET_DECKS.map((preset) => (
-              <button key={preset.id} type="button" onClick={() => loadPreset(preset.id)} title={preset.desc}
-                className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-semibold text-[#FFF1CF]">
-                {preset.name} · ~{deckCost(preset.items)}g
-              </button>
-            ))}
-          </div>
+            {/* 3 Deck slot tabs (name or "Empty slot", small star icon only on equipped) */}
+            <div className="mt-2.5 grid grid-cols-3 gap-2" role="tablist" aria-label="Deck slots">
+              {slots.map((s, i) => {
+                const isSelected = i === active;
+                const isEq = i === equipped;
+                const label = s?.name?.trim() || "Empty slot";
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => { setActive(i); setConfirmPresetId(null); }}
+                    className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm border transition-colors cursor-pointer truncate ${
+                      isSelected
+                        ? "bg-[#FFC94D] text-[#1B1338] border-[#FFC94D] shadow-[0_2px_10px_rgba(255,201,77,0.3)]"
+                        : "bg-[#2E2452]/80 text-[#E8E1FA] border-[#8B7BB8]/60 hover:bg-[#3D3170] hover:text-[#FFF1CF]"
+                    }`}
+                  >
+                    {isEq && (
+                      <svg
+                        className={`w-3.5 h-3.5 shrink-0 ${isSelected ? "text-[#1B1338]" : "text-[#FFC94D]"}`}
+                        viewBox="0 0 24 24" fill="currentColor" aria-label="Equipped"
+                      >
+                        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                      </svg>
+                    )}
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </header>
 
-          <div className="flex flex-wrap gap-4">
-            <div className="w-full sm:w-60 shrink-0">
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search items…"
-                className="w-full bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-1.5 text-sm mb-1.5" aria-label="Search items" />
-              <button type="button" onClick={() => setRotSteps((r) => (r + 1) % 4)}
-                className="w-full mb-1.5 px-2.5 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">
-                ↻ New item rotation: {rotSteps * 90}° (R / Shift+R)
-              </button>
-              <div className="flex gap-1 flex-wrap mb-1.5" role="tablist" aria-label="Item categories">
+          {/* INDEPENDENTLY SCROLLABLE TWO-COLUMN BODY */}
+          <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+            {/* LEFT COLUMN: Search + Rotate icon + scrollable category chips + independently scrolling 40px Item List */}
+            <div className="w-full md:w-[310px] lg:w-[340px] shrink-0 flex flex-col min-h-0 max-h-[38vh] md:max-h-none border-b md:border-b-0 md:border-r border-[#8B7BB8]/35 bg-[#160F30]/60 p-3">
+              <div className="shrink-0 flex items-center gap-1.5 mb-2">
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search items…"
+                  aria-label="Search items"
+                  className="flex-1 min-w-0 bg-[#120C29] border border-[#8B7BB8]/75 focus:border-[#FFC94D] rounded-lg px-3 py-1.5 text-xs sm:text-sm text-[#FFF1CF] placeholder:text-[#9A8FB5] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setRotSteps((r) => (r + 1) % 4)}
+                  title="Rotate, R / Shift+R"
+                  aria-label="Rotate, R / Shift+R"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2E2452] border border-[#8B7BB8]/75 hover:bg-[#3D3170] hover:border-[#FFC94D] text-[#FFF1CF] text-xs font-black transition-colors cursor-pointer shrink-0"
+                >
+                  <svg className="w-4 h-4 text-[#FFC94D]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                    <path d="M21 3v6h-6" />
+                  </svg>
+                  <span className="tabular-nums text-[11px]">{rotSteps * 90}°</span>
+                </button>
+              </div>
+
+              {/* Single scrollable row of category filter chips */}
+              <div
+                className="shrink-0 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-2 mb-1.5 deck-chips-scroll"
+                role="tablist"
+                aria-label="Item categories"
+              >
                 {PALETTE_CATEGORIES.map((c) => (
-                  <button key={c.id} type="button" role="tab" aria-selected={category === c.id} onClick={() => setCategory(c.id)}
-                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${category === c.id ? "bg-[#FFC94D] text-[#241B35] border-[#FFC94D]" : "bg-[#17102E]/85 text-[#CFC6EC] border-[#8B7BB8]/60 hover:bg-[#3D3170]"}`}>
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={category === c.id}
+                    onClick={() => setCategory(c.id)}
+                    className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                      category === c.id
+                        ? "bg-[#FFC94D] text-[#1B1338] border-[#FFC94D]"
+                        : "bg-[#120C29] text-[#CFC6EC] border-[#8B7BB8]/55 hover:bg-[#2E2452] hover:text-[#FFF1CF]"
+                    }`}
+                  >
                     {c.label}
                   </button>
                 ))}
               </div>
-              <div className="max-h-72 overflow-y-auto space-y-1 pr-1">
-                {palette.map((d) => (
-                  <button key={d.id} type="button" onClick={() => { if (justDraggedRef.current) { justDraggedRef.current = false; return; } setPaletteDef(paletteDef === d.id ? null : d.id); }}
-                    onPointerDown={(ev) => beginBuilderDrag({ kind: "palette", defId: d.id, fromIdx: -1, rot: rotSteps }, ev)}
-                    className={`w-full flex items-center gap-2 px-2 py-1 rounded-lg text-left text-xs border cursor-grab active:cursor-grabbing ${paletteDef === d.id ? "bg-[#FFC94D] text-[#241B35] border-[#FFC94D] font-bold" : "bg-[#17102E]/85 text-[#FFF1CF] border-[#8B7BB8]/50 hover:bg-[#3D3170]"}`}>
-                    <ItemIcon def={d} />
-                    <span className="flex-1 leading-tight">{d.name}{d.recipeOnly && <span className="ml-1 px-1 rounded bg-[#A06BFF] text-white text-[11px] font-black align-middle">COMBINED</span>}<span className="block opacity-75">{d.w}×{d.h} · {d.price}g</span></span>
-                  </button>
-                ))}
-                {palette.length === 0 && <p className="text-xs text-[#CFC6EC] italic">No items match.</p>}
-              </div>
-            </div>
 
-            <div className="flex-1 min-w-[260px]">
-              <div className="flex items-center gap-2 mb-2 flex-wrap">
-                <input value={slot?.name ?? ""} placeholder={`Deck ${active + 1} name`} aria-label="Deck name"
-                  onChange={(e) => onSlotChange(active, slot ? { ...slot, name: e.target.value } : { name: e.target.value, items: [] })}
-                  className="bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-1.5 w-48 font-bold text-sm" />
-                <span className="text-xs text-[#CFC6EC]">{items.length} items · ~{deckCost(items)}g of gear</span>
-              </div>
-              <div ref={gridRef} className="bp-grid w-full max-w-[420px]">
-                {Array.from({ length: ROWS * COLS }, (_, i) => {
-                  const x = i % COLS, y = Math.floor(i / COLS);
-                  return <button key={i} type="button" aria-label={`Cell ${x + 1},${y + 1}`} onClick={() => placeAt(x, y)}
-                    className="bp-cell w-full h-full cursor-pointer hover:bg-[#FFC94D]/25" />;
-                })}
-                {items.map((it, idx) => {
-                  const def = defById(it.defId);
-                  const { w, h } = dimsOf(def, it.rot);
-                  const handlers = {
-                    onPointerDown: (ev: ReactPointerEvent) => beginBuilderDrag({ kind: "move", defId: it.defId, fromIdx: idx, rot: it.rot }, ev),
-                    onClick: (ev: ReactMouseEvent) => { ev.stopPropagation(); if (justDraggedRef.current) { justDraggedRef.current = false; return; } removeAt(idx); },
-                    onContextMenu: (ev: ReactMouseEvent) => { ev.preventDefault(); rotateItemAt(idx); },
-                  };
-                  const title = `${def.name} — drag to move, click to delete, right-click to rotate`;
-                  if (def.mask) {
-                    const cells = cellsOf({ defId: it.defId, x: it.x, y: it.y, rot: it.rot });
-                    const minX = Math.min(...cells.map((c) => c.x)), maxX = Math.max(...cells.map((c) => c.x));
-                    const minY = Math.min(...cells.map((c) => c.y)), maxY = Math.max(...cells.map((c) => c.y));
-                    const bw = maxX - minX + 1, bh = maxY - minY + 1;
-                    return (
-                      <Fragment key={idx}>
-                        {cells.map((c, ci) => (
-                          <div key={ci} title={title}
-                            className="placed-item rarity-common cursor-grab active:cursor-grabbing touch-none"
-                            style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%", background: "transparent", borderColor: "#FFC94D" }}
-                            {...handlers} />
-                        ))}
-                        <div className="placed-item-asset"
-                          style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bw * 100) / COLS + "%", height: (bh * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bw, bh) }}>
-                          <ItemIcon def={def} />
-                        </div>
-                      </Fragment>
-                    );
-                  }
+              {/* Independently scrollable Item List */}
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+                {palette.map((d) => {
+                  const selected = paletteDef === d.id;
+                  const rHex = RARITY_BORDER_HEX[d.rarity] || "#8B7BB8";
                   return (
-                    <div key={idx} title={title}
-                      className="placed-item rarity-common cursor-grab active:cursor-grabbing touch-none"
-                      style={{ left: (it.x * 100) / COLS + "%", top: (it.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%", background: "transparent", borderColor: "#FFC94D" }}
-                      {...handlers}>
-                      <ItemIcon def={def} />
-                    </div>
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => { if (justDraggedRef.current) { justDraggedRef.current = false; return; } setPaletteDef(selected ? null : d.id); }}
+                      onPointerDown={(ev) => beginBuilderDrag({ kind: "palette", defId: d.id, fromIdx: -1, rot: rotSteps }, ev)}
+                      onMouseEnter={(ev) => { setTipDef(d); setTipXY({ x: ev.clientX, y: ev.clientY }); }}
+                      onMouseMove={(ev) => setTipXY({ x: ev.clientX, y: ev.clientY })}
+                      onMouseLeave={() => setTipDef((cur) => (cur?.id === d.id ? null : cur))}
+                      style={{ borderColor: selected ? "#FFC94D" : rHex }}
+                      className={`w-full flex items-center gap-2.5 p-1.5 rounded-xl text-left border transition-colors cursor-grab active:cursor-grabbing ${
+                        selected
+                          ? "bg-[#FFC94D]/20 text-[#FFF1CF] ring-1 ring-[#FFC94D]"
+                          : "bg-[#120C29]/90 text-[#FFF1CF] hover:bg-[#2E2452]/90"
+                      }`}
+                    >
+                      <span
+                        className="w-10 h-10 shrink-0 rounded-lg bg-[#1B1338] border flex items-center justify-center p-1 overflow-hidden"
+                        style={{ borderColor: `${rHex}99` }}
+                      >
+                        <ItemIcon def={d} />
+                      </span>
+                      <span className="flex-1 min-w-0">
+                        <span className="flex items-center gap-1.5">
+                          <span className="font-bold text-xs text-[#FFF1CF] truncate">{d.name}</span>
+                          {d.recipeOnly && (
+                            <span className="px-1 py-0.5 rounded bg-[#9B6BFF]/30 border border-[#C4A0FF]/60 text-[#E0CCFF] text-[9px] font-black leading-none shrink-0">
+                              CRAFT
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#CFC6EC] tabular-nums">
+                          <span>{d.w}×{d.h}</span>
+                          <span className="text-[#8B7BB8]">·</span>
+                          <span className="text-[#FFC94D] font-bold">{d.price}g</span>
+                          <span className="text-[#8B7BB8]">·</span>
+                          <span className="capitalize text-[10px]" style={{ color: rHex }}>{d.rarity}</span>
+                        </span>
+                      </span>
+                    </button>
                   );
                 })}
-              </div>
-              <p className="text-xs text-[#CFC6EC] mt-2">
-                {paletteDef ? `Placing: ${defById(paletteDef).name} — drag it onto the grid or click a cell.${rotSteps ? ` Rotated ${rotSteps * 90}°.` : ""}` : "Drag items onto the grid (or pick one, then click a cell). Drag a placed item to move it, click it to delete instantly, right-click to rotate it."}
-              </p>
-              {dragGhost && (
-                <div className="fixed z-[95] pointer-events-none" style={{ left: dragGhost.x, top: dragGhost.y, transform: "translate(-50%,-50%)" }}>
-                  <span className="text-4xl drop-shadow-[0_4px_6px_rgba(0,0,0,0.6)]"><ItemIcon def={defById(dragGhost.defId)} /></span>
-                </div>
-              )}
-              <div className="flex gap-2 mt-3 flex-wrap">
-                <button type="button" onClick={() => { onEquip(active); playSfx("confirm", { volume: 0.4 }); }} disabled={!slot?.items.length || equipped === active}
-                  className="px-4 py-2 rounded-lg btn-primary font-black disabled:opacity-60 text-sm">
-                  {equipped === active ? "★ Equipped" : "Equip this deck"}
-                </button>
-                {slot && (
-                  <button type="button" onClick={() => { onSlotChange(active, null); playSfx("back", { volume: 0.3 }); }}
-                    className="px-3 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-sm font-bold text-[#FFF1CF]">Clear slot</button>
+                {palette.length === 0 && (
+                  <p className="text-xs text-[#CFC6EC] italic text-center py-6">No items match your filter.</p>
                 )}
               </div>
             </div>
+
+            {/* RIGHT COLUMN: Recommended deck cards, larger centered grid, hint, and build summary (scrolls independently) */}
+            <div className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 space-y-3.5">
+              {/* Recommended decks as compact cards */}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-[#FFC94D]">Recommended decks</span>
+                  <span className="text-[11px] text-[#9A8FB5]">Load a starter blueprint</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+                  {PRESET_DECKS.map((preset) => {
+                    const keyDefs = Array.from(new Set(preset.items.map((it) => it.defId)))
+                      .slice(0, 4)
+                      .map((id) => defById(id))
+                      .filter(Boolean);
+                    return (
+                      <div
+                        key={preset.id}
+                        title={preset.desc}
+                        className="rounded-xl bg-[#2E2452]/65 border border-[#8B7BB8]/50 p-2.5 flex flex-col gap-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-bold text-xs text-[#FFF1CF] truncate">{preset.name}</span>
+                          <span className="text-[11px] font-black text-[#FFC94D] tabular-nums shrink-0">~{deckCost(preset.items)}g</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1">
+                            {keyDefs.map((kd) => (
+                              <span key={kd.id} title={kd.name} className="w-6 h-6 rounded bg-[#120C29] border border-[#8B7BB8]/45 flex items-center justify-center p-0.5 overflow-hidden">
+                                <ItemIcon def={kd} />
+                              </span>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => requestLoadPreset(preset.id)}
+                            className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8]/80 hover:bg-[#9B6BFF] hover:border-[#FFC94D] text-[11px] font-black text-[#FFF1CF] transition-colors cursor-pointer shrink-0"
+                          >
+                            Load
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Inline confirmation banner before overwriting a non-empty deck */}
+                {confirmPreset && (
+                  <div role="alert" className="mt-2 rounded-xl bg-[#FF6B81]/15 border border-[#FF7EB6]/70 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-semibold text-[#FFF1CF]">
+                      Overwrite <b className="text-[#FFC94D]">{slot?.name?.trim() || `Deck ${active + 1}`}</b> ({items.length} items) with <b className="text-[#4DE8D8]">{confirmPreset.name}</b>?
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => loadPresetImmediate(confirmPreset.id)}
+                        className="px-3 py-1 rounded-lg btn-primary text-xs font-black cursor-pointer"
+                      >
+                        Overwrite
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmPresetId(null)}
+                        className="px-2.5 py-1 rounded-lg bg-[#2E2452] border border-[#8B7BB8] text-xs font-bold text-[#FFF1CF] hover:bg-[#3D3170] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Deck name + centered larger Backpack Grid */}
+              <div className="rounded-xl bg-[#120C29]/80 border border-[#8B7BB8]/45 p-3.5">
+                <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
+                  <input
+                    value={slot?.name ?? ""}
+                    placeholder={`Deck ${active + 1} name`}
+                    aria-label="Deck name"
+                    onChange={(e) => onSlotChange(active, slot ? { ...slot, name: e.target.value } : { name: e.target.value, items: [] })}
+                    className="bg-[#1B1338] border border-[#8B7BB8]/75 focus:border-[#FFC94D] rounded-lg px-3 py-1.5 w-52 font-bold text-sm text-[#FFF1CF] placeholder:text-[#9A8FB5] focus:outline-none"
+                  />
+                  <div className="flex items-center gap-2 text-xs font-bold">
+                    <span className="px-2 py-0.5 rounded-md bg-[#2E2452] border border-[#8B7BB8]/50 text-[#D8CFF2] tabular-nums">
+                      {items.length} item{items.length === 1 ? "" : "s"}
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#2E2452] border border-[#FFC94D]/50 text-[#FFC94D] tabular-nums">
+                      <GameIcon name="coins" className="w-3 h-3" />
+                      ~{totalGold}g
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  ref={gridRef}
+                  className="bp-grid deck-bp-grid w-full max-w-[490px] mx-auto"
+                  onMouseLeave={() => setHoverCell(null)}
+                >
+                  {Array.from({ length: ROWS * COLS }, (_, i) => {
+                    const x = i % COLS, y = Math.floor(i / COLS), k = `${x},${y}`;
+                    const pStatus = previewCells.get(k);
+                    const cellPreviewCls = pStatus === true ? " valid" : pStatus === false ? " invalid" : "";
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        aria-label={`Cell ${x + 1},${y + 1}`}
+                        onMouseEnter={() => setHoverCell({ x, y })}
+                        onClick={() => placeAt(x, y)}
+                        className={`bp-cell w-full h-full cursor-pointer${cellPreviewCls}`}
+                      />
+                    );
+                  })}
+
+                  {items.map((it, idx) => {
+                    const def = defById(it.defId);
+                    const { w, h } = dimsOf(def, it.rot);
+                    const isBeingDragged = dragGhost?.fromIdx === idx;
+                    const handlers = {
+                      onPointerDown: (ev: ReactPointerEvent) => beginBuilderDrag({ kind: "move", defId: it.defId, fromIdx: idx, rot: it.rot }, ev),
+                      onClick: (ev: ReactMouseEvent) => { ev.stopPropagation(); if (justDraggedRef.current) { justDraggedRef.current = false; return; } removeAt(idx); },
+                      onContextMenu: (ev: ReactMouseEvent) => { ev.preventDefault(); rotateItemAt(idx); },
+                      onMouseEnter: (ev: ReactMouseEvent) => { setTipDef(def); setTipXY({ x: ev.clientX, y: ev.clientY }); },
+                      onMouseMove: (ev: ReactMouseEvent) => setTipXY({ x: ev.clientX, y: ev.clientY }),
+                      onMouseLeave: () => setTipDef((cur) => (cur?.id === def.id ? null : cur)),
+                    };
+                    const title = `${def.name} — drag to move, click to remove, right-click to rotate`;
+                    if (def.mask) {
+                      const cells = cellsOf({ defId: it.defId, x: it.x, y: it.y, rot: it.rot });
+                      const minX = Math.min(...cells.map((c) => c.x)), maxX = Math.max(...cells.map((c) => c.x));
+                      const minY = Math.min(...cells.map((c) => c.y)), maxY = Math.max(...cells.map((c) => c.y));
+                      const bw = maxX - minX + 1, bh = maxY - minY + 1;
+                      return (
+                        <Fragment key={idx}>
+                          {cells.map((c, ci) => (
+                            <div
+                              key={ci}
+                              title={title}
+                              className={`placed-item prep-placed-item rarity-${def.rarity} cursor-grab active:cursor-grabbing touch-none ${isBeingDragged ? "opacity-35" : ""}`}
+                              style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%" }}
+                              {...handlers}
+                            />
+                          ))}
+                          <div
+                            className={`placed-item-asset ${isBeingDragged ? "opacity-35" : ""}`}
+                            style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bw * 100) / COLS + "%", height: (bh * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bw, bh) }}
+                          >
+                            <ItemIcon def={def} />
+                          </div>
+                        </Fragment>
+                      );
+                    }
+                    return (
+                      <div
+                        key={idx}
+                        title={title}
+                        className={`placed-item prep-placed-item rarity-${def.rarity} cursor-grab active:cursor-grabbing touch-none ${isBeingDragged ? "opacity-35" : ""}`}
+                        style={{ left: (it.x * 100) / COLS + "%", top: (it.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%" }}
+                        {...handlers}
+                      >
+                        {(w > 1 || h > 1) && (
+                          <span className="item-slot-grid" style={{ "--iw": w, "--ih": h } as CSSProperties} aria-hidden="true" />
+                        )}
+                        <ItemIcon def={def} />
+                      </div>
+                    );
+                  })}
+
+                  {/* Grid-snapped drag/place ghost (green when valid, red when invalid) */}
+                  {activePreview && (() => {
+                    const gdef = defById(activePreview.defId);
+                    const gdims = dimsOf(gdef, activePreview.rot);
+                    const ghostCls = `snap-ghost ${previewValid ? "snap-ghost-valid" : "snap-ghost-invalid"}`;
+                    if (gdef.mask) {
+                      const cells = maskOf(gdef, activePreview.rot).map(([dx, dy]) => ({ x: activePreview.cell.x + dx, y: activePreview.cell.y + dy }));
+                      const minX = Math.min(...cells.map((c) => c.x)), maxX = Math.max(...cells.map((c) => c.x));
+                      const minY = Math.min(...cells.map((c) => c.y)), maxY = Math.max(...cells.map((c) => c.y));
+                      const bw = maxX - minX + 1, bh = maxY - minY + 1;
+                      return (
+                        <div
+                          className={ghostCls}
+                          style={{ left: (minX * 100) / COLS + "%", top: (minY * 100) / ROWS + "%", width: (bw * 100) / COLS + "%", height: (bh * 100) / ROWS + "%", ...footprintMaskStyle(cells, minX, minY, bw, bh) }}
+                          aria-hidden="true"
+                        >
+                          <ItemIcon def={gdef} />
+                        </div>
+                      );
+                    }
+                    return (
+                      <div
+                        className={ghostCls}
+                        style={{ left: (activePreview.cell.x * 100) / COLS + "%", top: (activePreview.cell.y * 100) / ROWS + "%", width: (gdims.w * 100) / COLS + "%", height: (gdims.h * 100) / ROWS + "%" }}
+                        aria-hidden="true"
+                      >
+                        <ItemIcon def={gdef} />
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                <p className="text-[11px] text-[#CFC6EC]/90 text-center mt-2">
+                  {paletteDef
+                    ? `Placing ${defById(paletteDef).name} (${rotSteps * 90}°) — click a cell to place, R to rotate, click again to cancel.`
+                    : "Drag to place. Click an item to remove. Right-click to rotate."}
+                </p>
+              </div>
+
+              {/* Build summary: synergies as chips, estimated DPS, Block */}
+              <PrepBuildSummary placed={placedView} />
+            </div>
           </div>
+
+          {/* STICKY FOOTER (always visible at 1366x768 & 1920x1080) */}
+          <footer className="shrink-0 px-5 py-3 border-t border-[#8B7BB8]/35 bg-[#150E2E]/95 flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2 text-xs text-[#CFC6EC]">
+              <span className="font-bold text-[#FFF1CF]">{slot?.name?.trim() || "Empty slot"}</span>
+              <span className="text-[#8B7BB8]">·</span>
+              <span className="tabular-nums">{items.length} item{items.length === 1 ? "" : "s"}</span>
+              <span className="text-[#8B7BB8]">·</span>
+              <span className="text-[#FFC94D] font-bold tabular-nums">~{totalGold}g</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {slot && (
+                <button
+                  type="button"
+                  onClick={() => { onSlotChange(active, null); setConfirmPresetId(null); playSfx("back", { volume: 0.3 }); }}
+                  className="px-3.5 py-2 rounded-xl bg-[#2E2452] border border-[#8B7BB8]/75 hover:bg-[#3D3170] hover:border-[#FF7EB6] text-xs sm:text-sm font-bold text-[#FFF1CF] transition-colors cursor-pointer"
+                >
+                  Clear slot
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => { onEquip(active); playSfx("confirm", { volume: 0.4 }); }}
+                disabled={!slot?.items.length || equipped === active}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl btn-primary font-black text-xs sm:text-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {equipped === active && (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                  </svg>
+                )}
+                <span>{equipped === active ? "Equipped" : "Equip this deck"}</span>
+              </button>
+            </div>
+          </footer>
+
+          {/* Floating cursor ghost when dragging outside the grid */}
+          {dragGhost && !dragGhost.cell && (
+            <div className="fixed z-[115] pointer-events-none" style={{ left: dragGhost.x, top: dragGhost.y, transform: "translate(-50%,-50%)" }}>
+              <span className="w-12 h-12 rounded-xl bg-[#2E2452]/90 border-2 border-[#FFC94D] flex items-center justify-center p-1.5 shadow-xl">
+                <ItemIcon def={defById(dragGhost.defId)} />
+              </span>
+            </div>
+          )}
+
+          {/* Hover tooltip with full item stats */}
+          {tipDef && !dragGhost && (() => {
+            const pos = clampTooltipPos(tipXY.x, tipXY.y);
+            const fpCells = maskOf(tipDef, 0);
+            const fpDims = dimsOf(tipDef, 0);
+            const filled = new Set(fpCells.map(([x, y]) => `${x},${y}`));
+            return (
+              <div className="item-tooltip deck-item-tooltip" aria-hidden="true" style={{ left: pos.left, top: pos.top }}>
+                <div className="flex items-center gap-2">
+                  <span className="w-9 h-9 rounded-lg bg-[#120C29] border border-[#8B7BB8]/50 flex items-center justify-center p-1 shrink-0">
+                    <ItemIcon def={tipDef} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-black leading-tight text-[#FFF1CF]">{tipDef.name}</p>
+                    <p className="text-[11px] text-[#D8CFF2]">{metaLine(tipDef)} · {tipDef.w}×{tipDef.h} · {tipDef.rarity}</p>
+                  </div>
+                </div>
+                <div className="mt-1.5" aria-hidden="true">
+                  <div style={{ display: "grid", gridTemplateColumns: `repeat(${fpDims.w}, 12px)`, gap: 2 }}>
+                    {Array.from({ length: fpDims.w * fpDims.h }, (_, i) => {
+                      const fx = i % fpDims.w, fy = Math.floor(i / fpDims.w);
+                      return <span key={i} style={{ width: 12, height: 12, borderRadius: 2 }} className={filled.has(`${fx},${fy}`) ? "bg-[#FFC94D] border border-[#241B35]" : "bg-white/10 border border-white/25"} />;
+                    })}
+                  </div>
+                </div>
+                <p className="text-xs mt-1.5 leading-snug text-[#FFF1CF]/95">{tipDef.desc}</p>
+                {tipDef.type === "weapon" && (
+                  <p className="text-[#FFC94D] text-xs font-semibold mt-1">{weaponStatLine(tipDef)}</p>
+                )}
+                <p className="text-xs text-[#D8CFF2] mt-1">
+                  Buy {tipDef.price}g · Sell {sellPriceOf(tipDef)}g{tipDef.sockets ? ` · ${tipDef.sockets} socket(s)` : ""}
+                </p>
+              </div>
+            );
+          })()}
         </div>
       </div>
     </>
@@ -2674,17 +3107,19 @@ export default function App() {
         </div>
       </main>
       <footer className="text-center text-[#9A8FB5] text-xs pb-6 px-4">Isekai Inventory — Pocket-Sekai Auto Battles. Inspired by Backpack Battles-style auto-battlers. Not affiliated with Playsaurus/PlayWithFurcifer.</footer>
-      {settingsOpen && (
-        <SettingsPanel volumes={soundVolumes} muted={soundMuted} profile={auth.profile} email={auth.email}
-          onVolume={changeVolume} onToggleMute={toggleSound}
-          onLogin={() => setAuthOpen(true)} onLogout={() => void signOut()}
-          onClose={() => setSettingsOpen(false)} />
-      )}
-      {authOpen && (
-        <AuthPanel profile={auth.profile} email={auth.email} reason={authReason}
-          onClose={closeAuth}
-          onSignedIn={() => { closeAuth(); }} />
-      )}
+      <Suspense fallback={null}>
+        {settingsOpen && (
+          <SettingsPanel volumes={soundVolumes} muted={soundMuted} profile={auth.profile} email={auth.email}
+            onVolume={changeVolume} onToggleMute={toggleSound}
+            onLogin={() => setAuthOpen(true)} onLogout={() => void signOut()}
+            onClose={() => setSettingsOpen(false)} />
+        )}
+        {authOpen && (
+          <AuthPanel profile={auth.profile} email={auth.email} reason={authReason}
+            onClose={closeAuth}
+            onSignedIn={() => { closeAuth(); }} />
+        )}
+      </Suspense>
     </div>
     );
   }
@@ -2695,9 +3130,9 @@ export default function App() {
     const sekaiProgressPct = rankProgressPct(sekaiPower);
     return (
       <div className="relative min-h-[100dvh] overflow-x-hidden overflow-y-auto bg-[#17102E] text-[#F6ECD4] flex flex-col">
-        <MenuHutBackground />
+        {menuPhoto !== "ok" && <MenuHutBackground />}
         {menuPhoto !== "error" && (
-          <img src="/assets/menu-hut.png" alt="" aria-hidden="true"
+          <img src="/assets/menu-hut.webp" alt="" aria-hidden="true" fetchPriority="high" decoding="async"
             className="absolute inset-0 w-full h-full object-cover transition-opacity duration-500"
             style={{ opacity: menuPhoto === "ok" ? 1 : 0 }}
             onLoad={() => setMenuPhoto("ok")} onError={() => setMenuPhoto("error")} />
@@ -2758,7 +3193,7 @@ export default function App() {
           {/* logo block */}
           <div className="relative text-center shrink-0">
             <h1>
-              <img src="/assets/logo.png" alt="Isekai Inventory" className="menu-logo-img mx-auto drop-shadow-[0_12px_28px_rgba(0,0,0,0.65)]" />
+              <img src="/assets/logo.webp" alt="Isekai Inventory" fetchPriority="high" decoding="async" className="menu-logo-img mx-auto drop-shadow-[0_12px_28px_rgba(0,0,0,0.65)]" />
             </h1>
           </div>
 
@@ -2929,36 +3364,38 @@ export default function App() {
             onLeave={leaveLive} onClose={() => setLivePanelOpen(false)} />
         )}
 
-        {arenaPanelOpen && (
-          <LiveArenaPanel arenaUi={arenaUi} transportKind={arenaTransportKind} playerName={liveDisplayName}
-            prepSeconds={arenaPrepChoice} onPrepSecondsChange={changeArenaPrep}
-            onCreate={(code, name, prep) => void startArenaRoom(code, "host", name, prep)}
-            onJoin={(code, name) => void startArenaRoom(code, "guest", name)}
-            onStart={startArenaMatch} onLock={lockArenaBuild}
-            onRematch={() => { const s = arenaSessionRef.current; if (!s) return; const m = s.requestRematch(); if (m) arenaTransportRef.current?.send(m); setArenaUi({ ...s.state }); syncArenaRef.current(s.state); }}
-            onLeave={leaveArena} onClose={() => setArenaPanelOpen(false)} />
-        )}
+        <Suspense fallback={null}>
+          {arenaPanelOpen && (
+            <LiveArenaPanel arenaUi={arenaUi} transportKind={arenaTransportKind} playerName={liveDisplayName}
+              prepSeconds={arenaPrepChoice} onPrepSecondsChange={changeArenaPrep}
+              onCreate={(code, name, prep) => void startArenaRoom(code, "host", name, prep)}
+              onJoin={(code, name) => void startArenaRoom(code, "guest", name)}
+              onStart={startArenaMatch} onLock={lockArenaBuild}
+              onRematch={() => { const s = arenaSessionRef.current; if (!s) return; const m = s.requestRematch(); if (m) arenaTransportRef.current?.send(m); setArenaUi({ ...s.state }); syncArenaRef.current(s.state); }}
+              onLeave={leaveArena} onClose={() => setArenaPanelOpen(false)} />
+          )}
 
-        {settingsOpen && (
-          <SettingsPanel volumes={soundVolumes} muted={soundMuted} profile={auth.profile} email={auth.email}
-            onVolume={changeVolume} onToggleMute={toggleSound}
-            onLogin={() => setAuthOpen(true)} onLogout={() => void signOut()}
-            onClose={() => setSettingsOpen(false)} />
-        )}
-        {charSelectOpen && (
-          <CharacterSelectPanel selectedId={selectedCharId} onSelect={chooseCharacter} onClose={() => setCharSelectOpen(false)} />
-        )}
-        {authOpen && (
-          <AuthPanel profile={auth.profile} email={auth.email} reason={authReason}
-            onClose={closeAuth}
-            onSignedIn={() => { closeAuth(); }} />
-        )}
-        {leaderboardOpen && (
-          <LeaderboardPanel rows={leaderboardRows} loading={leaderboardLoading} myId={auth.userId}
-            myPlace={myLeaderboardPlace > 0 ? myLeaderboardPlace : null} error={leaderboardError}
-            onLogin={supabaseConfigured && !auth.userId ? () => { setLeaderboardOpen(false); openAuth("Log in to track your rank & climb the leaderboard."); } : undefined}
-            onRefresh={() => void loadLeaderboard()} onClose={() => setLeaderboardOpen(false)} />
-        )}
+          {settingsOpen && (
+            <SettingsPanel volumes={soundVolumes} muted={soundMuted} profile={auth.profile} email={auth.email}
+              onVolume={changeVolume} onToggleMute={toggleSound}
+              onLogin={() => setAuthOpen(true)} onLogout={() => void signOut()}
+              onClose={() => setSettingsOpen(false)} />
+          )}
+          {charSelectOpen && (
+            <CharacterSelectPanel selectedId={selectedCharId} onSelect={chooseCharacter} onClose={() => setCharSelectOpen(false)} />
+          )}
+          {authOpen && (
+            <AuthPanel profile={auth.profile} email={auth.email} reason={authReason}
+              onClose={closeAuth}
+              onSignedIn={() => { closeAuth(); }} />
+          )}
+          {leaderboardOpen && (
+            <LeaderboardPanel rows={leaderboardRows} loading={leaderboardLoading} myId={auth.userId}
+              myPlace={myLeaderboardPlace > 0 ? myLeaderboardPlace : null} error={leaderboardError}
+              onLogin={supabaseConfigured && !auth.userId ? () => { setLeaderboardOpen(false); openAuth("Log in to track your rank & climb the leaderboard."); } : undefined}
+              onRefresh={() => void loadLeaderboard()} onClose={() => setLeaderboardOpen(false)} />
+          )}
+        </Suspense>
 
         {guideDrawer}
       </div>
@@ -3950,33 +4387,35 @@ export default function App() {
           onLeave={leaveLive} onClose={() => setLivePanelOpen(false)} />
       )}
 
-      {arenaPanelOpen && (
-        <LiveArenaPanel arenaUi={arenaUi} transportKind={arenaTransportKind} playerName={liveDisplayName}
-          prepSeconds={arenaPrepChoice} onPrepSecondsChange={changeArenaPrep}
-          onCreate={(code, name, prep) => void startArenaRoom(code, "host", name, prep)}
-          onJoin={(code, name) => void startArenaRoom(code, "guest", name)}
-          onStart={startArenaMatch} onLock={lockArenaBuild}
-          onRematch={() => { const s = arenaSessionRef.current; if (!s) return; const m = s.requestRematch(); if (m) arenaTransportRef.current?.send(m); setArenaUi({ ...s.state }); syncArenaRef.current(s.state); }}
-          onLeave={leaveArena} onClose={() => setArenaPanelOpen(false)} />
-      )}
+      <Suspense fallback={null}>
+        {arenaPanelOpen && (
+          <LiveArenaPanel arenaUi={arenaUi} transportKind={arenaTransportKind} playerName={liveDisplayName}
+            prepSeconds={arenaPrepChoice} onPrepSecondsChange={changeArenaPrep}
+            onCreate={(code, name, prep) => void startArenaRoom(code, "host", name, prep)}
+            onJoin={(code, name) => void startArenaRoom(code, "guest", name)}
+            onStart={startArenaMatch} onLock={lockArenaBuild}
+            onRematch={() => { const s = arenaSessionRef.current; if (!s) return; const m = s.requestRematch(); if (m) arenaTransportRef.current?.send(m); setArenaUi({ ...s.state }); syncArenaRef.current(s.state); }}
+            onLeave={leaveArena} onClose={() => setArenaPanelOpen(false)} />
+        )}
 
-      {settingsOpen && (
-        <SettingsPanel volumes={soundVolumes} muted={soundMuted} profile={auth.profile} email={auth.email}
-          onVolume={changeVolume} onToggleMute={toggleSound}
-          onLogin={() => setAuthOpen(true)} onLogout={() => void signOut()}
-          onClose={() => setSettingsOpen(false)} />
-      )}
-      {authOpen && (
-        <AuthPanel profile={auth.profile} email={auth.email} reason={authReason}
-          onClose={closeAuth}
-          onSignedIn={() => { closeAuth(); }} />
-      )}
-      {leaderboardOpen && (
-        <LeaderboardPanel rows={leaderboardRows} loading={leaderboardLoading} myId={auth.userId}
-          myPlace={myLeaderboardPlace > 0 ? myLeaderboardPlace : null} error={leaderboardError}
-          onLogin={supabaseConfigured && !auth.userId ? () => { setLeaderboardOpen(false); openAuth("Log in to track your rank & climb the leaderboard."); } : undefined}
-          onRefresh={() => void loadLeaderboard()} onClose={() => setLeaderboardOpen(false)} />
-      )}
+        {settingsOpen && (
+          <SettingsPanel volumes={soundVolumes} muted={soundMuted} profile={auth.profile} email={auth.email}
+            onVolume={changeVolume} onToggleMute={toggleSound}
+            onLogin={() => setAuthOpen(true)} onLogout={() => void signOut()}
+            onClose={() => setSettingsOpen(false)} />
+        )}
+        {authOpen && (
+          <AuthPanel profile={auth.profile} email={auth.email} reason={authReason}
+            onClose={closeAuth}
+            onSignedIn={() => { closeAuth(); }} />
+        )}
+        {leaderboardOpen && (
+          <LeaderboardPanel rows={leaderboardRows} loading={leaderboardLoading} myId={auth.userId}
+            myPlace={myLeaderboardPlace > 0 ? myLeaderboardPlace : null} error={leaderboardError}
+            onLogin={supabaseConfigured && !auth.userId ? () => { setLeaderboardOpen(false); openAuth("Log in to track your rank & climb the leaderboard."); } : undefined}
+            onRefresh={() => void loadLeaderboard()} onClose={() => setLeaderboardOpen(false)} />
+        )}
+      </Suspense>
 
       {mode === "arena" && arenaUi?.phase === "match-end" && (
         <>
