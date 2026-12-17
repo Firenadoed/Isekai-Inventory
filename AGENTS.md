@@ -10,7 +10,7 @@
 ## No emojis
 
 - **Emojis are banned** in product code, UI text, and game text (enforced by ESLint `no-restricted-syntax` for pictograph characters — see `eslint.config.js`).
-- For visuals, use **inline SVG icons**, **existing repo assets**, or **download proper assets** instead: record the licence in the asset folder's `README-license.txt`, keep source archives uncommitted (gitignored `*.zip`), and follow the item-icon spec in `FALLBACK_ITEMS.md` (128px longest side, real transparency, pixel-art style) for item art.
+- For visuals, use **inline SVG icons**, **existing repo assets**, or **download proper assets** instead: record the licence in the asset folder's `README-license.txt`, keep source archives uncommitted (gitignored `*.zip`), and follow the item-icon spec in `docs/FALLBACK_ITEMS.md` (128px longest side, real transparency, pixel-art style) for item art.
 - Typographic symbols are fine (`★ ✓ ✕ → × ·`); pre-existing monochrome dingbats in battle logs (`⚡ ☠ ❄ ✨`) are grandfathered shorthand — do not add new ones, and never add color emojis.
 
 ## Codebase conventions
