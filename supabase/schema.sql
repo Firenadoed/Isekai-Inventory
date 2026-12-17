@@ -168,6 +168,174 @@ create trigger on_auth_user_created
 
 revoke all on function public.handle_new_user() from public, anon, authenticated;
 
+-- Prevent clients from directly editing rating/wins/losses on public.profiles.
+-- Only the server-side Elo RPCs set the transaction-local GUC below.
+create or replace function public.protect_profile_stats()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if current_setting('app.allow_profile_stats_write', true) is distinct from '1' then
+    if tg_op = 'INSERT' then
+      new.rating := 1000;
+      new.wins := 0;
+      new.losses := 0;
+    else
+      new.rating := old.rating;
+      new.wins := old.wins;
+      new.losses := old.losses;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_protect_profile_stats on public.profiles;
+create trigger trg_protect_profile_stats
+  before insert or update on public.profiles
+  for each row execute function public.protect_profile_stats();
+
+-- Server-side Elo RPC for Live 1v1 (SECURITY INVOKER: respects RLS, no SECURITY DEFINER exposure).
+create or replace function public.record_live_1v1_result(
+  p_opp_id uuid,
+  p_my_name text,
+  p_opp_name text,
+  p_outcome text
+)
+returns public.profiles
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_me public.profiles;
+  v_opp_rating numeric := 1000;
+  v_score numeric;
+  v_delta int;
+  v_next public.profiles;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+  if p_outcome not in ('win', 'loss', 'draw') then
+    raise exception 'Invalid outcome';
+  end if;
+
+  select * into v_me from public.profiles where id = v_uid;
+  if not found then
+    insert into public.profiles (id, display_name)
+    values (v_uid, left(coalesce(nullif(trim(p_my_name), ''), 'Wanderer'), 24))
+    on conflict (id) do nothing;
+    select * into v_me from public.profiles where id = v_uid;
+  end if;
+
+  -- Cooldown guard against duplicate submissions / rating spam.
+  if (v_me.wins + v_me.losses) > 0 and v_me.updated_at > now() - interval '20 seconds' then
+    return v_me;
+  end if;
+
+  if p_opp_id is not null and p_opp_id <> v_uid then
+    select coalesce(rating, 1000)::numeric into v_opp_rating
+    from public.profiles where id = p_opp_id;
+    if not found then v_opp_rating := 1000; end if;
+  end if;
+
+  v_score := case p_outcome when 'win' then 1.0 when 'draw' then 0.5 else 0.0 end;
+  v_delta := round(32.0 * (v_score - (1.0 / (1.0 + power(10.0, (v_opp_rating - v_me.rating) / 400.0)))))::int;
+
+  perform set_config('app.allow_profile_stats_write', '1', true);
+  update public.profiles
+  set
+    rating = greatest(100, rating + v_delta),
+    wins = wins + case when p_outcome = 'win' then 1 else 0 end,
+    losses = losses + case when p_outcome = 'loss' then 1 else 0 end,
+    updated_at = now()
+  where id = v_uid
+  returning * into v_next;
+
+  insert into public.matches (player_name, opponent_name, opponent_owner, player_id, opponent_id, result, mode)
+  values (
+    left(coalesce(p_my_name, 'Wanderer'), 64),
+    left(coalesce(p_opp_name, 'Opponent'), 64),
+    p_opp_id::text,
+    v_uid,
+    p_opp_id,
+    case when p_outcome = 'draw' then 'loss' else p_outcome end,
+    'live1v1'
+  );
+
+  return v_next;
+end;
+$$;
+
+-- Server-side Elo RPC for Arena Brawl (placement-scored vs opponents' average rating).
+create or replace function public.record_arena_result(
+  p_place int,
+  p_player_count int,
+  p_opp_ids uuid[]
+)
+returns public.profiles
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_me public.profiles;
+  v_n int;
+  v_place int;
+  v_avg_opp numeric := 1000;
+  v_score numeric;
+  v_delta int;
+  v_next public.profiles;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+  v_n := greatest(2, least(8, coalesce(p_player_count, 2)));
+  v_place := greatest(1, least(v_n, coalesce(p_place, v_n)));
+
+  select * into v_me from public.profiles where id = v_uid;
+  if not found then
+    insert into public.profiles (id, display_name) values (v_uid, 'Wanderer')
+    on conflict (id) do nothing;
+    select * into v_me from public.profiles where id = v_uid;
+  end if;
+
+  if (v_me.wins + v_me.losses) > 0 and v_me.updated_at > now() - interval '20 seconds' then
+    return v_me;
+  end if;
+
+  if p_opp_ids is not null and array_length(p_opp_ids, 1) > 0 then
+    select coalesce(avg(rating), 1000)::numeric into v_avg_opp
+    from public.profiles
+    where id = any(p_opp_ids) and id <> v_uid;
+  end if;
+
+  v_score := (v_n - v_place)::numeric / (v_n - 1)::numeric;
+  v_delta := round(32.0 * (v_score - (1.0 / (1.0 + power(10.0, (v_avg_opp - v_me.rating) / 400.0)))))::int;
+
+  perform set_config('app.allow_profile_stats_write', '1', true);
+  update public.profiles
+  set
+    rating = greatest(100, rating + v_delta),
+    wins = wins + case when v_place = 1 then 1 else 0 end,
+    losses = losses + case when v_place > 1 then 1 else 0 end,
+    updated_at = now()
+  where id = v_uid
+  returning * into v_next;
+
+  return v_next;
+end;
+$$;
+
+revoke all on function public.record_live_1v1_result(uuid, text, text, text) from public, anon;
+grant execute on function public.record_live_1v1_result(uuid, text, text, text) to authenticated;
+revoke all on function public.record_arena_result(int, int, uuid[]) from public, anon;
+grant execute on function public.record_arena_result(int, int, uuid[]) to authenticated;
+
 -- Ranked match identity columns (auth user ids; nullable for guest ghosts).
 alter table public.matches add column if not exists player_id   uuid;
 alter table public.matches add column if not exists opponent_id uuid;
