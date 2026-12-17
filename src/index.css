@@ -54,6 +54,10 @@ body {
   background: radial-gradient(1200px 600px at 50% -10%, #3B2A6B 0%, #17102E 55%);
   color: #FFF1CF;
   font-family: system-ui, "Segoe UI", Arial, sans-serif;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 /* Rarity colours (COLOR_SCHEME.md §4) */
@@ -131,7 +135,9 @@ body {
   position: absolute; left: 0; right: 0; bottom: 1px; z-index: 4;
 }
 .socket-chip {
-  font-size: .62rem; line-height: 1; padding: 1px 3px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 24px; min-height: 24px;
+  font-size: .6875rem; line-height: 1; padding: 2px 5px; border-radius: 999px;
   background: #17102ecc; color: #4de8d8; border: 1px solid #57b8ff; cursor: pointer;
 }
 .socket-chip:hover { background: #ff5277; color: #fff; }
@@ -555,7 +561,7 @@ body {
   background: linear-gradient(180deg, #8a4a5a, #6e3747); color: #FFD7DE; opacity: .9;
 }
 .shop-info-i {
-  position: absolute; right: 8px; bottom: 8px; width: 20px; height: 20px;
+  position: absolute; right: 8px; bottom: 8px; width: 24px; height: 24px;
   border: 1.5px solid #CFC6EC; border-radius: 999px; color: #CFC6EC;
   font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center;
 }
@@ -568,7 +574,9 @@ body {
 .recipes-drawer {
   position: fixed; top: 0; right: 0; height: 100dvh; width: min(360px, 92vw); z-index: 70;
   background: #241B35; border-left: 3px solid #FFC94D; box-shadow: -16px 0 32px #000a;
-  overflow-y: auto; padding: 16px; animation: drawerIn .22s ease-out;
+  overflow-y: auto;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) 16px;
+  animation: drawerIn .22s ease-out;
 }
 @keyframes drawerIn { from { transform: translateX(36px); opacity: 0; } to { transform: none; opacity: 1; } }
 .prep-scene .bp-cell { background: rgba(23,16,46,.55); border: 1.5px solid rgba(255,241,207,.65); }
@@ -601,7 +609,7 @@ body {
   background: linear-gradient(180deg, #8a4a5a, #6e3747); color: #FFD7DE; opacity: .9;
 }
 .shop-info-i {
-  position: absolute; right: 8px; bottom: 8px; width: 20px; height: 20px;
+  position: absolute; right: 8px; bottom: 8px; width: 24px; height: 24px;
   border: 1.5px solid #CFC6EC; border-radius: 999px; color: #CFC6EC;
   font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center;
 }
@@ -668,7 +676,7 @@ body {
 }
 .prep-bp-grid {
   width: 100%;
-  max-width: clamp(414px, 50dvh, 522px);
+  max-width: min(100%, clamp(320px, 50dvh, 522px));
 }
 .prep-scene .bp-cell {
   position: relative;
@@ -1012,8 +1020,14 @@ body {
 }
 .stash-slots-row {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 5px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+@media (min-width: 640px) {
+  .stash-slots-row {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 5px;
+  }
 }
 .stash-slot {
   height: 68px;
@@ -1172,8 +1186,8 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.35rem;
-  height: 2.35rem;
+  width: 2.75rem;
+  height: 2.75rem;
   border-radius: 0.55rem;
   background: var(--twilight-glass);
   -webkit-backdrop-filter: blur(10px);
@@ -1459,7 +1473,8 @@ body {
 }
 .menu-char-change-btn {
   width: 100%;
-  padding: 0.25rem 0.5rem;
+  min-height: 28px;
+  padding: 0.3rem 0.5rem;
   border-radius: 0.4rem;
   background: rgba(34, 30, 66, 0.78);
   border: 1px solid var(--twilight-gold-border);
@@ -1546,7 +1561,40 @@ body {
   background: linear-gradient(to top, rgba(10, 12, 26, 0.86) 0%, rgba(10, 12, 26, 0.48) 52%, transparent 100%);
 }
 @media (prefers-reduced-motion: reduce) {
-  .menu-banner, .firefly, .craft-dot-ready, .battle-link-active line, .synergy-line, .prep-placed-item.merge-target-hint { animation: none !important; }
+  .menu-banner, .firefly, .craft-dot-ready, .battle-link-active line, .synergy-line, .prep-placed-item.merge-target-hint, .arena-modal-backdrop, .arena-modal-panel { animation: none !important; transition: none !important; }
+}
+
+/* Arena Brawl modal entrance (respects prefers-reduced-motion above) */
+.arena-modal-backdrop {
+  animation: arenaFadeIn 160ms ease-out;
+}
+.arena-modal-panel {
+  animation: arenaModalIn 180ms cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+@keyframes arenaFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes arenaModalIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (pointer: coarse) {
+  .menu-nav-btn { min-height: 44px; padding-inline: 0.9rem; }
+  .menu-char-change-btn { min-height: 40px; font-size: 0.78rem; }
+  .price-tag-shop { min-height: 36px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .shop-info-i { width: 32px; height: 32px; }
+  .stash-slot { min-height: 76px; }
+}
+@media (hover: none) {
+  .menu-nav-btn:hover,
+  .menu-icon-btn:hover,
+  .stash-slot-filled:hover { transform: none; }
+  .menu-nav-btn:active,
+  .menu-icon-btn:active,
+  .menu-char-change-btn:active,
+  .stash-slot-filled:active { transform: scale(0.97); filter: brightness(1.1); }
 }
 
 /* Three.js particle trail canvas (TrailRenderer.jsx): above the old SVG trail

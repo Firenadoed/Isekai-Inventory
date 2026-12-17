@@ -748,7 +748,7 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
           </div>
 
           <div className="flex flex-wrap gap-4">
-            <div className="w-60 shrink-0">
+            <div className="w-full sm:w-60 shrink-0">
               <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search items…"
                 className="w-full bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-1.5 text-sm mb-1.5" aria-label="Search items" />
               <button type="button" onClick={() => setRotSteps((r) => (r + 1) % 4)}
@@ -2966,10 +2966,10 @@ export default function App() {
   }
 
   return (
-    <div className={(dragPos ? "dragging " : "") + "prep-scene h-[100dvh] overflow-hidden flex flex-col"} onDragStart={(ev) => ev.preventDefault()} onContextMenu={(ev) => { if (held && !inBattle) { ev.preventDefault(); rotateHeld(ev.altKey ? -1 : 1); } }}>
+    <div className={(dragPos ? "dragging " : "") + "prep-scene min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden flex flex-col"} onDragStart={(ev) => ev.preventDefault()} onContextMenu={(ev) => { if (held && !inBattle) { ev.preventDefault(); rotateHeld(ev.altKey ? -1 : 1); } }}>
       {header}
 
-      <main className="grid grid-cols-1 lg:grid-cols-[310px_minmax(460px,1fr)_320px] xl:grid-cols-[340px_minmax(520px,1fr)_360px] lg:[grid-template-rows:minmax(0,1fr)] gap-4 w-full max-w-[1640px] mx-auto px-4 pb-3 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
+      <main className="grid grid-cols-1 lg:grid-cols-[310px_minmax(460px,1fr)_320px] xl:grid-cols-[340px_minmax(520px,1fr)_360px] lg:[grid-template-rows:minmax(0,1fr)] gap-4 w-full max-w-[1640px] mx-auto px-3 sm:px-4 pb-4 lg:pb-3 flex-1 min-h-0 lg:overflow-hidden">
         {/* LEFT: shop column (compact 2-column card layout) */}
         <section className="panel-col min-w-0 min-h-0 flex flex-col overflow-hidden lg:h-full">
           <div className="panel-scroll flex-1 min-h-0 overflow-y-auto pr-1 pt-0.5">
@@ -3051,7 +3051,7 @@ export default function App() {
                     style={{ borderColor: slot.sold ? "#5B4B8A" : (({ common: "#D9D2C3", rare: "#57B8FF", epic: "#A06BFF", legendary: "#FFC94D", godly: "#FF7EB6" })[def.rarity] || "#8B7BB8") }}>
                     {!slot.sold && (
                       <button type="button" onClick={() => toggleReserve(i)} disabled={inBattle} title={slot.reserved ? "Unreserve this item" : "Reserve: keep this item through rerolls and next round"}
-                        className={`absolute top-1 right-1 px-1.5 py-0.5 rounded text-[9px] font-black cursor-pointer disabled:opacity-70 ${slot.reserved ? "bg-[#FFC94D] text-[#241B35]" : "bg-[#17102E]/90 text-[#FFC94D] border border-[#FFC94D]/40 hover:bg-[#2E2452]"}`}>
+                        className={`absolute top-1 right-1 min-h-[24px] px-2 py-0.5 rounded text-[11px] font-black cursor-pointer disabled:opacity-70 ${slot.reserved ? "bg-[#FFC94D] text-[#241B35]" : "bg-[#17102E]/90 text-[#FFC94D] border border-[#FFC94D]/40 hover:bg-[#2E2452]"}`}>
                         {slot.reserved ? "Locked" : "Reserve"}
                       </button>
                     )}
@@ -3086,7 +3086,7 @@ export default function App() {
                     <div className="mt-auto pt-1.5 flex items-center justify-between gap-1">
                       {slot.sold
                         ? <span className="price-tag-shop sold !text-[11px] !px-2 !py-0.5">Sold</span>
-                        : <button type="button" onClick={() => buy(i)} disabled={inBattle || gold < effPrice} className={`price-tag-shop !text-[11px] !px-2 !py-0.5 ${cantAfford ? "cant-afford" : ""}`} title={cantAfford ? `Not enough gold — costs ${effPrice}g, you have ${gold}g` : `Buy for ${effPrice} gold`}>
+                        : <button type="button" onClick={() => buy(i)} disabled={inBattle || gold < effPrice} className={`price-tag-shop min-h-[26px] !text-xs !px-2.5 !py-1 ${cantAfford ? "cant-afford" : ""}`} title={cantAfford ? `Not enough gold — costs ${effPrice}g, you have ${gold}g` : `Buy for ${effPrice} gold`}>
                             {slot.sale && effPrice > 0
                               ? <span>{cantAfford ? "✕ " : ""}<s>{def.price}g</s> {effPrice}g</span>
                               : effPrice === 0 ? "Free" : cantAfford ? `✕ ${effPrice}g` : `${effPrice}g`}
