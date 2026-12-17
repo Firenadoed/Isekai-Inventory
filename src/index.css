@@ -780,6 +780,16 @@ body {
   box-shadow: 0 0 12px rgba(77, 232, 216, 0.75), inset 0 0 10px rgba(77, 232, 216, 0.45);
   z-index: 4;
 }
+.prep-placed-item.merge-target-hint {
+  border-color: #4DE8D8 !important;
+  box-shadow: 0 0 14px rgba(77, 232, 216, 0.9), inset 0 0 12px rgba(77, 232, 216, 0.5);
+  z-index: 6;
+  animation: mergeTwinPulse 1.1s ease-in-out infinite;
+}
+@keyframes mergeTwinPulse {
+  0%, 100% { box-shadow: 0 0 10px rgba(77, 232, 216, 0.75), inset 0 0 8px rgba(77, 232, 216, 0.38); }
+  50% { box-shadow: 0 0 18px rgba(77, 232, 216, 1), inset 0 0 14px rgba(77, 232, 216, 0.65); }
+}
 
 /* Grid-snapped drag ghost preview (green = valid, red = invalid) */
 .snap-ghost {
@@ -1467,7 +1477,7 @@ body {
   background: linear-gradient(to top, rgba(10, 12, 26, 0.86) 0%, rgba(10, 12, 26, 0.48) 52%, transparent 100%);
 }
 @media (prefers-reduced-motion: reduce) {
-  .menu-banner, .firefly, .craft-dot-ready, .battle-link-active line, .synergy-line { animation: none !important; }
+  .menu-banner, .firefly, .craft-dot-ready, .battle-link-active line, .synergy-line, .prep-placed-item.merge-target-hint { animation: none !important; }
 }
 
 /* Three.js particle trail canvas (TrailRenderer.jsx): above the old SVG trail

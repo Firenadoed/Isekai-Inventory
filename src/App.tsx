@@ -21,7 +21,7 @@ import {
   shopOddsForRound, drawShopDefForRound, upgradeShopSlots, rollTradeOffer, tradeChanceForPlaced, RARITY_ORDER,
   weaponStats, placedWeapons, makeShop, makeMonster, randomShopDef, sellPriceOf, playerMaxHpForRound,
   goldForRound, rerollCostForCount, rerollShopSlots, shopHasRerollableSlot, carryReservedShop, priceForSlot, resolveBuyPrice, hasFirstBuyFree, shopEnteredEffects, RUN_MAX_HP, RUN_WIN_HEAL, runLossDamage,
-  RECIPES, canMerge, applyRecipe, readyPlacedRecipes, recipePartnerStatus, startingBackpack, combatantFromPlaced, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
+  RECIPES, canMerge, applyRecipe, readyPlacedRecipes, recipePartnerStatus, selfUpgradeRecipeFor, startingBackpack, combatantFromPlaced, sanitizeLayout, starCellsOf, matchesAffects, isGemDef,
 } from "./game/items.ts";
 import { createBattle, tickBattle, TICK } from "./game/battle.ts";
 import { playSfx, playAttackSwing, playAttackImpact, isSoundMuted, setSoundMuted, getSoundVolumes, setSoundVolumes, initMusic, playCountdownTick } from "./game/sounds.ts";
@@ -1123,10 +1123,38 @@ export default function App() {
   };
   // ---------- Socketing (weapons AND armor/shields with sockets > 0) ----------
   const heldIsGem = held ? isGemDef(defById(held.defId)) : false;
+  const heldSelfRecipe = held ? selfUpgradeRecipeFor(held.defId) : null;
   const weaponAtCell = (x: number, y: number): PlacedItem | undefined =>
     placed.find((p) => (defById(p.defId).sockets ?? 0) > 0 && cellsOf(p).some((c) => c.x === x && c.y === y));
+  const twinAtCell = (x: number, y: number): PlacedItem | undefined =>
+    held && heldSelfRecipe
+      ? placed.find((p) => !isBagDef(defById(p.defId)) && p.defId === held.defId && cellsOf(p).some((c) => c.x === x && c.y === y))
+      : undefined;
   const canSocketInto = (item?: PlacedItem | null): boolean =>
     !!item && heldIsGem && (item.sockets || []).length < (defById(item.defId).sockets ?? 0);
+  // Dragging an item onto its identical twin merges them immediately (2x self-upgrade).
+  const mergeTwinWithHeld = (target: PlacedItem): boolean => {
+    if (!held || !heldSelfRecipe || target.defId !== held.defId) return false;
+    const resDef = defById(heldSelfRecipe.result);
+    if (!resDef) return false;
+    const returnedGems = [...(held.sockets || []), ...(target.sockets || [])].map((g) => ({ uid: uidRef.current++, defId: g, rot: 0 }));
+    const withoutTarget = placed.filter((p) => p.uid !== target.uid);
+    const tryRots = [target.rot, 0, 1, 2, 3];
+    const fitRot = tryRots.find((r) => canPlace(withoutTarget, resDef.id, r, target.x, target.y));
+    const newUid = uidRef.current++;
+    if (fitRot !== undefined) {
+      setPlaced([...withoutTarget, { uid: newUid, defId: resDef.id, x: target.x, y: target.y, rot: fitRot }]);
+      if (returnedGems.length) setStash((prev) => [...prev, ...returnedGems]);
+      setNotice(`Merged 2× ${defById(held.defId).name} → ${resDef.name}!`);
+    } else {
+      setPlaced(withoutTarget);
+      setStash((prev) => [...prev, ...returnedGems, { uid: newUid, defId: resDef.id, rot: 0 }]);
+      setNotice(`Merged 2× ${defById(held.defId).name} → ${resDef.name} (sent to stash — needs ${resDef.w}×${resDef.h}).`);
+    }
+    setHeld(null); setHover(null); setDragOverStash(false); setDragOverTrade(false);
+    playSfx("confirm");
+    return true;
+  };
   // Socket the held gem into a placed weapon (instead of placing it).
   const socketHeldInto = (weaponUid: any): boolean => {
     const target = placed.find((p) => p.uid === weaponUid);
@@ -1180,6 +1208,11 @@ export default function App() {
     if (heldIsGem) {
       const target = weaponAtCell(x, y);
       if (target && canSocketInto(target)) { socketHeldInto(target.uid); return; }
+    }
+    // Dragging/clicking an item onto its identical twin merges 2x -> upgraded item.
+    if (heldSelfRecipe) {
+      const twin = twinAtCell(x, y);
+      if (twin && mergeTwinWithHeld(twin)) return;
     }
     const hdef = defById(held.defId);
     if (isBagDef(hdef)) {
@@ -1261,7 +1294,7 @@ export default function App() {
     const fits = cell && (isBagDef(hdef)
       ? canPlaceBagWithCarried(placed, held.defId, held.rot, cell.x, cell.y, held.carried || [])
       : canPlace(placed, held.defId, held.rot, cell.x, cell.y));
-    if (cell && (fits || (heldIsGem && canSocketInto(weaponAtCell(cell.x, cell.y))))) tryPlaceAt(cell.x, cell.y);
+    if (cell && (fits || (heldIsGem && canSocketInto(weaponAtCell(cell.x, cell.y))) || (heldSelfRecipe && !!twinAtCell(cell.x, cell.y)))) tryPlaceAt(cell.x, cell.y);
     else cancelHeld(); // dropped elsewhere / on invalid cells: back to origin (or stash)
   };
   useWindowPointerTracking(!!held, dragOnMove, dragOnUp);
@@ -1973,6 +2006,9 @@ export default function App() {
   const socketTarget = held && hover && heldIsGem ? weaponAtCell(hover.x, hover.y) : null;
   const socketOk = socketTarget && canSocketInto(socketTarget) ? socketTarget : null;
   const socketCells = new Set(socketOk ? cellsOf(socketOk).map((c) => c.x + "," + c.y) : []);
+  // 2x self-upgrade merge target: identical twin under the hovered cell.
+  const mergeTarget = !socketOk && held && hover && heldSelfRecipe ? (twinAtCell(hover.x, hover.y) ?? null) : null;
+  const mergeCells = new Set(mergeTarget ? cellsOf(mergeTarget).map((c) => c.x + "," + c.y) : []);
   // Star-pattern & synergy preview: highlights cells and connected items both
   // while dragging/holding an item over the grid AND when hovering a placed item.
   const bagsOnBoard = placedBags(placed);
@@ -1992,7 +2028,7 @@ export default function App() {
     ? itemsOnBoard.find((p) => String(p.uid) === hoveredBoardUid) ?? null
     : null;
   const focusItem: PlacedItem | null =
-    held && hover && !socketCells.size
+    held && hover && !socketCells.size && !mergeCells.size
       ? { uid: held.uid, defId: held.defId, x: hover.x, y: hover.y, rot: held.rot }
       : hoveredBoardItem;
   if (focusItem) {
@@ -2038,7 +2074,7 @@ export default function App() {
     }
   }
   let snapGhostValid = false;
-  if (held && hover && !socketOk) {
+  if (held && hover && !socketOk && !mergeTarget) {
     const hdef = defById(held.defId);
     const ok = isBagDef(hdef)
       ? canPlaceBagWithCarried(placed, held.defId, held.rot, hover.x, hover.y, held.carried || [])
@@ -2919,12 +2955,22 @@ export default function App() {
                       {slot.sale && !slot.sold && <span className="px-1 rounded bg-[#58D68D]/20 border border-[#58D68D]/60 text-[#7EE2A8] text-[9px] font-black">SALE</span>}
                       {slot.upgraded && !slot.sold && <span className="px-1 rounded bg-[#4DE8D8]/20 border border-[#4DE8D8]/60 text-[#4DE8D8] text-[9px] font-black">★ UP</span>}
                       {inEquippedDeck && !slot.sold && <span className="px-1 rounded bg-[#FFC94D] text-[#241B35] text-[9px] font-black">★ REC</span>}
-                      {craftInfo && craftInfo.readyCount > 0 && (
+                      {craftInfo && craftInfo.selfUpgradeReady && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-[#4DE8D8]/25 border border-[#4DE8D8] text-[#4DE8D8] text-[9px] font-black" title="You own 1 — buy to merge 2× into an upgrade!">
+                          <GameIcon name="anvil" className="w-2.5 h-2.5" />2× MERGE!
+                        </span>
+                      )}
+                      {craftInfo && !craftInfo.selfUpgradeReady && craftInfo.readyCount > 0 && (
                         <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-[#4DE8D8]/25 border border-[#4DE8D8] text-[#4DE8D8] text-[9px] font-black" title="Buying this completes a craftable recipe!">
                           <GameIcon name="anvil" className="w-2.5 h-2.5" />CRAFT!
                         </span>
                       )}
-                      {craftInfo && craftInfo.readyCount === 0 && craftInfo.total > 0 && (
+                      {craftInfo && craftInfo.readyCount === 0 && craftInfo.hasSelfUpgrade && (
+                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-[#9B6BFF]/25 border border-[#C4A0FF]/70 text-[#E0CCFF] text-[9px] font-bold" title="Collect 2× of this item to merge into an upgrade — hover to inspect">
+                          <GameIcon name="anvil" className="w-2.5 h-2.5" />2× Merge
+                        </span>
+                      )}
+                      {craftInfo && craftInfo.readyCount === 0 && !craftInfo.hasSelfUpgrade && craftInfo.total > 0 && (
                         <span className="inline-flex items-center gap-0.5 px-1 rounded bg-[#FFC94D]/15 border border-[#FFC94D]/55 text-[#FFC94D] text-[9px] font-bold" title={`Used in ${craftInfo.total} recipe${craftInfo.total > 1 ? "s" : ""} — hover to inspect`}>
                           <GameIcon name="anvil" className="w-2.5 h-2.5" />Recipe
                         </span>
@@ -2980,8 +3026,8 @@ export default function App() {
                 const x = i % COLS, y = Math.floor(i / COLS), k = x + "," + y;
                 const unlocked = bagCells.has(k);
                 const isPulseHint = firstFreeCellKey === k;
-                // Priority: socket target > placement footprint > star pattern.
-                const cellCls = socketCells.has(k) ? " socketing"
+                // Priority: socket/merge target > placement footprint > star pattern.
+                const cellCls = socketCells.has(k) || mergeCells.has(k) ? " socketing"
                   : preview.has(k) ? (preview.get(k) ? " valid" : " invalid")
                   : starHit.has(k) ? " star-hit"
                   : starMiss.has(k) ? " star-miss" : "";
@@ -3061,6 +3107,7 @@ export default function App() {
                 const stats = def.type === "weapon" ? weaponStats(placed, item) : null;
                 const isFlash = battle && battle.flash?.side === "player" && String(battle.flash.key) === String(item.uid) && Date.now() - battle.flash.at < 300;
                 const isSynergyLinked = synergyLinkedUids.has(String(item.uid));
+                const isTwinMergeHint = !!heldSelfRecipe && held?.defId === item.defId;
                 const craftInfo = recipePartnerStatus(def.id, ownedDefIds, false);
                 const craftDot = craftInfo.total > 0 ? (
                   <span
@@ -3098,6 +3145,7 @@ export default function App() {
                   onClick: (ev: ReactMouseEvent) => {
                     ev.stopPropagation();
                     if (heldIsGem && (def.sockets ?? 0) > 0) { socketHeldInto(item.uid); return; }
+                    if (heldSelfRecipe && held?.defId === item.defId) { mergeTwinWithHeld(item); return; }
                     if (ev.detail === 0) pickUpFromBackpack(item.uid);
                   },
                 };
@@ -3117,7 +3165,7 @@ export default function App() {
                     <Fragment key={item.uid}>
                       {cells.map((c, ci) => (
                         <div key={item.uid + ":" + ci} title={def.desc}
-                          className={`placed-item prep-placed-item rarity-${def.rarity} ${!inBattle ? "clickable touch-none" : ""} ${isFlash ? "attacking" : ""} ${isSynergyLinked ? "synergy-linked" : ""}`}
+                          className={`placed-item prep-placed-item rarity-${def.rarity} ${!inBattle ? "clickable touch-none" : ""} ${isFlash ? "attacking" : ""} ${isSynergyLinked ? "synergy-linked" : ""} ${isTwinMergeHint ? "merge-target-hint" : ""}`}
                           style={{ left: (c.x * 100) / COLS + "%", top: (c.y * 100) / ROWS + "%", width: (100 / COLS) + "%", height: (100 / ROWS) + "%" }}
                           {...handlers} />
                       ))}
@@ -3132,7 +3180,7 @@ export default function App() {
                 }
                 return (
                   <div key={item.uid} title={def.desc}
-                    className={`placed-item prep-placed-item rarity-${def.rarity} ${!inBattle ? "clickable touch-none" : ""} ${isFlash ? "attacking" : ""} ${isSynergyLinked ? "synergy-linked" : ""}`}
+                    className={`placed-item prep-placed-item rarity-${def.rarity} ${!inBattle ? "clickable touch-none" : ""} ${isFlash ? "attacking" : ""} ${isSynergyLinked ? "synergy-linked" : ""} ${isTwinMergeHint ? "merge-target-hint" : ""}`}
                     style={{ left: (item.x * 100) / COLS + "%", top: (item.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%" }}
                     {...handlers}>
                     {body(true)}
@@ -3141,7 +3189,7 @@ export default function App() {
               })}
 
               {/* Grid-snapped drag ghost preview (green = valid, red = invalid) */}
-              {held && hover && !socketOk && (() => {
+              {held && hover && !socketOk && !mergeTarget && (() => {
                 const hdef = defById(held.defId);
                 const hdims = dimsOf(hdef, held.rot);
                 const ghostCls = `snap-ghost ${snapGhostValid ? "snap-ghost-valid" : "snap-ghost-invalid"}`;
@@ -3196,6 +3244,11 @@ export default function App() {
                 Holding: <b>{defById(held.defId).name}</b>
                 {held.carried?.length ? ` (+${held.carried.length} inside)` : ""}
                 {!defById(held.defId).unsellable ? ` (sell ${sellPriceOf(defById(held.defId))}g)` : " (starter bag)"}
+                {mergeTarget && heldSelfRecipe ? (
+                  <span className="ml-1.5 text-[#4DE8D8] font-black">→ Drop to merge into {defById(heldSelfRecipe.result).name}!</span>
+                ) : heldSelfRecipe && itemsOnBoard.some((p) => p.defId === held.defId) ? (
+                  <span className="ml-1.5 text-[#4DE8D8] font-bold">· Drop onto glowing twin to merge!</span>
+                ) : null}
               </span>
               <button onClick={() => rotateHeld(-1)} disabled={inBattle} title="Rotate counter-clockwise (Shift+R / Q / Alt+right-click)" className="px-2.5 py-1 rounded-lg bg-[#2E2452] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold cursor-pointer">↺</button>
               <button onClick={() => rotateHeld(1)} disabled={inBattle} title="Rotate clockwise (R / right-click)" className="px-2.5 py-1 rounded-lg bg-[#2E2452] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold cursor-pointer">Rotate ↻</button>
@@ -3369,16 +3422,33 @@ export default function App() {
                   </div>
                   {tipCraft.entries.slice(0, 3).map((entry) => (
                     <div key={entry.recipe.result} className="flex items-center gap-1 text-[11px] leading-tight flex-wrap">
-                      <span className="text-[#CFC6EC]">+</span>
-                      {entry.partners.map((p, pi) => (
-                        <span key={`${p.def.id}-${pi}`} className={p.owned ? "text-[#58D68D] font-bold" : "text-[#D8CFF2]"}>
-                          {p.owned ? "✓" : "·"} {p.def.name}{pi < entry.partners.length - 1 ? "," : ""}
-                        </span>
-                      ))}
-                      <span className="text-[#9A8FB5]">→</span>
-                      <span className={entry.readyWithThis ? "text-[#FFC94D] font-black" : "text-[#FFF1CF] font-bold"}>
-                        {entry.resultDef.name}
-                      </span>
+                      {entry.isSelfUpgrade ? (
+                        <>
+                          <span className={entry.readyWithThis ? "text-[#58D68D] font-black" : "text-[#E0CCFF] font-bold"}>
+                            {entry.readyWithThis ? "✓ " : ""}2× {hoverDef.name}
+                          </span>
+                          <span className="text-[10px] text-[#9A8FB5]">
+                            ({Math.min(entry.neededCopies, entry.ownedCopies + (hoverBuyPrice != null ? 1 : 0))}/{entry.neededCopies})
+                          </span>
+                          <span className="text-[#9A8FB5]">→</span>
+                          <span className={entry.readyWithThis ? "text-[#FFC94D] font-black" : "text-[#FFF1CF] font-bold"}>
+                            {entry.resultDef.name}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-[#CFC6EC]">+</span>
+                          {entry.partners.map((p, pi) => (
+                            <span key={`${p.def.id}-${pi}`} className={p.owned ? "text-[#58D68D] font-bold" : "text-[#D8CFF2]"}>
+                              {p.owned ? "✓" : "·"} {p.def.name}{pi < entry.partners.length - 1 ? "," : ""}
+                            </span>
+                          ))}
+                          <span className="text-[#9A8FB5]">→</span>
+                          <span className={entry.readyWithThis ? "text-[#FFC94D] font-black" : "text-[#FFF1CF] font-bold"}>
+                            {entry.resultDef.name}
+                          </span>
+                        </>
+                      )}
                     </div>
                   ))}
                   {tipCraft.entries.length > 3 && (

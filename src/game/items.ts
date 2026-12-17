@@ -2007,6 +2007,11 @@ export const RECIPES: Recipe[] = [
   }),
 ];
 
+/** Returns the 2-of-a-kind self-upgrade recipe for `defId` (e.g. 2× Sword -> Greatsword), or null. */
+export function selfUpgradeRecipeFor(defId: string): Recipe | null {
+  return RECIPES.find((r) => r.components.length === 2 && r.components[0] === defId && r.components[1] === defId) ?? null;
+}
+
 /** Returns all recipes in which `defId` is a component or catalyst. */
 export function recipesUsingItem(defId: string): Recipe[] {
   return RECIPES.filter((r) => r.components.includes(defId) || (r.catalysts || []).includes(defId));
@@ -2017,6 +2022,9 @@ export interface RecipeHintEntry {
   resultDef: ItemDef;
   partners: Array<{ def: ItemDef; owned: boolean }>;
   readyWithThis: boolean;
+  isSelfUpgrade: boolean;
+  ownedCopies: number;
+  neededCopies: number;
 }
 
 /**
@@ -2028,18 +2036,31 @@ export function recipePartnerStatus(
   defId: string,
   ownedDefIds: string[],
   assumeOneCopy = false,
-): { total: number; readyCount: number; entries: RecipeHintEntry[] } {
+): {
+  total: number;
+  readyCount: number;
+  hasSelfUpgrade: boolean;
+  selfUpgradeReady: boolean;
+  entries: RecipeHintEntry[];
+} {
   const matching = recipesUsingItem(defId);
-  if (!matching.length) return { total: 0, readyCount: 0, entries: [] };
-  const basePool = new Map<string, number>();
-  for (const id of ownedDefIds) basePool.set(id, (basePool.get(id) || 0) + 1);
+  if (!matching.length) {
+    return { total: 0, readyCount: 0, hasSelfUpgrade: false, selfUpgradeReady: false, entries: [] };
+  }
+  const rawPool = new Map<string, number>();
+  for (const id of ownedDefIds) rawPool.set(id, (rawPool.get(id) || 0) + 1);
+  const basePool = new Map(rawPool);
   if (assumeOneCopy) basePool.set(defId, (basePool.get(defId) || 0) + 1);
 
   const entries: RecipeHintEntry[] = [];
   let readyCount = 0;
+  let hasSelfUpgrade = false;
+  let selfUpgradeReady = false;
   for (const recipe of matching) {
     const resultDef = defById(recipe.result);
     if (!resultDef) continue;
+    const isSelfUpgrade = recipe.components.length >= 2 && recipe.components.every((c) => c === defId);
+    if (isSelfUpgrade) hasSelfUpgrade = true;
     const pool = new Map(basePool);
     // Reserve one copy of `defId` for this item itself.
     if ((pool.get(defId) || 0) > 0) pool.set(defId, (pool.get(defId) || 0) - 1);
@@ -2059,10 +2080,23 @@ export function recipePartnerStatus(
       partners.push({ def: cdef, owned: have });
     }
     const readyWithThis = allOwned && (basePool.get(defId) || 0) > 0;
-    if (readyWithThis) readyCount++;
-    entries.push({ recipe, resultDef, partners, readyWithThis });
+    if (readyWithThis) {
+      readyCount++;
+      if (isSelfUpgrade) selfUpgradeReady = true;
+    }
+    entries.push({
+      recipe,
+      resultDef,
+      partners,
+      readyWithThis,
+      isSelfUpgrade,
+      ownedCopies: rawPool.get(defId) || 0,
+      neededCopies: recipe.components.length,
+    });
   }
-  return { total: entries.length, readyCount, entries };
+  // Sort self-upgrades first so players spot "2× Self -> Result" immediately in tooltips.
+  entries.sort((a, b) => Number(b.isSelfUpgrade) - Number(a.isSelfUpgrade) || Number(b.readyWithThis) - Number(a.readyWithThis));
+  return { total: entries.length, readyCount, hasSelfUpgrade, selfUpgradeReady, entries };
 }
 
 function isGemUpgradeRecipe(recipe: Recipe): boolean {
