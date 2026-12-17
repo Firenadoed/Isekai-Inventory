@@ -2712,12 +2712,6 @@ export default function App() {
             </div>
           </div>
 
-          <div className="menu-status-badge shrink-0">
-            <span className={`inline-block w-2 h-2 rounded-full ${supabaseConfigured ? "bg-[#58D68D] shadow-[0_0_6px_#58D68D]" : "bg-[#9A8FB5]"}`} aria-hidden="true" />
-            <span>{supabaseConfigured ? "Online (Supabase)" : "Offline ghosts"}</span>
-            <span className="opacity-45" aria-hidden="true">·</span>
-            <span className="opacity-80">v0.2.0</span>
-          </div>
         </footer>
 
         {builderOpen && (

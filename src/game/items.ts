@@ -970,6 +970,15 @@ for (const [id, patch] of Object.entries(TRADE_DEF_UPDATES)) {
 }
 
 // --- Higher rarities: promote top epics & recipe results to Legendary / Godly ---
+const EPIC_WEAPON_IDS = new Set([
+  "sling", "crossbow", "longbow", "flail", "scimitar", "war-pick",
+  "hero-longsword", "falcon-blade", "bloodthorne", "katana", "darksaber",
+  "demonic-flask", "death-scythe", "dragon-knight", "staff-of-unhealing",
+  "null-blade", "burning-sword", "forging-hammer", "thorn-whip",
+  "fortuna-s-hope", "villain-sword", "very-long-spear", "impractically-large-greatsword",
+  "magic-torch", "fire-wand", "frost-wand", "mana-thirst", "light-saber",
+  "sun-spear", "vampiric-dagger", "poison-dagger", "double-axe",
+]);
 const LEGENDARY_IDS = new Set([
   "greatsword", "gemshield", "kusanagi", "searing-pan", "frostbite", "blood-harvester",
   "burning-torch", "cupdrake", "emerald-whelp", "jynx-staff", "ripsaw-blade", "snow-stick",
@@ -984,13 +993,196 @@ const GODLY_IDS = new Set([
   "enraged-phoenix", "prismatic-orb",
 ]);
 for (const def of ITEM_DEFS) {
-  if (LEGENDARY_IDS.has(def.id)) {
-    def.rarity = "legendary";
-    if (def.price > 0 && def.price < 10 && !def.isBag) def.price = 10;
-  } else if (GODLY_IDS.has(def.id)) {
+  if (GODLY_IDS.has(def.id)) {
     def.rarity = "godly";
     if (def.price > 0 && def.price < 13 && !def.isBag) def.price = 13;
+  } else if (LEGENDARY_IDS.has(def.id)) {
+    def.rarity = "legendary";
+    if (def.price > 0 && def.price < 10 && !def.isBag) def.price = 10;
+  } else if (EPIC_WEAPON_IDS.has(def.id) && def.type === "weapon") {
+    def.rarity = "epic";
+    if (def.price > 0 && def.price < 8) def.price = 8;
   }
+}
+
+// --- Weapon Overhaul: rarity-scaled DPS, archetype identity, sockets & accurate descriptions ---
+// Every weapon is tuned so Common < Rare < Epic < Legendary < Godly in both raw power and
+// mechanical identity (fast daggers, ranged bows, heavy stun/crit weapons, arcane mana engines,
+// low-stamina pets), with hand-crafted signature overrides for Legendary/Godly/core weapons.
+const WEAPON_SIGNATURE_OVERRIDES: Record<string, Partial<ItemDef>> = {
+  // Core Common starters
+  "dagger":      { damage: 2, damageMin: 2, damageMax: 3, cooldown: 0.75, accuracy: 96, staminaCost: 0.6, crit: 0.05, sockets: 1 },
+  "sword":       { damage: 4, damageMin: 3, damageMax: 5, cooldown: 1.15, accuracy: 92, staminaCost: 1.0, crit: 0.05, sockets: 1 },
+  "spear":       { damage: 6, damageMin: 5, damageMax: 8, cooldown: 1.55, accuracy: 90, staminaCost: 1.3, crit: 0.05, sockets: 1, ranged: true },
+  "club":        { damage: 7, damageMin: 6, damageMax: 9, cooldown: 1.85, accuracy: 86, staminaCost: 1.7, crit: 0, sockets: 1, triggers: [{ trigger: "onHit", stun: 0.4, chance: 0.25, internalCooldown: 2.5 }] },
+  "pan":         { damage: 6, damageMin: 5, damageMax: 7, cooldown: 1.9, accuracy: 90, staminaCost: 1.4, crit: 0, sockets: 1, scaling: { tag: "food", per: 2 } },
+  "wand":        { damage: 4, damageMin: 3, damageMax: 5, cooldown: 1.1, accuracy: 95, staminaCost: 0.9, crit: 0, sockets: 1, triggers: [{ trigger: "onHit", mana: 1, internalCooldown: 0.8 }] },
+  // Core Rare
+  "bow":         { damage: 7, damageMin: 5, damageMax: 9, cooldown: 1.25, accuracy: 92, staminaCost: 1.2, crit: 0.1, sockets: 1, ranged: true, triggers: [{ trigger: "onHit", luck: 1, chance: 0.45, internalCooldown: 1.4 }] },
+  "axe":         { damage: 11, damageMin: 9, damageMax: 13, cooldown: 1.8, accuracy: 86, staminaCost: 2.0, crit: 0.15, sockets: 2 },
+  "staff":       { damage: 6, damageMin: 5, damageMax: 8, cooldown: 1.35, accuracy: 95, staminaCost: 1.1, crit: 0.05, sockets: 2, triggers: [{ trigger: "onAttack", manaCost: 2, bonusPerMana: 4, internalCooldown: 0.5 }] },
+  // Legendary signature weapons (8.5 - 11.2 DPS + strong sockets/effects)
+  "greatsword":       { damage: 21, damageMin: 17, damageMax: 25, cooldown: 2.1, accuracy: 86, staminaCost: 2.4, crit: 0.2, sockets: 3, triggers: [{ trigger: "onCrit", empower: 2, internalCooldown: 1.5 }] },
+  "kusanagi":         { damage: 12, damageMin: 10, damageMax: 14, cooldown: 1.1, accuracy: 96, staminaCost: 1.3, crit: 0.25, sockets: 3, triggers: [{ trigger: "onCrit", heat: 2, internalCooldown: 1.0 }] },
+  "searing-pan":      { damage: 13, damageMin: 11, damageMax: 16, cooldown: 1.75, accuracy: 92, staminaCost: 1.6, crit: 0.1, sockets: 2, scaling: { tag: "food", per: 3 }, triggers: [{ trigger: "onHit", heat: 2, poison: 1, internalCooldown: 1.4 }] },
+  "frostbite":        { damage: 12, damageMin: 9, damageMax: 15, cooldown: 1.2, accuracy: 94, staminaCost: 1.3, crit: 0.2, sockets: 2, triggers: [{ trigger: "onHit", cold: 2, internalCooldown: 1.0 }] },
+  "blood-harvester":  { damage: 16, damageMin: 13, damageMax: 20, cooldown: 1.75, accuracy: 90, staminaCost: 1.9, crit: 0.15, sockets: 2, passive: { star: "self", affects: ["owner"], vampirism: 3 }, triggers: [{ trigger: "onHit", vampirism: 1, internalCooldown: 1.2 }] },
+  "burning-torch":    { damage: 15, damageMin: 12, damageMax: 18, cooldown: 1.6, accuracy: 92, staminaCost: 1.5, crit: 0.15, sockets: 2, triggers: [{ trigger: "onAttack", heat: 2, internalCooldown: 1.2 }] },
+  "cupdrake":         { damage: 10, damageMin: 8, damageMax: 13, cooldown: 1.1, accuracy: 94, staminaCost: 0.7, crit: 0.15, sockets: 2, ranged: true, triggers: [{ trigger: "onHit", heat: 1, luck: 1, chance: 0.6, internalCooldown: 1.2 }] },
+  "emerald-whelp":    { damage: 10, damageMin: 8, damageMax: 12, cooldown: 1.05, accuracy: 95, staminaCost: 0.7, crit: 0.15, sockets: 2, ranged: true, triggers: [{ trigger: "onHit", poison: 2, internalCooldown: 1.0 }] },
+  "jynx-staff":       { damage: 12, damageMin: 9, damageMax: 15, cooldown: 1.25, accuracy: 95, staminaCost: 1.2, crit: 0.15, sockets: 2, triggers: [{ trigger: "onHit", cold: 2, blind: 1, chance: 0.65, internalCooldown: 1.1 }] },
+  "ripsaw-blade":     { damage: 17, damageMin: 14, damageMax: 21, cooldown: 1.65, accuracy: 90, staminaCost: 1.8, crit: 0.2, sockets: 2, triggers: [{ trigger: "onHit", empower: 1, spikes: 1, internalCooldown: 1.3 }] },
+  "snow-stick":       { damage: 11, damageMin: 9, damageMax: 14, cooldown: 1.15, accuracy: 95, staminaCost: 1.1, crit: 0.2, sockets: 2, triggers: [{ trigger: "onHit", cold: 2, mana: 1, internalCooldown: 1.0 }] },
+  "war-scythe":       { damage: 18, damageMin: 14, damageMax: 22, cooldown: 1.75, accuracy: 90, staminaCost: 2.0, crit: 0.25, sockets: 3, triggers: [{ trigger: "onHit", poison: 2, unhealing: 1, internalCooldown: 1.3 }] },
+  // Godly signature weapons (11.5 - 15.0 DPS + 3 sockets + high-impact procs)
+  "akuma-oni-cleaver": { damage: 22, damageMin: 18, damageMax: 27, cooldown: 1.7, accuracy: 92, staminaCost: 2.1, crit: 0.35, sockets: 3, triggers: [{ trigger: "onCrit", empower: 2, vampirism: 2, internalCooldown: 1.2 }] },
+  "archstaff":         { damage: 14, damageMin: 11, damageMax: 17, cooldown: 1.15, accuracy: 98, staminaCost: 1.2, crit: 0.2, sockets: 3, triggers: [{ trigger: "onHit", mana: 2, internalCooldown: 0.8 }, { trigger: "onAttack", manaCost: 2, bonusPerMana: 6, internalCooldown: 0.5 }] },
+  "blazing-spear":     { damage: 14, damageMin: 11, damageMax: 17, cooldown: 1.05, accuracy: 95, staminaCost: 1.3, crit: 0.25, sockets: 3, ranged: true, triggers: [{ trigger: "onHit", heat: 3, internalCooldown: 1.0 }] },
+  "enraged-phoenix":   { damage: 14, damageMin: 12, damageMax: 17, cooldown: 1.1, accuracy: 95, staminaCost: 0.8, crit: 0.25, sockets: 3, ranged: true, triggers: [{ trigger: "onHit", heat: 2, regen: 1, internalCooldown: 1.1 }] },
+  "molten-greatsword": { damage: 24, damageMin: 20, damageMax: 29, cooldown: 1.85, accuracy: 90, staminaCost: 2.2, crit: 0.25, sockets: 3, triggers: [{ trigger: "onHit", heat: 2, empower: 1, internalCooldown: 1.1 }] },
+  "obsidian-dragon":   { damage: 18, damageMin: 15, damageMax: 22, cooldown: 1.3, accuracy: 94, staminaCost: 0.9, crit: 0.25, sockets: 3, ranged: true, triggers: [{ trigger: "onHit", heat: 2, empower: 1, internalCooldown: 1.2 }] },
+  "thor-s-hammer":     { damage: 25, damageMin: 20, damageMax: 30, cooldown: 1.85, accuracy: 92, staminaCost: 2.2, crit: 0.25, sockets: 3, triggers: [{ trigger: "onHit", stun: 0.8, chance: 0.45, internalCooldown: 1.8 }] },
+};
+
+function describeTrigger(tr: TriggerDef): string {
+  const when = tr.trigger === "onCrit" ? "onCrit" : tr.trigger === "onAttack" ? "onAttack" : "onHit";
+  const pct = tr.chance != null && tr.chance < 1 ? `${Math.round(tr.chance * 100)}% ` : "";
+  const parts: string[] = [];
+  if (tr.manaCost && tr.bonusPerMana) parts.push(`spend ${tr.manaCost} Mana for +${tr.manaCost * tr.bonusPerMana} dmg`);
+  if (tr.damage) parts.push(`+${tr.damage} bonus dmg`);
+  if (tr.empower) parts.push(`+${tr.empower} Empower`);
+  if (tr.heat) parts.push(`+${tr.heat} Heat`);
+  if (tr.luck) parts.push(`+${tr.luck} Luck`);
+  if (tr.regen) parts.push(`+${tr.regen} Regen`);
+  if (tr.spikes) parts.push(`+${tr.spikes} Spikes`);
+  if (tr.vampirism) parts.push(`+${tr.vampirism} Vampirism`);
+  if (tr.mana) parts.push(`+${tr.mana} Mana`);
+  if (tr.block) parts.push(`+${tr.block} Block`);
+  if (tr.heal) parts.push(`heal ${tr.heal}`);
+  if (tr.poison) parts.push(`+${tr.poison} Poison`);
+  if (tr.cold) parts.push(`+${tr.cold} Cold`);
+  if (tr.blind) parts.push(`+${tr.blind} Blind`);
+  if (tr.stun) parts.push(`Stun ${tr.stun}s`);
+  if (tr.unhealing) parts.push(`+${tr.unhealing} Unhealing`);
+  if (tr.nullify) parts.push(`+${tr.nullify} Nullify`);
+  return parts.length ? `${pct}${when}: ${parts.join(", ")}` : "";
+}
+
+function buildWeaponDesc(def: ItemDef): string {
+  const lo = def.damageMin ?? def.damage ?? 1;
+  const hi = def.damageMax ?? def.damage ?? lo;
+  const cd = Number((def.cooldown ?? 1.2).toFixed(2));
+  const head = [`${lo}–${hi} dmg / ${cd}s`];
+  if (def.ranged) head.push("ranged");
+  if ((def.crit || 0) > 0) head.push(`+${Math.round((def.crit || 0) * 100)}% Crit`);
+  if (def.scaling) head.push(`+${def.scaling.per} dmg per adj ${def.scaling.tag}`);
+  const trigTexts = (def.triggers || []).map(describeTrigger).filter(Boolean);
+  return trigTexts.length ? `${head.join(", ")}; ${trigTexts.join("; ")}` : head.join(", ");
+}
+
+// Rebalance every weapon systematically by rarity + weapon archetype + footprint size.
+const RARITY_DPS_BAND: Record<string, { min: number; max: number; sockets: number; critBase: number; price: number }> = {
+  common:    { min: 3.0,  max: 4.3,  sockets: 1, critBase: 0.03, price: 4 },
+  rare:      { min: 4.8,  max: 6.2,  sockets: 1, critBase: 0.08, price: 6 },
+  epic:      { min: 6.7,  max: 8.3,  sockets: 2, critBase: 0.14, price: 8 },
+  legendary: { min: 9.0,  max: 11.2, sockets: 2, critBase: 0.20, price: 11 },
+  godly:     { min: 12.0, max: 14.8, sockets: 3, critBase: 0.25, price: 14 },
+};
+
+for (const def of ITEM_DEFS) {
+  if (def.type !== "weapon") continue;
+  const sig = WEAPON_SIGNATURE_OVERRIDES[def.id];
+  if (sig) {
+    Object.assign(def, sig);
+    def.desc = buildWeaponDesc(def);
+    continue;
+  }
+
+  const band = RARITY_DPS_BAND[def.rarity] || RARITY_DPS_BAND.common;
+  const h = hashDefId(def.id);
+  const frac = (h % 100) / 100; // deterministic 0..0.99 variety per weapon
+  const cells = maskOf(def, 0).length;
+  const idLower = def.id.toLowerCase();
+  const tags = def.tags || [];
+
+  const isPet = tags.includes("pet") || /(whelp|dragon|puppy|cat|panda|drake|phoenix|automanaton|golem|cupdrake)/.test(idLower);
+  const isArcane = tags.includes("arcane") || /(wand|staff|scepter|rod|orb|tome|magic|spell)/.test(idLower);
+  const isRanged = !!def.ranged || tags.includes("ranged") || /(bow|crossbow|sling|blowgun|gun|cannon|shuriken|kunai|throwing|spear|javelin)/.test(idLower);
+  const isFast = /(dagger|knife|kunai|claw|fang|dart|needle|rapier|fukiya|whip|sai)/.test(idLower);
+  const isHeavy = tags.includes("heavy") || cells >= 4 || /(greatsword|axe|hammer|mace|flail|scythe|club|cleaver|halberd|chainsaw|pick|lance|claymore)/.test(idLower);
+
+  // Size bonus: bigger weapons (3+ cells) sit toward the top of their rarity band.
+  const sizeFactor = Math.min(1, Math.max(0, (cells - 1) * 0.22 + frac * 0.55));
+  const targetDps = band.min + (band.max - band.min) * sizeFactor;
+
+  let cooldown: number;
+  let accuracy: number;
+  let staminaCost: number;
+  let crit = band.critBase;
+
+  if (isFast) {
+    cooldown = +(0.75 + (h % 5) * 0.05).toFixed(2);
+    accuracy = Math.min(98, 92 + (h % 5));
+    staminaCost = isPet ? 0.6 : +(0.7 + (def.rarity === "common" ? 0 : 0.2)).toFixed(1);
+    crit = +(band.critBase + 0.07).toFixed(2);
+  } else if (isHeavy) {
+    cooldown = +(1.65 + (h % 6) * 0.08).toFixed(2);
+    accuracy = 85 + (h % 5);
+    staminaCost = isPet ? 0.9 : +(1.8 + (cells >= 4 ? 0.4 : 0)).toFixed(1);
+    crit = +(band.critBase + 0.05).toFixed(2);
+  } else if (isArcane) {
+    cooldown = +(1.15 + (h % 5) * 0.06).toFixed(2);
+    accuracy = 94 + (h % 4);
+    staminaCost = isPet ? 0.7 : 1.1;
+  } else if (isRanged) {
+    cooldown = +(1.15 + (h % 6) * 0.07).toFixed(2);
+    accuracy = 90 + (h % 6);
+    staminaCost = isPet ? 0.7 : 1.2;
+    crit = +(band.critBase + 0.04).toFixed(2);
+  } else {
+    cooldown = +(1.1 + (h % 6) * 0.07).toFixed(2);
+    accuracy = 90 + (h % 5);
+    staminaCost = isPet ? 0.7 : +(1.1 + (cells >= 3 ? 0.3 : 0)).toFixed(1);
+  }
+
+  const avgDmg = Math.max(2, Math.round(targetDps * cooldown));
+  const spread = Math.max(1, Math.round(avgDmg * 0.22));
+  def.damage = avgDmg;
+  def.damageMin = Math.max(1, avgDmg - spread);
+  def.damageMax = avgDmg + spread;
+  def.cooldown = cooldown;
+  def.accuracy = accuracy;
+  def.staminaCost = staminaCost;
+  def.crit = Math.min(0.4, crit);
+  def.ranged = isRanged;
+  def.sockets = Math.min(3, band.sockets + (cells >= 4 && band.sockets < 3 ? 1 : 0));
+  if (def.price > 0) {
+    def.price = Math.max(3, band.price + (cells >= 4 ? 1 : 0) - (cells === 1 && def.rarity === "common" ? 1 : 0));
+  }
+
+  // Ensure Rare+ weapons without an existing trigger get a thematic signature proc.
+  if ((!def.triggers || !def.triggers.length) && def.rarity !== "common") {
+    const tierAmt = def.rarity === "godly" ? 3 : def.rarity === "legendary" || def.rarity === "epic" ? 2 : 1;
+    if (isArcane) {
+      def.triggers = [{ trigger: "onHit", mana: tierAmt, internalCooldown: 1.0 }];
+    } else if (/(frost|ice|cold|snow|winter|glacier|chill)/.test(idLower)) {
+      def.triggers = [{ trigger: "onHit", cold: tierAmt, chance: 0.6, internalCooldown: 1.1 }];
+    } else if (/(fire|flame|burn|blaz|molten|sun|ember|pyre|torch|inferno)/.test(idLower)) {
+      def.triggers = [{ trigger: "onHit", heat: tierAmt, chance: 0.65, internalCooldown: 1.1 }];
+    } else if (/(poison|venom|toxic|viper|fang|thorn|plague|belladonna)/.test(idLower)) {
+      def.triggers = [{ trigger: "onHit", poison: tierAmt, chance: 0.6, internalCooldown: 1.1 }];
+    } else if (/(blood|vamp|crimson|leech|reap|scythe|dark)/.test(idLower)) {
+      def.triggers = [{ trigger: "onHit", vampirism: Math.max(1, tierAmt - 1), chance: 0.55, internalCooldown: 1.3 }];
+    } else if (isHeavy) {
+      def.triggers = [{ trigger: "onCrit", empower: tierAmt, internalCooldown: 1.5 }];
+    } else if (isRanged) {
+      def.triggers = [{ trigger: "onHit", luck: tierAmt, chance: 0.5, internalCooldown: 1.3 }];
+    } else {
+      def.triggers = [{ trigger: "onCrit", heat: tierAmt, internalCooldown: 1.4 }];
+    }
+  }
+
+  def.desc = buildWeaponDesc(def);
 }
 
 export const RARITY_ORDER = ["common", "rare", "epic", "legendary", "godly"] as const;
@@ -1814,6 +2006,64 @@ export const RECIPES: Recipe[] = [
     }));
   }),
 ];
+
+/** Returns all recipes in which `defId` is a component or catalyst. */
+export function recipesUsingItem(defId: string): Recipe[] {
+  return RECIPES.filter((r) => r.components.includes(defId) || (r.catalysts || []).includes(defId));
+}
+
+export interface RecipeHintEntry {
+  recipe: Recipe;
+  resultDef: ItemDef;
+  partners: Array<{ def: ItemDef; owned: boolean }>;
+  readyWithThis: boolean;
+}
+
+/**
+ * Checks whether `defId` participates in any recipes, and whether owning/buying
+ * one copy of `defId` (when `assumeOneCopy` is true, e.g. a shop card) or
+ * current ownership completes a recipe.
+ */
+export function recipePartnerStatus(
+  defId: string,
+  ownedDefIds: string[],
+  assumeOneCopy = false,
+): { total: number; readyCount: number; entries: RecipeHintEntry[] } {
+  const matching = recipesUsingItem(defId);
+  if (!matching.length) return { total: 0, readyCount: 0, entries: [] };
+  const basePool = new Map<string, number>();
+  for (const id of ownedDefIds) basePool.set(id, (basePool.get(id) || 0) + 1);
+  if (assumeOneCopy) basePool.set(defId, (basePool.get(defId) || 0) + 1);
+
+  const entries: RecipeHintEntry[] = [];
+  let readyCount = 0;
+  for (const recipe of matching) {
+    const resultDef = defById(recipe.result);
+    if (!resultDef) continue;
+    const pool = new Map(basePool);
+    // Reserve one copy of `defId` for this item itself.
+    if ((pool.get(defId) || 0) > 0) pool.set(defId, (pool.get(defId) || 0) - 1);
+    let skippedSelf = false;
+    const partners: Array<{ def: ItemDef; owned: boolean }> = [];
+    let allOwned = true;
+    for (const c of recipe.components) {
+      if (!skippedSelf && c === defId) {
+        skippedSelf = true;
+        continue;
+      }
+      const cdef = defById(c);
+      if (!cdef) continue;
+      const have = (pool.get(c) || 0) > 0;
+      if (have) pool.set(c, (pool.get(c) || 0) - 1);
+      else allOwned = false;
+      partners.push({ def: cdef, owned: have });
+    }
+    const readyWithThis = allOwned && (basePool.get(defId) || 0) > 0;
+    if (readyWithThis) readyCount++;
+    entries.push({ recipe, resultDef, partners, readyWithThis });
+  }
+  return { total: entries.length, readyCount, entries };
+}
 
 function isGemUpgradeRecipe(recipe: Recipe): boolean {
   return recipe.components.length === 2 && recipe.components[0] === recipe.components[1] && gemInfo(recipe.components[0]) !== null;
