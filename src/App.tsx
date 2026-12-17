@@ -1580,7 +1580,11 @@ export default function App() {
   };
   const equippedDeckIds = recommendedDefIds(deckData.slots[deckData.equipped], [...placed, ...stash].map((i) => i.defId));
   const [dismissedReadyKey, setDismissedReadyKey] = useState(""); // ready-recipe set the player answered "Later" to
-  const [guideOpen, setGuideOpen] = useState(false); // top-right guide drawer
+  const [guideOpen, setGuideOpen] = useState(false); // top-right guide modal
+  const [confirmLeaveMenuOpen, setConfirmLeaveMenuOpen] = useState(false);
+  useDocumentKeydown(confirmLeaveMenuOpen, (ev: KeyboardEvent): void => {
+    if (ev.key === "Escape") { ev.preventDefault(); setConfirmLeaveMenuOpen(false); }
+  });
   const [menuPhoto, setMenuPhoto] = useState("loading"); // loading | ok | error — user's own menu-hut.jpg when present
   const [battlePaused, setBattlePaused] = useState(false);
   const [battleSpeed, setBattleSpeed] = useState(1);
@@ -2454,8 +2458,8 @@ export default function App() {
   useInterval(phase === "battle", tickBattleOnce, TICK * 1000);
   useMusicBattleDuck(phase === "battle" && !battlePaused);
   // Solo prep countdown (50s): auto-start the battle at zero. Pauses while
-  // an item is in hand so placing never races the timer.
-  useInterval(screen === "game" && phase === "shop" && !isLiveMode && !held, () => {
+  // an item is in hand or the leave-run confirm dialog is open.
+  useInterval(screen === "game" && phase === "shop" && !isLiveMode && !held && !confirmLeaveMenuOpen, () => {
     playCountdownTick(prepSeconds);
     if (prepSeconds <= 1) startBattle();
     else setPrepSeconds((s) => s - 1);
@@ -2832,7 +2836,76 @@ export default function App() {
   const promptRecipe = readyRecipesNow.length && readyKey !== dismissedReadyKey ? readyRecipesNow[0] : null;
   const readyMergeCount = RECIPES.filter((r) => canMerge(stash, placed, r)).length;
 
+  const confirmAndReturnToMenu = (): void => {
+    if (mode === "live") leaveLive();
+    else if (mode === "arena") leaveArena();
+    battleRef.current = null;
+    setResultCardVisible(false);
+    setArenaChest(null);
+    setRecipesOpen(false);
+    setGuideOpen(false);
+    setConfirmLeaveMenuOpen(false);
+    setPhase("shop");
+    resetRunState();
+    setMode("monster");
+    setOpponent(makeMonster(1));
+    setNotice("");
+    setScreen("menu");
+  };
+
   const guideDrawer = guideOpen ? <GuideModal onClose={() => setGuideOpen(false)} /> : null;
+  const leaveMenuModal = confirmLeaveMenuOpen ? (
+    <>
+      <div
+        className="arena-modal-backdrop fixed inset-0 bg-[#0B071A]/82 backdrop-blur-sm z-[94]"
+        onClick={() => setConfirmLeaveMenuOpen(false)}
+        aria-hidden="true"
+      />
+      <div className="fixed inset-0 z-[95] flex items-center justify-center pointer-events-none p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="leave-run-title"
+          className="arena-modal-panel pointer-events-auto w-full max-w-sm rounded-2xl bg-[#1B1338]/96 backdrop-blur-md border-2 border-[#FF7EB6]/70 shadow-[0_24px_64px_rgba(0,0,0,0.82)] p-5 text-[#FFF1CF]"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#8B7BB8]/35">
+            <h3 id="leave-run-title" className="font-black text-lg text-[#FFF1CF]">End current run?</h3>
+            <button
+              type="button"
+              onClick={() => setConfirmLeaveMenuOpen(false)}
+              aria-label="Cancel"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#2E2452] border border-[#8B7BB8]/65 text-[#FFF1CF] hover:border-[#FFC94D] cursor-pointer"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M18 6L6 18M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+          <p className="mt-3 text-sm text-[#D8CFF2] leading-relaxed">
+            {isLiveMode
+              ? "Returning to the main menu will leave your active live room and clear your backpack."
+              : `Returning to the main menu will end your Round ${round} run (${wins} win${wins === 1 ? "" : "s"}) and clear your backpack.`}
+          </p>
+          <div className="mt-4 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmLeaveMenuOpen(false)}
+              className="px-3.5 py-2 rounded-xl bg-[#2E2452] border border-[#8B7BB8]/75 hover:bg-[#3D3170] text-xs sm:text-sm font-bold text-[#FFF1CF] cursor-pointer"
+            >
+              Keep playing
+            </button>
+            <button
+              type="button"
+              onClick={confirmAndReturnToMenu}
+              className="px-4 py-2 rounded-xl btn-primary font-black text-xs sm:text-sm cursor-pointer"
+            >
+              End run &amp; leave
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  ) : null;
 
   const header = (
       <header className="relative z-20 shrink-0 w-full max-w-[1600px] mx-auto flex items-center justify-between gap-3 px-4 pt-3 pb-2">
@@ -2874,7 +2947,7 @@ export default function App() {
             <>
               <button type="button" onClick={() => { setRecipesOpen((v) => !v); setGuideOpen(false); }} className="relative text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-gold text-gold hover:bg-[#4a3d80] font-bold">Recipe Book{readyMergeCount > 0 && <span className="absolute -top-2 -right-2 min-w-5 h-5 px-1 rounded-full bg-hp text-white text-[11px] font-black flex items-center justify-center" aria-label={`${readyMergeCount} recipe(s) ready to merge`}>{readyMergeCount}</span>}</button>
               <button type="button" onClick={() => { setGuideOpen((v) => !v); setRecipesOpen(false); }} className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-[#4a3d80] font-bold">Guide</button>
-              <button type="button" onClick={() => setScreen("menu")} className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-[#4a3d80] font-bold">Menu</button>
+              <button type="button" onClick={() => setConfirmLeaveMenuOpen(true)} className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-[#4a3d80] font-bold">Menu</button>
             </>
           )}
         </div>
@@ -4659,6 +4732,7 @@ export default function App() {
       )}
 
       {guideDrawer}
+      {leaveMenuModal}
 
       <footer className="shrink-0 text-center text-lavender text-xs py-2 px-4 bg-void border-t border-plum/40">
         Isekai Inventory — Pocket-Sekai Auto Battles. Inspired by Backpack Battles/Wars-style auto-battlers. Not affiliated with Playsaurus/PlayWithFurcifer. · React + Vite + Tailwind · Supabase-ready ghosts
