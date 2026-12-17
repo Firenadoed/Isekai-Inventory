@@ -100,7 +100,7 @@ function EnemyAvatar({ opponent, size = 96, facePlayer = false }: { opponent?: A
     || (opponent?.name || "Enemy").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
   return (
     <span aria-label={opponent?.name || "Enemy"} title={opponent?.name}
-      className="inline-flex items-center justify-center rounded-full border-2 border-[#FFF1CF] bg-[#3D3170] font-black text-[#FFF1CF] drop-shadow-lg align-middle"
+      className="inline-flex items-center justify-center rounded-full border-2 border-cream bg-panel-raised font-black text-cream drop-shadow-lg align-middle"
       style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}>
       {mono}
     </span>
@@ -541,24 +541,24 @@ function LiveRoomPanel({ matchUi, transportKind, prepSeconds, onPrepSecondsChang
       <div className="fixed inset-0 z-[86] flex items-center justify-center pointer-events-none px-3 py-6">
         <div ref={dialogRef} tabIndex={-1} className="panel pointer-events-auto w-full max-w-md p-4" role="dialog" aria-modal="true" aria-label="Live 1v1 room">
           <div className="flex items-center justify-between gap-2 mb-2">
-            <h3 className="font-black text-xl text-[#FFF1CF]">Live 1v1 Rooms</h3>
-            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm">Close</button>
+            <h3 className="font-black text-xl text-cream">Live 1v1 Rooms</h3>
+            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-aurora font-bold text-sm">Close</button>
           </div>
-          <p className="text-sm text-[#CFC6EC] mb-3">15 synchronized rounds: monster rounds 1–3, 5–7, 9–11, 13–14 · PvP vs each other's locked builds on rounds 4, 8, 12 · Demon Lord boss race on round 15. Both players build simultaneously, then <b>Lock Build</b>.</p>
+          <p className="text-sm text-lavender mb-3">15 synchronized rounds: monster rounds 1–3, 5–7, 9–11, 13–14 · PvP vs each other's locked builds on rounds 4, 8, 12 · Demon Lord boss race on round 15. Both players build simultaneously, then <b>Lock Build</b>.</p>
           {matchUi ? (
             <div className="space-y-2">
-              <p className="text-center">Room code<br /><span className="font-black text-3xl tracking-[0.3em] text-[#FFC94D]">{matchUi.code}</span></p>
-              <p className="text-sm text-center text-[#CFC6EC]">
+              <p className="text-center">Room code<br /><span className="font-black text-3xl tracking-[0.3em] text-gold">{matchUi.code}</span></p>
+              <p className="text-sm text-center text-lavender">
                 {matchUi.peerId ? `Connected with ${matchUi.peerName || "your opponent"} — ${transportKind === "supabase" ? "online (Supabase)" : "local tabs"}.` : "Waiting for opponent… share this code with them."}
               </p>
               {matchUi.role === "host" && matchUi.phase === "lobby" && (
                 <PrepTimeSelector value={prepSeconds} onChange={onPrepSecondsChange} />
               )}
               {matchUi.role !== "host" && (
-                <p className="text-xs text-center text-[#CFC6EC]">Prep time is set by the host ({prepSeconds >= 60 ? "1m" : `${prepSeconds}s`} per round).</p>
+                <p className="text-xs text-center text-lavender">Prep time is set by the host ({prepSeconds >= 60 ? "1m" : `${prepSeconds}s`} per round).</p>
               )}
               <div className="flex gap-2 justify-center pt-1">
-                <button type="button" onClick={onLeave} className="px-4 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm text-[#FFF1CF]">Leave room</button>
+                <button type="button" onClick={onLeave} className="px-4 py-2 rounded-lg bg-panel-raised border border-plum hover:bg-aurora font-bold text-sm text-cream">Leave room</button>
               </div>
             </div>
           ) : (
@@ -567,11 +567,11 @@ function LiveRoomPanel({ matchUi, transportKind, prepSeconds, onPrepSecondsChang
               <button type="button" onClick={() => onCreate(generateRoomCode())} className="w-full px-4 py-2.5 rounded-xl btn-primary font-black">Create room</button>
               <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); tryJoin(); }}>
                 <input value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="Room code" aria-label="Room code" aria-invalid={Boolean(err)}
-                  className="flex-1 bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-2 font-black tracking-widest text-center uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD97D]" maxLength={6} />
-                <button type="submit" className="px-4 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm text-[#FFF1CF]">Join</button>
+                  className="flex-1 bg-black/40 border border-plum rounded-lg px-3 py-2 font-black tracking-widest text-center uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD97D]" maxLength={6} />
+                <button type="submit" className="px-4 py-2 rounded-lg bg-panel-raised border border-plum hover:bg-aurora font-bold text-sm text-cream">Join</button>
               </form>
-              {err && <p role="alert" className="text-sm text-[#FF8FA3]">{err}</p>}
-              <p className="text-xs text-[#CFC6EC]">
+              {err && <p role="alert" className="text-sm text-danger-soft">{err}</p>}
+              <p className="text-xs text-lavender">
                 {supabaseConfigured
                   ? "Online: rooms sync in real time via Supabase Realtime — share the code anywhere."
                   : "Local transport: open the game in a second tab or window and join there — rooms sync between tabs of this browser. Configure VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY (see .env.example) for online play across devices."}
@@ -834,31 +834,31 @@ function BuildBuilder({
           role="dialog"
           aria-modal="true"
           aria-labelledby="deck-builder-title"
-          className="arena-modal-panel pointer-events-auto w-full max-w-[1080px] h-[min(860px,93dvh)] flex flex-col overflow-hidden rounded-2xl bg-[#1B1338]/96 backdrop-blur-md border-2 border-[#FFC94D]/65 shadow-[0_24px_64px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,241,207,0.12)] text-[#FFF1CF] focus:outline-none"
+          className="arena-modal-panel pointer-events-auto w-full max-w-[1080px] h-[min(860px,93dvh)] flex flex-col overflow-hidden rounded-2xl bg-[#1B1338]/96 backdrop-blur-md border-2 border-gold/65 shadow-[0_24px_64px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,241,207,0.12)] text-cream focus:outline-none"
         >
           {/* FIXED HEADER */}
-          <header className="shrink-0 px-5 pt-4 pb-3 border-b border-[#8B7BB8]/35 bg-[#150E2E]/85">
+          <header className="shrink-0 px-5 pt-4 pb-3 border-b border-plum/35 bg-[#150E2E]/85">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#2E2452] border border-[#FFC94D]/55 text-[#FFC94D] shrink-0" aria-hidden="true">
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-panel border border-gold/55 text-gold shrink-0" aria-hidden="true">
                   <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
                     <rect x="3" y="7" width="18" height="13" rx="1.5" />
                     <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18M12 13v4" />
                   </svg>
                 </span>
                 <div className="min-w-0">
-                  <h3 id="deck-builder-title" className="font-black text-lg sm:text-xl leading-tight text-[#FFF1CF] truncate">
+                  <h3 id="deck-builder-title" className="font-black text-lg sm:text-xl leading-tight text-cream truncate">
                     Deck Builder
                   </h3>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <p className="text-xs text-[#CFC6EC] truncate">
+                    <p className="text-xs text-lavender truncate">
                       Plan a target build and equip it to highlight its pieces in Truck-kun&apos;s Shop.
                     </p>
                     <button
                       type="button"
                       onClick={() => setHowItWorksOpen((v) => !v)}
                       aria-expanded={howItWorksOpen}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#4DE8D8] hover:text-[#FFF1CF] transition-colors cursor-pointer shrink-0"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-portal hover:text-cream transition-colors cursor-pointer shrink-0"
                     >
                       <svg
                         className={`w-3 h-3 transition-transform ${howItWorksOpen ? "rotate-90" : ""}`}
@@ -876,7 +876,7 @@ function BuildBuilder({
                   <button
                     type="button"
                     onClick={onRequestLogin}
-                    className="hidden sm:inline-flex items-center px-2.5 py-1.5 rounded-lg bg-[#FFC94D]/15 border border-[#FFC94D]/60 text-[#FFC94D] hover:bg-[#FFC94D]/25 font-bold text-xs cursor-pointer"
+                    className="hidden sm:inline-flex items-center px-2.5 py-1.5 rounded-lg bg-gold/15 border border-gold/60 text-gold hover:bg-gold/25 font-bold text-xs cursor-pointer"
                   >
                     Log in to sync
                   </button>
@@ -886,7 +886,7 @@ function BuildBuilder({
                   onClick={onClose}
                   aria-label="Close Deck Builder"
                   title="Close (Esc)"
-                  className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#2E2452] border border-[#8B7BB8]/65 text-[#FFF1CF] hover:bg-[#3D3170] hover:border-[#FFC94D] hover:text-[#FFC94D] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFC94D]"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-panel border border-plum/65 text-cream hover:bg-panel-raised hover:border-gold hover:text-gold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
                 >
                   <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M18 6L6 18M6 6l12 12" />
@@ -896,8 +896,8 @@ function BuildBuilder({
             </div>
 
             {howItWorksOpen && (
-              <p className="mt-2 rounded-lg bg-[#120C29] border border-[#8B7BB8]/40 px-3 py-2 text-xs text-[#CFC6EC] leading-relaxed">
-                Design a target loadout in any of the 3 slots (or load a recommended deck), then click <b className="text-[#FFC94D]">Equip</b>. Pieces from your equipped deck are badged <b className="text-[#FFC94D]">★ REC</b> in the shop so you can spot them fast. Equipping a deck only highlights items—it never grants free gear. Combined items in your deck also highlight their crafting components until you merge them.
+              <p className="mt-2 rounded-lg bg-[#120C29] border border-plum/40 px-3 py-2 text-xs text-lavender leading-relaxed">
+                Design a target loadout in any of the 3 slots (or load a recommended deck), then click <b className="text-gold">Equip</b>. Pieces from your equipped deck are badged <b className="text-gold">★ REC</b> in the shop so you can spot them fast. Equipping a deck only highlights items—it never grants free gear. Combined items in your deck also highlight their crafting components until you merge them.
               </p>
             )}
 
@@ -916,13 +916,13 @@ function BuildBuilder({
                     onClick={() => { setActive(i); setConfirmDeck(null); setPostOpen(false); }}
                     className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm border transition-colors cursor-pointer truncate ${
                       isSelected
-                        ? "bg-[#FFC94D] text-[#1B1338] border-[#FFC94D] shadow-[0_2px_10px_rgba(255,201,77,0.3)]"
-                        : "bg-[#2E2452]/80 text-[#E8E1FA] border-[#8B7BB8]/60 hover:bg-[#3D3170] hover:text-[#FFF1CF]"
+                        ? "bg-gold text-[#1B1338] border-gold shadow-[0_2px_10px_rgba(255,201,77,0.3)]"
+                        : "bg-panel/80 text-[#E8E1FA] border-plum/60 hover:bg-panel-raised hover:text-cream"
                     }`}
                   >
                     {isEq && (
                       <svg
-                        className={`w-3.5 h-3.5 shrink-0 ${isSelected ? "text-[#1B1338]" : "text-[#FFC94D]"}`}
+                        className={`w-3.5 h-3.5 shrink-0 ${isSelected ? "text-[#1B1338]" : "text-gold"}`}
                         viewBox="0 0 24 24" fill="currentColor" aria-label="Equipped"
                       >
                         <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
@@ -938,23 +938,23 @@ function BuildBuilder({
           {/* INDEPENDENTLY SCROLLABLE TWO-COLUMN BODY */}
           <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
             {/* LEFT COLUMN: Search + Rotate icon + scrollable category chips + independently scrolling 40px Item List */}
-            <div className="w-full md:w-[310px] lg:w-[340px] shrink-0 flex flex-col min-h-0 max-h-[38vh] md:max-h-none border-b md:border-b-0 md:border-r border-[#8B7BB8]/35 bg-[#160F30]/60 p-3">
+            <div className="w-full md:w-[310px] lg:w-[340px] shrink-0 flex flex-col min-h-0 max-h-[38vh] md:max-h-none border-b md:border-b-0 md:border-r border-plum/35 bg-[#160F30]/60 p-3">
               <div className="shrink-0 flex items-center gap-1.5 mb-2">
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search items…"
                   aria-label="Search items"
-                  className="flex-1 min-w-0 bg-[#120C29] border border-[#8B7BB8]/75 focus:border-[#FFC94D] rounded-lg px-3 py-1.5 text-xs sm:text-sm text-[#FFF1CF] placeholder:text-[#9A8FB5] focus:outline-none"
+                  className="flex-1 min-w-0 bg-[#120C29] border border-plum/75 focus:border-gold rounded-lg px-3 py-1.5 text-xs sm:text-sm text-cream placeholder:text-muted focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setRotSteps((r) => (r + 1) % 4)}
                   title="Rotate, R / Shift+R"
                   aria-label="Rotate, R / Shift+R"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2E2452] border border-[#8B7BB8]/75 hover:bg-[#3D3170] hover:border-[#FFC94D] text-[#FFF1CF] text-xs font-black transition-colors cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-panel border border-plum/75 hover:bg-panel-raised hover:border-gold text-cream text-xs font-black transition-colors cursor-pointer shrink-0"
                 >
-                  <svg className="w-4 h-4 text-[#FFC94D]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <svg className="w-4 h-4 text-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M21 12a9 9 0 1 1-2.64-6.36" />
                     <path d="M21 3v6h-6" />
                   </svg>
@@ -977,8 +977,8 @@ function BuildBuilder({
                     onClick={() => setCategory(c.id)}
                     className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
                       category === c.id
-                        ? "bg-[#FFC94D] text-[#1B1338] border-[#FFC94D]"
-                        : "bg-[#120C29] text-[#CFC6EC] border-[#8B7BB8]/55 hover:bg-[#2E2452] hover:text-[#FFF1CF]"
+                        ? "bg-gold text-[#1B1338] border-gold"
+                        : "bg-[#120C29] text-lavender border-plum/55 hover:bg-panel hover:text-cream"
                     }`}
                   >
                     {c.label}
@@ -1003,8 +1003,8 @@ function BuildBuilder({
                       style={{ borderColor: selected ? "#FFC94D" : rHex }}
                       className={`w-full flex items-center gap-2.5 p-1.5 rounded-xl text-left border transition-colors cursor-grab active:cursor-grabbing ${
                         selected
-                          ? "bg-[#FFC94D]/20 text-[#FFF1CF] ring-1 ring-[#FFC94D]"
-                          : "bg-[#120C29]/90 text-[#FFF1CF] hover:bg-[#2E2452]/90"
+                          ? "bg-gold/20 text-cream ring-1 ring-gold"
+                          : "bg-[#120C29]/90 text-cream hover:bg-panel/90"
                       }`}
                     >
                       <span
@@ -1015,18 +1015,18 @@ function BuildBuilder({
                       </span>
                       <span className="flex-1 min-w-0">
                         <span className="flex items-center gap-1.5">
-                          <span className="font-bold text-xs text-[#FFF1CF] truncate">{d.name}</span>
+                          <span className="font-bold text-xs text-cream truncate">{d.name}</span>
                           {d.recipeOnly && (
-                            <span className="px-1 py-0.5 rounded bg-[#9B6BFF]/30 border border-[#C4A0FF]/60 text-[#E0CCFF] text-[9px] font-black leading-none shrink-0">
+                            <span className="px-1 py-0.5 rounded bg-aurora/30 border border-[#C4A0FF]/60 text-[#E0CCFF] text-[9px] font-black leading-none shrink-0">
                               CRAFT
                             </span>
                           )}
                         </span>
-                        <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#CFC6EC] tabular-nums">
+                        <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-lavender tabular-nums">
                           <span>{d.w}×{d.h}</span>
-                          <span className="text-[#8B7BB8]">·</span>
-                          <span className="text-[#FFC94D] font-bold">{d.price}g</span>
-                          <span className="text-[#8B7BB8]">·</span>
+                          <span className="text-plum">·</span>
+                          <span className="text-gold font-bold">{d.price}g</span>
+                          <span className="text-plum">·</span>
                           <span className="capitalize text-[10px]" style={{ color: rHex }}>{d.rarity}</span>
                         </span>
                       </span>
@@ -1034,7 +1034,7 @@ function BuildBuilder({
                   );
                 })}
                 {palette.length === 0 && (
-                  <p className="text-xs text-[#CFC6EC] italic text-center py-6">No items match your filter.</p>
+                  <p className="text-xs text-lavender italic text-center py-6">No items match your filter.</p>
                 )}
               </div>
             </div>
@@ -1044,14 +1044,14 @@ function BuildBuilder({
               {/* Recommended & Community Builds */}
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
-                  <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#120C29] border border-[#8B7BB8]/50" role="tablist" aria-label="Build browser">
+                  <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#120C29] border border-plum/50" role="tablist" aria-label="Build browser">
                     <button
                       type="button"
                       role="tab"
                       aria-selected={browseTab === "official"}
                       onClick={() => setBrowseTab("official")}
                       className={`px-2.5 py-1 rounded-md text-[11px] font-black transition-colors cursor-pointer ${
-                        browseTab === "official" ? "bg-[#FFC94D] text-[#1B1338]" : "text-[#CFC6EC] hover:text-[#FFF1CF]"
+                        browseTab === "official" ? "bg-gold text-[#1B1338]" : "text-lavender hover:text-cream"
                       }`}
                     >
                       Recommended ({PRESET_DECKS.length})
@@ -1062,7 +1062,7 @@ function BuildBuilder({
                       aria-selected={browseTab === "community"}
                       onClick={() => { setBrowseTab("community"); if (!communityDecks.length && onRefreshCommunity) onRefreshCommunity(); }}
                       className={`px-2.5 py-1 rounded-md text-[11px] font-black transition-colors cursor-pointer ${
-                        browseTab === "community" ? "bg-[#4DE8D8] text-[#1B1338]" : "text-[#CFC6EC] hover:text-[#FFF1CF]"
+                        browseTab === "community" ? "bg-portal text-[#1B1338]" : "text-lavender hover:text-cream"
                       }`}
                     >
                       Community ({communityDecks.length})
@@ -1073,20 +1073,20 @@ function BuildBuilder({
                       type="button"
                       onClick={onRefreshCommunity}
                       disabled={communityLoading}
-                      className="text-[11px] font-bold text-[#4DE8D8] hover:text-[#FFF1CF] disabled:opacity-50 cursor-pointer"
+                      className="text-[11px] font-bold text-portal hover:text-cream disabled:opacity-50 cursor-pointer"
                     >
                       {communityLoading ? "Loading…" : "Refresh"}
                     </button>
                   ) : (
-                    <span className="text-[11px] text-[#9A8FB5]">Load a starter blueprint</span>
+                    <span className="text-[11px] text-muted">Load a starter blueprint</span>
                   )}
                 </div>
 
                 {browseTab === "community" && communityLoading && communityDecks.length === 0 ? (
-                  <p className="text-xs text-[#CFC6EC] py-3 text-center">Loading community builds…</p>
+                  <p className="text-xs text-lavender py-3 text-center">Loading community builds…</p>
                 ) : shownDecks.length === 0 ? (
-                  <div className="rounded-xl bg-[#120C29]/75 border border-dashed border-[#8B7BB8]/45 px-3 py-4 text-center text-xs text-[#CFC6EC]">
-                    No community builds posted yet — design a build below and click <b className="text-[#4DE8D8]">Post build</b> to be the first!
+                  <div className="rounded-xl bg-[#120C29]/75 border border-dashed border-plum/45 px-3 py-4 text-center text-xs text-lavender">
+                    No community builds posted yet — design a build below and click <b className="text-portal">Post build</b> to be the first!
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1100,22 +1100,22 @@ function BuildBuilder({
                         <div
                           key={preset.id}
                           title={preset.desc || `${preset.name} — Made by: ${preset.authorName}`}
-                          className="min-w-0 overflow-hidden rounded-xl bg-[#2E2452]/65 border border-[#8B7BB8]/50 p-2.5 flex flex-col gap-1.5"
+                          className="min-w-0 overflow-hidden rounded-xl bg-panel/65 border border-plum/50 p-2.5 flex flex-col gap-1.5"
                         >
                           <div className="flex items-center justify-between gap-2 min-w-0">
-                            <span className="font-bold text-xs text-[#FFF1CF] truncate">{preset.name}</span>
-                            <span className="text-[11px] font-black text-[#FFC94D] tabular-nums shrink-0">~{deckCost(preset.items)}g</span>
+                            <span className="font-bold text-xs text-cream truncate">{preset.name}</span>
+                            <span className="text-[11px] font-black text-gold tabular-nums shrink-0">~{deckCost(preset.items)}g</span>
                           </div>
-                          <p className="text-[10px] font-semibold truncate text-[#CFC6EC]">
+                          <p className="text-[10px] font-semibold truncate text-lavender">
                             Made by:{" "}
-                            <span className={isCommunity ? "text-[#4DE8D8] font-bold" : "text-[#FFC94D]/90 font-bold"}>
+                            <span className={isCommunity ? "text-portal font-bold" : "text-gold/90 font-bold"}>
                               {preset.authorName}
                             </span>
                           </p>
                           <div className="flex items-center justify-between gap-2 min-w-0">
                             <div className="flex items-center gap-1 min-w-0">
                               {keyDefs.map((kd) => (
-                                <span key={kd.id} title={kd.name} className="w-6 h-6 shrink-0 rounded bg-[#120C29] border border-[#8B7BB8]/45 flex items-center justify-center p-0.5 overflow-hidden">
+                                <span key={kd.id} title={kd.name} className="w-6 h-6 shrink-0 rounded bg-[#120C29] border border-plum/45 flex items-center justify-center p-0.5 overflow-hidden">
                                   <ItemIcon def={kd} />
                                 </span>
                               ))}
@@ -1123,7 +1123,7 @@ function BuildBuilder({
                             <button
                               type="button"
                               onClick={() => requestLoadDeck(preset)}
-                              className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8]/80 hover:bg-[#9B6BFF] hover:border-[#FFC94D] text-[11px] font-black text-[#FFF1CF] transition-colors cursor-pointer shrink-0"
+                              className="px-2.5 py-1 rounded-lg bg-panel-raised border border-plum/80 hover:bg-aurora hover:border-gold text-[11px] font-black text-cream transition-colors cursor-pointer shrink-0"
                             >
                               Load
                             </button>
@@ -1135,16 +1135,16 @@ function BuildBuilder({
                 )}
 
                 {postMsg && (
-                  <p role="status" className={`mt-2 text-xs font-bold ${postMsg.isError ? "text-[#FF8FA3]" : "text-[#58D68D]"}`}>
+                  <p role="status" className={`mt-2 text-xs font-bold ${postMsg.isError ? "text-danger-soft" : "text-heal"}`}>
                     {postMsg.text}
                   </p>
                 )}
 
                 {/* Inline confirmation banner before overwriting a non-empty deck */}
                 {confirmDeck && (
-                  <div role="alert" className="mt-2 rounded-xl bg-[#FF6B81]/15 border border-[#FF7EB6]/70 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-xs font-semibold text-[#FFF1CF]">
-                      Overwrite <b className="text-[#FFC94D]">{slot?.name?.trim() || `Deck ${active + 1}`}</b> ({items.length} item{items.length === 1 ? "" : "s"}) with <b className="text-[#4DE8D8]">{confirmDeck.name}</b>?
+                  <div role="alert" className="mt-2 rounded-xl bg-danger/15 border border-sakura/70 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-semibold text-cream">
+                      Overwrite <b className="text-gold">{slot?.name?.trim() || `Deck ${active + 1}`}</b> ({items.length} item{items.length === 1 ? "" : "s"}) with <b className="text-portal">{confirmDeck.name}</b>?
                     </span>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -1157,7 +1157,7 @@ function BuildBuilder({
                       <button
                         type="button"
                         onClick={() => setConfirmDeck(null)}
-                        className="px-2.5 py-1 rounded-lg bg-[#2E2452] border border-[#8B7BB8] text-xs font-bold text-[#FFF1CF] hover:bg-[#3D3170] cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg bg-panel border border-plum text-xs font-bold text-cream hover:bg-panel-raised cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -1167,20 +1167,20 @@ function BuildBuilder({
               </div>
 
               {/* Deck name + centered larger Backpack Grid */}
-              <div className="rounded-xl bg-[#120C29]/80 border border-[#8B7BB8]/45 p-3.5">
+              <div className="rounded-xl bg-[#120C29]/80 border border-plum/45 p-3.5">
                 <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
                   <input
                     value={slot?.name ?? ""}
                     placeholder={`Deck ${active + 1} name`}
                     aria-label="Deck name"
                     onChange={(e) => onSlotChange(active, slot ? { ...slot, name: e.target.value } : { name: e.target.value, items: [] })}
-                    className="bg-[#1B1338] border border-[#8B7BB8]/75 focus:border-[#FFC94D] rounded-lg px-3 py-1.5 w-52 font-bold text-sm text-[#FFF1CF] placeholder:text-[#9A8FB5] focus:outline-none"
+                    className="bg-[#1B1338] border border-plum/75 focus:border-gold rounded-lg px-3 py-1.5 w-52 font-bold text-sm text-cream placeholder:text-muted focus:outline-none"
                   />
                   <div className="flex items-center gap-2 text-xs font-bold">
-                    <span className="px-2 py-0.5 rounded-md bg-[#2E2452] border border-[#8B7BB8]/50 text-[#D8CFF2] tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-panel border border-plum/50 text-[#D8CFF2] tabular-nums">
                       {items.length} item{items.length === 1 ? "" : "s"}
                     </span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#2E2452] border border-[#FFC94D]/50 text-[#FFC94D] tabular-nums">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-panel border border-gold/50 text-gold tabular-nums">
                       <GameIcon name="coins" className="w-3 h-3" />
                       ~{totalGold}g
                     </span>
@@ -1294,7 +1294,7 @@ function BuildBuilder({
                   })()}
                 </div>
 
-                <p className="text-[11px] text-[#CFC6EC]/90 text-center mt-2">
+                <p className="text-[11px] text-lavender/90 text-center mt-2">
                   {paletteDef
                     ? `Placing ${defById(paletteDef).name} (${rotSteps * 90}°) — click a cell to place, R to rotate, click again to cancel.`
                     : "Drag to place. Click an item to remove. Right-click to rotate."}
@@ -1310,10 +1310,10 @@ function BuildBuilder({
           {postOpen && onPostBuild && (
             <form
               onSubmit={(e) => { e.preventDefault(); void submitPostBuild(); }}
-              className="shrink-0 px-5 py-2.5 border-t border-[#4DE8D8]/45 bg-[#120C29] flex items-center gap-2.5 flex-wrap"
+              className="shrink-0 px-5 py-2.5 border-t border-portal/45 bg-[#120C29] flex items-center gap-2.5 flex-wrap"
             >
-              <span className="text-xs font-bold text-[#CFC6EC] shrink-0">
-                Made by: <b className="text-[#4DE8D8]">{authorName}</b>
+              <span className="text-xs font-bold text-lavender shrink-0">
+                Made by: <b className="text-portal">{authorName}</b>
               </span>
               <input
                 value={postDesc}
@@ -1321,20 +1321,20 @@ function BuildBuilder({
                 placeholder="Short strategy tip (optional)"
                 maxLength={140}
                 aria-label="Build description"
-                className="flex-1 min-w-[180px] bg-[#1B1338] border border-[#8B7BB8]/75 focus:border-[#4DE8D8] rounded-lg px-3 py-1.5 text-xs text-[#FFF1CF] placeholder:text-[#9A8FB5] focus:outline-none"
+                className="flex-1 min-w-[180px] bg-[#1B1338] border border-plum/75 focus:border-portal rounded-lg px-3 py-1.5 text-xs text-cream placeholder:text-muted focus:outline-none"
               />
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="submit"
                   disabled={postBusy || items.length === 0}
-                  className="px-3.5 py-1.5 rounded-lg bg-[#4DE8D8] text-[#17102E] hover:bg-[#7FF2E6] font-black text-xs cursor-pointer disabled:opacity-50"
+                  className="px-3.5 py-1.5 rounded-lg bg-portal text-void hover:bg-[#7FF2E6] font-black text-xs cursor-pointer disabled:opacity-50"
                 >
                   {postBusy ? "Posting…" : "Publish build"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPostOpen(false)}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#2E2452] border border-[#8B7BB8]/70 text-xs font-bold text-[#FFF1CF] hover:bg-[#3D3170] cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-panel border border-plum/70 text-xs font-bold text-cream hover:bg-panel-raised cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -1343,20 +1343,20 @@ function BuildBuilder({
           )}
 
           {/* STICKY FOOTER (always visible at 1366x768 & 1920x1080) */}
-          <footer className="shrink-0 px-5 py-3 border-t border-[#8B7BB8]/35 bg-[#150E2E]/95 flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-2 text-xs text-[#CFC6EC]">
-              <span className="font-bold text-[#FFF1CF]">{slot?.name?.trim() || "Empty slot"}</span>
-              <span className="text-[#8B7BB8]">·</span>
+          <footer className="shrink-0 px-5 py-3 border-t border-plum/35 bg-[#150E2E]/95 flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2 text-xs text-lavender">
+              <span className="font-bold text-cream">{slot?.name?.trim() || "Empty slot"}</span>
+              <span className="text-plum">·</span>
               <span className="tabular-nums">{items.length} item{items.length === 1 ? "" : "s"}</span>
-              <span className="text-[#8B7BB8]">·</span>
-              <span className="text-[#FFC94D] font-bold tabular-nums">~{totalGold}g</span>
+              <span className="text-plum">·</span>
+              <span className="text-gold font-bold tabular-nums">~{totalGold}g</span>
             </div>
             <div className="flex items-center gap-2">
               {slot && (
                 <button
                   type="button"
                   onClick={() => { onSlotChange(active, null); setConfirmDeck(null); setPostOpen(false); playSfx("back", { volume: 0.3 }); }}
-                  className="px-3.5 py-2 rounded-xl bg-[#2E2452] border border-[#8B7BB8]/75 hover:bg-[#3D3170] hover:border-[#FF7EB6] text-xs sm:text-sm font-bold text-[#FFF1CF] transition-colors cursor-pointer"
+                  className="px-3.5 py-2 rounded-xl bg-panel border border-plum/75 hover:bg-panel-raised hover:border-sakura text-xs sm:text-sm font-bold text-cream transition-colors cursor-pointer"
                 >
                   Clear slot
                 </button>
@@ -1367,7 +1367,7 @@ function BuildBuilder({
                   onClick={() => { setPostOpen((v) => !v); setPostMsg(null); }}
                   disabled={!items.length}
                   title="Share this build with other players in Community Builds"
-                  className="px-3.5 py-2 rounded-xl bg-[#2E2452] border border-[#4DE8D8]/70 text-[#4DE8D8] hover:bg-[#4DE8D8]/15 text-xs sm:text-sm font-black transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  className="px-3.5 py-2 rounded-xl bg-panel border border-portal/70 text-portal hover:bg-portal/15 text-xs sm:text-sm font-black transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   Post build
                 </button>
@@ -1391,7 +1391,7 @@ function BuildBuilder({
           {/* Floating cursor ghost when dragging outside the grid */}
           {dragGhost && !dragGhost.cell && (
             <div className="fixed z-[115] pointer-events-none" style={{ left: dragGhost.x, top: dragGhost.y, transform: "translate(-50%,-50%)" }}>
-              <span className="w-12 h-12 rounded-xl bg-[#2E2452]/90 border-2 border-[#FFC94D] flex items-center justify-center p-1.5 shadow-xl">
+              <span className="w-12 h-12 rounded-xl bg-panel/90 border-2 border-gold flex items-center justify-center p-1.5 shadow-xl">
                 <ItemIcon def={defById(dragGhost.defId)} />
               </span>
             </div>
@@ -1406,11 +1406,11 @@ function BuildBuilder({
             return (
               <div className="item-tooltip deck-item-tooltip" aria-hidden="true" style={{ left: pos.left, top: pos.top }}>
                 <div className="flex items-center gap-2">
-                  <span className="w-9 h-9 rounded-lg bg-[#120C29] border border-[#8B7BB8]/50 flex items-center justify-center p-1 shrink-0">
+                  <span className="w-9 h-9 rounded-lg bg-[#120C29] border border-plum/50 flex items-center justify-center p-1 shrink-0">
                     <ItemIcon def={tipDef} />
                   </span>
                   <div className="min-w-0">
-                    <p className="font-black leading-tight text-[#FFF1CF]">{tipDef.name}</p>
+                    <p className="font-black leading-tight text-cream">{tipDef.name}</p>
                     <p className="text-[11px] text-[#D8CFF2]">{metaLine(tipDef)} · {tipDef.w}×{tipDef.h} · {tipDef.rarity}</p>
                   </div>
                 </div>
@@ -1418,13 +1418,13 @@ function BuildBuilder({
                   <div style={{ display: "grid", gridTemplateColumns: `repeat(${fpDims.w}, 12px)`, gap: 2 }}>
                     {Array.from({ length: fpDims.w * fpDims.h }, (_, i) => {
                       const fx = i % fpDims.w, fy = Math.floor(i / fpDims.w);
-                      return <span key={i} style={{ width: 12, height: 12, borderRadius: 2 }} className={filled.has(`${fx},${fy}`) ? "bg-[#FFC94D] border border-[#241B35]" : "bg-white/10 border border-white/25"} />;
+                      return <span key={i} style={{ width: 12, height: 12, borderRadius: 2 }} className={filled.has(`${fx},${fy}`) ? "bg-gold border border-ink" : "bg-white/10 border border-white/25"} />;
                     })}
                   </div>
                 </div>
-                <p className="text-xs mt-1.5 leading-snug text-[#FFF1CF]/95">{tipDef.desc}</p>
+                <p className="text-xs mt-1.5 leading-snug text-cream/95">{tipDef.desc}</p>
                 {tipDef.type === "weapon" && (
-                  <p className="text-[#FFC94D] text-xs font-semibold mt-1">{weaponStatLine(tipDef)}</p>
+                  <p className="text-gold text-xs font-semibold mt-1">{weaponStatLine(tipDef)}</p>
                 )}
                 <p className="text-xs text-[#D8CFF2] mt-1">
                   Buy {tipDef.price}g · Sell {sellPriceOf(tipDef)}g{tipDef.sockets ? ` · ${tipDef.sockets} socket(s)` : ""}
@@ -2839,42 +2839,42 @@ export default function App() {
         <div className="flex items-center gap-3 min-w-0">
           <span className="flex items-center gap-1.5" role="img" aria-label={`${Math.max(0, lives)} of ${RUN_MAX_HP} run health`}>
             <HeartIcon filled={lives > 0} className="w-5 h-5" />
-            <span className="inline-block w-24 h-3 rounded-full bg-black/40 border border-[#241B35] overflow-hidden align-middle">
+            <span className="inline-block w-24 h-3 rounded-full bg-black/40 border border-ink overflow-hidden align-middle">
               <span className="block h-full hp-bar" style={{ width: `${Math.max(0, Math.min(100, (lives / RUN_MAX_HP) * 100))}%` }} />
             </span>
-            <b className="text-sm text-[#FFF1CF] [text-shadow:0_1px_3px_#17102E]">{Math.max(0, lives)}<span className="opacity-60">/{RUN_MAX_HP}</span></b>
+            <b className="text-sm text-cream [text-shadow:0_1px_3px_#17102E]">{Math.max(0, lives)}<span className="opacity-60">/{RUN_MAX_HP}</span></b>
           </span>
-          <span className="text-sm font-bold text-[#FFF1CF] [text-shadow:0_1px_3px_#17102E]">Round {round}</span>
-          <span className="text-sm font-black text-[#FFC94D] inline-flex items-center gap-1.5 [text-shadow:0_1px_3px_#17102E]">
-            <span className="inline-block w-3.5 h-3.5 rounded-full bg-[#FFC94D] border-2 border-[#8a6d1f]" aria-hidden="true" />{gold}
+          <span className="text-sm font-bold text-cream [text-shadow:0_1px_3px_#17102E]">Round {round}</span>
+          <span className="text-sm font-black text-gold inline-flex items-center gap-1.5 [text-shadow:0_1px_3px_#17102E]">
+            <span className="inline-block w-3.5 h-3.5 rounded-full bg-gold border-2 border-[#8a6d1f]" aria-hidden="true" />{gold}
           </span>
-          <span className="hidden sm:inline text-sm text-[#FFF1CF]/85 [text-shadow:0_1px_3px_#17102E]">Wins {wins}</span>
+          <span className="hidden sm:inline text-sm text-cream/85 [text-shadow:0_1px_3px_#17102E]">Wins {wins}</span>
           {screen === "game" && phase === "shop" && (
-            <span className={`inline-flex items-center gap-1.5 text-sm font-black [text-shadow:0_1px_3px_#17102E] ${prepSeconds <= 10 ? "text-[#FF8FA3] animate-pulse" : "text-[#FFC94D]"}`} role="timer" aria-label={`Prep time ${prepSeconds} seconds`} title="Prep time remaining">
+            <span className={`inline-flex items-center gap-1.5 text-sm font-black [text-shadow:0_1px_3px_#17102E] ${prepSeconds <= 10 ? "text-danger-soft animate-pulse" : "text-gold"}`} role="timer" aria-label={`Prep time ${prepSeconds} seconds`} title="Prep time remaining">
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5M9 2h6" /></svg>
               {prepSeconds}s
             </span>
           )}
         </div>
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[11px] uppercase tracking-wider text-[#9A8FB5] font-black hidden sm:inline">Next enemy</span>
+          <span className="text-[11px] uppercase tracking-wider text-muted font-black hidden sm:inline">Next enemy</span>
           <EnemyAvatar opponent={opponent} size={34} />
-          <span className="font-black text-[#FFF1CF] truncate [text-shadow:0_2px_0_#241B35]">{opponent.boss ? "BOSS · " : ""}{opponent.name}</span>
+          <span className="font-black text-cream truncate [text-shadow:0_2px_0_#241B35]">{opponent.boss ? "BOSS · " : ""}{opponent.name}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <button type="button" onClick={() => setSettingsOpen(true)} title="Settings (audio + account)" aria-label="Settings" className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#2E2452] font-bold leading-none">
+          <button type="button" onClick={() => setSettingsOpen(true)} title="Settings (audio + account)" aria-label="Settings" className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-panel font-bold leading-none">
             <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3" /><path d="M14 2v4M8 10v4M16 18v4" /></svg>
           </button>
-          <button type="button" onClick={() => { setLeaderboardOpen(true); void loadLeaderboard(); }} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#FFC94D] text-[#FFC94D] hover:bg-[#4a3d80] font-bold">Leaderboard</button>
-          <button type="button" onClick={() => setAuthOpen(true)} title={auth.userId ? "Your account and rating" : "Login required for ranked live play"} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold max-w-[180px] truncate">
+          <button type="button" onClick={() => { setLeaderboardOpen(true); void loadLeaderboard(); }} className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-gold text-gold hover:bg-[#4a3d80] font-bold">Leaderboard</button>
+          <button type="button" onClick={() => setAuthOpen(true)} title={auth.userId ? "Your account and rating" : "Login required for ranked live play"} className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-[#4a3d80] font-bold max-w-[180px] truncate">
             {auth.userId ? `${auth.profile?.display_name ?? "Account"} · ${auth.profile?.rating ?? "—"}` : "Login"}
           </button>
-          <button type="button" onClick={toggleSound} title={soundMuted ? "Unmute sounds" : "Mute sounds"} aria-label={soundMuted ? "Unmute sounds" : "Mute sounds"} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#2E2452] font-bold">{soundMuted ? (<svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16 9 6 6M22 9l-6 6"/></svg>) : (<svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.6 5.4a9 9 0 0 1 0 13.2"/></svg>)}</button>
+          <button type="button" onClick={toggleSound} title={soundMuted ? "Unmute sounds" : "Mute sounds"} aria-label={soundMuted ? "Unmute sounds" : "Mute sounds"} className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-panel font-bold">{soundMuted ? (<svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16 9 6 6M22 9l-6 6"/></svg>) : (<svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.6 5.4a9 9 0 0 1 0 13.2"/></svg>)}</button>
           {screen === "game" && phase === "shop" && (
             <>
-              <button type="button" onClick={() => { setRecipesOpen((v) => !v); setGuideOpen(false); }} className="relative text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#FFC94D] text-[#FFC94D] hover:bg-[#4a3d80] font-bold">Recipe Book{readyMergeCount > 0 && <span className="absolute -top-2 -right-2 min-w-5 h-5 px-1 rounded-full bg-[#FF5277] text-white text-[11px] font-black flex items-center justify-center" aria-label={`${readyMergeCount} recipe(s) ready to merge`}>{readyMergeCount}</span>}</button>
-              <button type="button" onClick={() => { setGuideOpen((v) => !v); setRecipesOpen(false); }} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold">Guide</button>
-              <button type="button" onClick={() => setScreen("menu")} className="text-sm px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold">Menu</button>
+              <button type="button" onClick={() => { setRecipesOpen((v) => !v); setGuideOpen(false); }} className="relative text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-gold text-gold hover:bg-[#4a3d80] font-bold">Recipe Book{readyMergeCount > 0 && <span className="absolute -top-2 -right-2 min-w-5 h-5 px-1 rounded-full bg-hp text-white text-[11px] font-black flex items-center justify-center" aria-label={`${readyMergeCount} recipe(s) ready to merge`}>{readyMergeCount}</span>}</button>
+              <button type="button" onClick={() => { setGuideOpen((v) => !v); setRecipesOpen(false); }} className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-[#4a3d80] font-bold">Guide</button>
+              <button type="button" onClick={() => setScreen("menu")} className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-[#4a3d80] font-bold">Menu</button>
             </>
           )}
         </div>
@@ -3040,7 +3040,7 @@ export default function App() {
           {!battle.over && phase === "battle" && (
             <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-40">
               <div className="plate flex items-center gap-3 px-3.5 py-1.5">
-                <div className="w-24 sm:w-32 h-2.5 bg-black/35 rounded-full overflow-hidden border border-[#241B35]" title="Battle progress">
+                <div className="w-24 sm:w-32 h-2.5 bg-black/35 rounded-full overflow-hidden border border-ink" title="Battle progress">
                   <div className="hp-fill h-full progress-bar" style={{ width: Math.min(100, (battle.elapsed / 90) * 100) + "%" }} />
                 </div>
                 <button type="button" onClick={togglePause} className="font-black text-base leading-none cursor-pointer" title={battlePaused ? "Resume" : "Pause"}>{battlePaused ? "Play" : "Pause"}</button>
@@ -3076,30 +3076,30 @@ export default function App() {
                 style={{ width: "100%" }}
               />
             ) : (
-              <div className="monster-intent-card rounded-xl border-2 border-[#8B7BB8] bg-[#17102E]/82 px-3.5 py-2.5 shadow-lg">
+              <div className="monster-intent-card rounded-xl border-2 border-plum bg-void/82 px-3.5 py-2.5 shadow-lg">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-black text-sm text-[#FFF1CF] truncate">{opponent.name}</span>
+                  <span className="font-black text-sm text-cream truncate">{opponent.name}</span>
                   {opponent.boss && (
-                    <span className="px-1.5 py-0.5 rounded bg-[#FF6B81] text-[#17102E] text-[11px] font-black uppercase tracking-wider shrink-0">Boss</span>
+                    <span className="px-1.5 py-0.5 rounded bg-danger text-void text-[11px] font-black uppercase tracking-wider shrink-0">Boss</span>
                   )}
                 </div>
                 {enemyWeapon && (
-                  <div className="mt-1 flex items-center justify-between gap-2 text-xs text-[#CFC6EC]">
-                    <span className="font-bold text-[#FFC94D] truncate">{enemyWeapon.label}</span>
+                  <div className="mt-1 flex items-center justify-between gap-2 text-xs text-lavender">
+                    <span className="font-bold text-gold truncate">{enemyWeapon.label}</span>
                     <span className="tabular-nums font-semibold shrink-0">
                       {enemyWeapon.damageMin ?? enemyWeapon.damage}–{enemyWeapon.damageMax ?? enemyWeapon.damage} dmg · {enemyWeapon.cooldown.toFixed(1)}s
                     </span>
                   </div>
                 )}
                 {enemyWeapon && (
-                  <div className="mt-1 flex items-center gap-2 text-[11px] text-[#9A8FB5]">
+                  <div className="mt-1 flex items-center gap-2 text-[11px] text-muted">
                     <span>Acc {enemyWeapon.accuracy ?? 90}%</span>
                     <span>·</span>
                     <span>Stamina {enemyWeapon.staminaCost ?? 1}</span>
                     {(enemyWeapon.poison || 0) > 0 && (
                       <>
                         <span>·</span>
-                        <span className="text-[#C77DFF] font-bold">Poison +{enemyWeapon.poison}</span>
+                        <span className="text-poison font-bold">Poison +{enemyWeapon.poison}</span>
                       </>
                     )}
                   </div>
@@ -3257,7 +3257,7 @@ export default function App() {
           </div>
         </div>
       </main>
-      <footer className="text-center text-[#9A8FB5] text-xs pb-6 px-4">Isekai Inventory — Pocket-Sekai Auto Battles. Inspired by Backpack Battles-style auto-battlers. Not affiliated with Playsaurus/PlayWithFurcifer.</footer>
+      <footer className="text-center text-muted text-xs pb-6 px-4">Isekai Inventory — Pocket-Sekai Auto Battles. Inspired by Backpack Battles-style auto-battlers. Not affiliated with Playsaurus/PlayWithFurcifer.</footer>
       <Suspense fallback={null}>
         {settingsOpen && (
           <SettingsPanel volumes={soundVolumes} muted={soundMuted} profile={auth.profile} email={auth.email}
@@ -3280,7 +3280,7 @@ export default function App() {
     const sekaiRank = rankForRating(sekaiPower);
     const sekaiProgressPct = rankProgressPct(sekaiPower);
     return (
-      <div className="relative min-h-[100dvh] overflow-x-hidden overflow-y-auto bg-[#17102E] text-[#F6ECD4] flex flex-col">
+      <div className="relative min-h-[100dvh] overflow-x-hidden overflow-y-auto bg-void text-[#F6ECD4] flex flex-col">
         {menuPhoto !== "ok" && <MenuHutBackground />}
         {menuPhoto !== "error" && (
           <img src="/assets/menu-hut.webp" alt="" aria-hidden="true" fetchPriority="high" decoding="async"
@@ -3290,7 +3290,7 @@ export default function App() {
         )}
         <div className="absolute inset-0 bg-gradient-to-b from-[#110D24]/60 via-transparent to-[#110D24]/50" />
         {/* gentle centre glow behind logo/banners + edge & bottom vignettes */}
-        <div className="absolute left-1/2 top-[13%] -translate-x-1/2 w-[min(920px,95vw)] h-[430px] rounded-full bg-[#FFC94D]/10 blur-3xl pointer-events-none z-[4]" aria-hidden="true" />
+        <div className="absolute left-1/2 top-[13%] -translate-x-1/2 w-[min(920px,95vw)] h-[430px] rounded-full bg-gold/10 blur-3xl pointer-events-none z-[4]" aria-hidden="true" />
         <div className="menu-vignette absolute inset-0 pointer-events-none z-[6]" aria-hidden="true" />
         <div className="menu-bottom-vignette absolute inset-x-0 bottom-0 h-[24%] pointer-events-none z-[7]" aria-hidden="true" />
         {/* drifting fireflies/sparkles */}
@@ -3571,8 +3571,8 @@ export default function App() {
                 <div className="flex items-center gap-2 min-w-0 text-left">
                   <img src="/assets/truck-kun.png" alt="Truck-kun, your travelling shopkeeper" draggable={false} className="relative z-10 block h-9 w-auto object-contain shrink-0 [image-rendering:pixelated] drop-shadow-[0_3px_0_rgba(0,0,0,0.35)]" />
                   <div className="min-w-0">
-                    <p className="relative z-10 font-black text-sm text-[#FFF1CF] leading-tight truncate [text-shadow:0_2px_0_#241B35]">Truck-kun's Shop</p>
-                    <p className="text-[11px] text-[#CFC6EC] truncate">Honest goods, fair gold</p>
+                    <p className="relative z-10 font-black text-sm text-cream leading-tight truncate [text-shadow:0_2px_0_#241B35]">Truck-kun's Shop</p>
+                    <p className="text-[11px] text-lavender truncate">Honest goods, fair gold</p>
                   </div>
                 </div>
                 <div className="purse-badge shrink-0 !py-1 !px-2.5 text-xs" title="Your gold">
@@ -3580,17 +3580,17 @@ export default function App() {
                   <span>{gold}g</span>
                 </div>
               </div>
-              <button onClick={reroll} disabled={inBattle || gold < currentRerollCost || !shopHasRerollableSlot(shop)} title={shopHasRerollableSlot(shop) ? "Replace all non-reserved shop items (sold slots refill too). Reserve items you want to keep. Rerolling cancels any active Trade Offer." : "All shop items are reserved — unreserve one to reroll"} className="w-full px-3 py-1.5 rounded-lg bg-[#17102E]/85 border border-[#FFC94D] text-[#FFC94D] hover:bg-[#2E2452] disabled:opacity-70 font-bold text-xs cursor-pointer">Reroll shop ({currentRerollCost}g)</button>
+              <button onClick={reroll} disabled={inBattle || gold < currentRerollCost || !shopHasRerollableSlot(shop)} title={shopHasRerollableSlot(shop) ? "Replace all non-reserved shop items (sold slots refill too). Reserve items you want to keep. Rerolling cancels any active Trade Offer." : "All shop items are reserved — unreserve one to reroll"} className="w-full px-3 py-1.5 rounded-lg bg-void/85 border border-gold text-gold hover:bg-panel disabled:opacity-70 font-bold text-xs cursor-pointer">Reroll shop ({currentRerollCost}g)</button>
               <div className="mt-1.5 flex flex-wrap justify-center gap-1 text-[11px] font-bold" title="Current round shop rarity odds">
                 {RARITY_ORDER.filter((t) => currentRoundOdds[t] > 0).map((t) => (
-                  <span key={t} className="px-1.5 py-0.5 rounded bg-[#17102E]/80 border border-white/15"
+                  <span key={t} className="px-1.5 py-0.5 rounded bg-void/80 border border-white/15"
                     style={{ color: ({ common: "#D9D2C3", rare: "#57B8FF", epic: "#C4A0FF", legendary: "#FFC94D", godly: "#FF7EB6" })[t] }}>
                     {t[0].toUpperCase()} {currentRoundOdds[t]}%
                   </span>
                 ))}
               </div>
               {currentTradeChancePct > 5 && (
-                <p className="text-[11px] text-[#4DE8D8] mt-1 font-semibold">Trade Offer chance: {currentTradeChancePct}%</p>
+                <p className="text-[11px] text-portal mt-1 font-semibold">Trade Offer chance: {currentTradeChancePct}%</p>
               )}
             </div>
             {tradeOffer && (() => {
@@ -3602,29 +3602,29 @@ export default function App() {
                   onClick={() => { if (held && !inBattle && Date.now() - stashDropAtRef.current > 600) acceptTradeWithHeld(); }}
                   className={`trade-box mb-2.5 ${dragPos && dragOverTrade ? "trade-drop-active" : held && matchesHeld ? "trade-drop-ready cursor-pointer" : ""}`}>
                   <div className="flex items-center justify-between gap-1 mb-1">
-                    <span className="text-[11px] font-black text-[#FFC94D] uppercase tracking-wide">Trade Offer</span>
-                    <span className="text-[11px] text-[#CFC6EC]">Reroll cancels</span>
+                    <span className="text-[11px] font-black text-gold uppercase tracking-wide">Trade Offer</span>
+                    <span className="text-[11px] text-lavender">Reroll cancels</span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0 flex-1"
                       onMouseEnter={(ev) => showTip(wantDef, ev)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}>
                       <span className="text-xl shrink-0"><ItemIcon def={wantDef} /></span>
                       <div className="min-w-0">
-                        <div className="text-[11px] text-[#CFC6EC]">Give</div>
-                        <div className="text-xs font-bold text-[#FFF1CF] truncate">{wantDef.name}</div>
+                        <div className="text-[11px] text-lavender">Give</div>
+                        <div className="text-xs font-bold text-cream truncate">{wantDef.name}</div>
                       </div>
                     </div>
-                    <span className="text-[#FFC94D] font-black text-sm shrink-0">→</span>
+                    <span className="text-gold font-black text-sm shrink-0">→</span>
                     <div className="flex items-center gap-1.5 min-w-0 flex-1"
                       onMouseEnter={(ev) => showTip(giveDef, ev)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}>
                       <span className="text-xl shrink-0"><ItemIcon def={giveDef} /></span>
                       <div className="min-w-0">
-                        <div className="text-[11px] text-[#4DE8D8]">Get</div>
-                        <div className="text-xs font-bold text-[#FFF1CF] truncate">{giveDef.name}</div>
+                        <div className="text-[11px] text-portal">Get</div>
+                        <div className="text-xs font-bold text-cream truncate">{giveDef.name}</div>
                       </div>
                     </div>
                   </div>
-                  <p className="text-[11px] text-[#FFF1CF]/85 mt-1 text-center">
+                  <p className="text-[11px] text-cream/85 mt-1 text-center">
                     {matchesHeld ? "Drop or click here to complete trade!" : `Drag your ${wantDef.name} here to swap`}
                   </p>
                 </div>
@@ -3640,38 +3640,38 @@ export default function App() {
                 return (
                   <div key={i}
                     onMouseEnter={(ev) => showTip(def, ev, slot.sold ? null : effPrice)} onMouseMove={trackTip} onMouseLeave={() => setHoverDef(null)}
-                    className={`shop-card shop-card-compact ${slot.sold ? "shop-card-sold" : ""} ${cantAfford ? "cant-afford" : ""} ${slot.reserved && !slot.sold ? "ring-2 ring-[#FFC94D]" : ""} ${inEquippedDeck && !slot.sold ? "shadow-[0_0_0_2px_#FFC94D66]" : ""}`}
+                    className={`shop-card shop-card-compact ${slot.sold ? "shop-card-sold" : ""} ${cantAfford ? "cant-afford" : ""} ${slot.reserved && !slot.sold ? "ring-2 ring-gold" : ""} ${inEquippedDeck && !slot.sold ? "shadow-[0_0_0_2px_#FFC94D66]" : ""}`}
                     style={{ borderColor: slot.sold ? "#5B4B8A" : (({ common: "#D9D2C3", rare: "#57B8FF", epic: "#A06BFF", legendary: "#FFC94D", godly: "#FF7EB6" })[def.rarity] || "#8B7BB8") }}>
                     {!slot.sold && (
                       <button type="button" onClick={() => toggleReserve(i)} disabled={inBattle} title={slot.reserved ? "Unreserve this item" : "Reserve: keep this item through rerolls and next round"}
-                        className={`absolute top-1 right-1 min-h-[24px] px-2 py-0.5 rounded text-[11px] font-black cursor-pointer disabled:opacity-70 ${slot.reserved ? "bg-[#FFC94D] text-[#241B35]" : "bg-[#17102E]/90 text-[#FFC94D] border border-[#FFC94D]/40 hover:bg-[#2E2452]"}`}>
+                        className={`absolute top-1 right-1 min-h-[24px] px-2 py-0.5 rounded text-[11px] font-black cursor-pointer disabled:opacity-70 ${slot.reserved ? "bg-gold text-ink" : "bg-void/90 text-gold border border-gold/40 hover:bg-panel"}`}>
                         {slot.reserved ? "Locked" : "Reserve"}
                       </button>
                     )}
                     <div className="shop-card-icon mt-2"><ItemIcon def={def} /></div>
-                    <div className="font-bold text-xs leading-tight text-[#FFF1CF] mt-1 line-clamp-2">{def.name}</div>
-                    <div className="text-[#CFC6EC] text-[11px] leading-tight mt-0.5 line-clamp-2">{def.desc}</div>
+                    <div className="font-bold text-xs leading-tight text-cream mt-1 line-clamp-2">{def.name}</div>
+                    <div className="text-lavender text-[11px] leading-tight mt-0.5 line-clamp-2">{def.desc}</div>
                     <div className="flex flex-wrap justify-center gap-1 mt-1">
-                      {slot.sale && !slot.sold && <span className="px-1 rounded bg-[#58D68D]/20 border border-[#58D68D]/60 text-[#7EE2A8] text-[11px] font-black">SALE</span>}
-                      {slot.upgraded && !slot.sold && <span className="px-1 rounded bg-[#4DE8D8]/20 border border-[#4DE8D8]/60 text-[#4DE8D8] text-[11px] font-black">★ UP</span>}
-                      {inEquippedDeck && !slot.sold && <span className="px-1 rounded bg-[#FFC94D] text-[#241B35] text-[11px] font-black">★ REC</span>}
+                      {slot.sale && !slot.sold && <span className="px-1 rounded bg-heal/20 border border-heal/60 text-[#7EE2A8] text-[11px] font-black">SALE</span>}
+                      {slot.upgraded && !slot.sold && <span className="px-1 rounded bg-portal/20 border border-portal/60 text-portal text-[11px] font-black">★ UP</span>}
+                      {inEquippedDeck && !slot.sold && <span className="px-1 rounded bg-gold text-ink text-[11px] font-black">★ REC</span>}
                       {craftInfo && craftInfo.selfUpgradeReady && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-[#4DE8D8]/25 border border-[#4DE8D8] text-[#4DE8D8] text-[11px] font-black" title="You own 1 — buy to merge 2× into an upgrade!">
+                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-portal/25 border border-portal text-portal text-[11px] font-black" title="You own 1 — buy to merge 2× into an upgrade!">
                           <GameIcon name="anvil" className="w-2.5 h-2.5" />2× MERGE!
                         </span>
                       )}
                       {craftInfo && !craftInfo.selfUpgradeReady && craftInfo.readyCount > 0 && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-[#4DE8D8]/25 border border-[#4DE8D8] text-[#4DE8D8] text-[11px] font-black" title="Buying this completes a craftable recipe!">
+                        <span className="inline-flex items-center gap-0.5 px-1.5 rounded bg-portal/25 border border-portal text-portal text-[11px] font-black" title="Buying this completes a craftable recipe!">
                           <GameIcon name="anvil" className="w-2.5 h-2.5" />CRAFT!
                         </span>
                       )}
                       {craftInfo && craftInfo.readyCount === 0 && craftInfo.hasSelfUpgrade && (
-                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-[#9B6BFF]/25 border border-[#C4A0FF]/70 text-[#E0CCFF] text-[11px] font-bold" title="Collect 2× of this item to merge into an upgrade — hover to inspect">
+                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-aurora/25 border border-[#C4A0FF]/70 text-[#E0CCFF] text-[11px] font-bold" title="Collect 2× of this item to merge into an upgrade — hover to inspect">
                           <GameIcon name="anvil" className="w-2.5 h-2.5" />2× Merge
                         </span>
                       )}
                       {craftInfo && craftInfo.readyCount === 0 && !craftInfo.hasSelfUpgrade && craftInfo.total > 0 && (
-                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-[#FFC94D]/15 border border-[#FFC94D]/55 text-[#FFC94D] text-[11px] font-bold" title={`Used in ${craftInfo.total} recipe${craftInfo.total > 1 ? "s" : ""} — hover to inspect`}>
+                        <span className="inline-flex items-center gap-0.5 px-1 rounded bg-gold/15 border border-gold/55 text-gold text-[11px] font-bold" title={`Used in ${craftInfo.total} recipe${craftInfo.total > 1 ? "s" : ""} — hover to inspect`}>
                           <GameIcon name="anvil" className="w-2.5 h-2.5" />Recipe
                         </span>
                       )}
@@ -3695,11 +3695,11 @@ export default function App() {
                             const fSet = new Set(maskOf(def, 0).map(([mx, my]) => `${mx},${my}`));
                             return Array.from({ length: d0.w * d0.h }, (_, pi) => {
                               const px = pi % d0.w, py = Math.floor(pi / d0.w);
-                              return <span key={pi} className={fSet.has(`${px},${py}`) ? "w-[5px] h-[5px] rounded-[1px] bg-[#FFC94D]/85" : "w-[5px] h-[5px] rounded-[1px] bg-white/10"} />;
+                              return <span key={pi} className={fSet.has(`${px},${py}`) ? "w-[5px] h-[5px] rounded-[1px] bg-gold/85" : "w-[5px] h-[5px] rounded-[1px] bg-white/10"} />;
                             });
                           })()}
                         </span>
-                        <span className="text-[11px] font-bold text-[#9A8FB5]">{def.w}×{def.h}</span>
+                        <span className="text-[11px] font-bold text-muted">{def.w}×{def.h}</span>
                       </span>
                     </div>
                   </div>
@@ -3714,26 +3714,26 @@ export default function App() {
           <div className="panel-scroll flex-1 min-h-0 overflow-y-auto min-w-0 w-full pr-1 pt-0.5">
           <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
             <div className="flex items-center gap-2">
-              <GameIcon name="knapsack" className="w-5 h-5 text-[#FFC94D]" />
-              <h2 className="text-lg font-black text-[#FFF1CF] [text-shadow:0_2px_0_#241B35]">Backpack</h2>
-              <span className="px-2 py-0.5 rounded-full bg-[#17102E]/85 border border-[#8B7BB8]/60 text-[11px] font-bold text-[#D8CFF2] tabular-nums">
+              <GameIcon name="knapsack" className="w-5 h-5 text-gold" />
+              <h2 className="text-lg font-black text-cream [text-shadow:0_2px_0_#241B35]">Backpack</h2>
+              <span className="px-2 py-0.5 rounded-full bg-void/85 border border-plum/60 text-[11px] font-bold text-[#D8CFF2] tabular-nums">
                 {bagCells.size} / {COLS * ROWS} slots
               </span>
             </div>
             <div className="flex items-center gap-1.5 flex-wrap">
               {held && (
-                <span className="text-[11px] font-bold text-[#4DE8D8] bg-[#17102E]/85 border border-[#4DE8D8]/45 px-2 py-0.5 rounded-md">
+                <span className="text-[11px] font-bold text-portal bg-void/85 border border-portal/45 px-2 py-0.5 rounded-md">
                   R rotate · Esc cancel
                 </span>
               )}
               <button type="button" onClick={unpackAllToStash} disabled={inBattle || !!held || itemsOnBoard.length === 0}
                 title="Move all items from the backpack into your Stash in one click (keeps bags in place)"
-                className="px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer bg-[#17102E]/85 text-[#D8CFF2] border-[#8B7BB8]/70 hover:bg-[#2E2452] hover:text-[#FFF1CF] disabled:opacity-45 disabled:cursor-not-allowed">
+                className="px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer bg-void/85 text-[#D8CFF2] border-plum/70 hover:bg-panel hover:text-cream disabled:opacity-45 disabled:cursor-not-allowed">
                 Unpack All
               </button>
               <button type="button" onClick={() => setMoveBagsMode((v) => !v)} disabled={inBattle}
                 title="Toggle Move Bags mode to grab even completely full bags (moves items inside with the bag)"
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${moveBagsMode ? "bg-[#FFC94D] text-[#241B35] border-[#241B35]" : "bg-[#17102E]/85 text-[#FFF1CF] border-[#8B7BB8] hover:bg-[#2E2452]"}`}>
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${moveBagsMode ? "bg-gold text-ink border-ink" : "bg-void/85 text-cream border-plum hover:bg-panel"}`}>
                 <GameIcon name="knapsack" className="w-3.5 h-3.5" />
                 {moveBagsMode ? "Moving Bags" : "Move Bags"}
               </button>
@@ -4032,7 +4032,7 @@ export default function App() {
 
             {/* Empty / nearly-empty bag hint */}
             {firstFreeCellKey && (
-              <p className="text-center text-xs text-[#4DE8D8] mt-1.5 font-semibold">
+              <p className="text-center text-xs text-portal mt-1.5 font-semibold">
                 {stash.length > 0
                   ? "Drag an item from your Stash into the glowing slot — press R to rotate."
                   : "Buy gear from Truck-kun's Shop and drop it into the glowing slot."}
@@ -4041,23 +4041,23 @@ export default function App() {
           </div>
 
           {held && (
-            <div className="mt-2 p-2.5 bg-[#3D3170] border border-dashed border-[#FFC94D] rounded-xl flex gap-2 items-center flex-wrap text-xs">
+            <div className="mt-2 p-2.5 bg-panel-raised border border-dashed border-gold rounded-xl flex gap-2 items-center flex-wrap text-xs">
               <span>
                 Holding: <b>{defById(held.defId).name}</b>
                 {held.carried?.length ? ` (+${held.carried.length} inside)` : ""}
                 {!defById(held.defId).unsellable ? ` (sell ${sellPriceOf(defById(held.defId))}g)` : " (starter bag)"}
                 {mergeTarget && heldSelfRecipe ? (
-                  <span className="ml-1.5 text-[#4DE8D8] font-black">→ Drop to merge into {defById(heldSelfRecipe.result).name}!</span>
+                  <span className="ml-1.5 text-portal font-black">→ Drop to merge into {defById(heldSelfRecipe.result).name}!</span>
                 ) : swapTarget ? (
-                  <span className="ml-1.5 text-[#FFC94D] font-black">→ Drop to swap with {defById(swapTarget.defId).name}</span>
+                  <span className="ml-1.5 text-gold font-black">→ Drop to swap with {defById(swapTarget.defId).name}</span>
                 ) : heldSelfRecipe && itemsOnBoard.some((p) => p.defId === held.defId) ? (
-                  <span className="ml-1.5 text-[#4DE8D8] font-bold">· Drop onto glowing twin to merge!</span>
+                  <span className="ml-1.5 text-portal font-bold">· Drop onto glowing twin to merge!</span>
                 ) : null}
               </span>
-              <button onClick={() => rotateHeld(-1)} disabled={inBattle} title="Rotate counter-clockwise (Shift+R / Q / Alt+right-click)" className="px-2.5 py-1 rounded-lg bg-[#2E2452] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold cursor-pointer">↺</button>
-              <button onClick={() => rotateHeld(1)} disabled={inBattle} title="Rotate clockwise (R / right-click)" className="px-2.5 py-1 rounded-lg bg-[#2E2452] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold cursor-pointer">Rotate ↻</button>
-              <button onClick={sellHeld} disabled={inBattle || !!defById(held.defId).unsellable} className="px-2.5 py-1 rounded-lg bg-[#2E2452] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold cursor-pointer">Sell</button>
-              <button onClick={cancelHeld} disabled={inBattle} className="px-2.5 py-1 rounded-lg bg-[#2E2452] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold cursor-pointer">Put back</button>
+              <button onClick={() => rotateHeld(-1)} disabled={inBattle} title="Rotate counter-clockwise (Shift+R / Q / Alt+right-click)" className="px-2.5 py-1 rounded-lg bg-panel hover:bg-aurora disabled:opacity-70 font-semibold cursor-pointer">↺</button>
+              <button onClick={() => rotateHeld(1)} disabled={inBattle} title="Rotate clockwise (R / right-click)" className="px-2.5 py-1 rounded-lg bg-panel hover:bg-aurora disabled:opacity-70 font-semibold cursor-pointer">Rotate ↻</button>
+              <button onClick={sellHeld} disabled={inBattle || !!defById(held.defId).unsellable} className="px-2.5 py-1 rounded-lg bg-panel hover:bg-aurora disabled:opacity-70 font-semibold cursor-pointer">Sell</button>
+              <button onClick={cancelHeld} disabled={inBattle} className="px-2.5 py-1 rounded-lg bg-panel hover:bg-aurora disabled:opacity-70 font-semibold cursor-pointer">Put back</button>
             </div>
           )}
 
@@ -4090,8 +4090,8 @@ export default function App() {
               onClick={() => { if (held?.source === "backpack" && !inBattle && Date.now() - stashDropAtRef.current > 600) returnHeldToStash(); }}
               className={`stash-tray flex-1 min-w-0 rounded-xl p-2 transition ${dragPos && dragOverStash ? "stash-drop-active" : held && dragPos ? "stash-drop-ready" : ""}`}>
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <h3 className="font-bold text-xs uppercase tracking-wider text-[#FFF1CF]/90">Stash (owned, not placed)</h3>
-                <span className="text-[11px] text-[#CFC6EC]">{stash.length} item{stash.length === 1 ? "" : "s"}</span>
+                <h3 className="font-bold text-xs uppercase tracking-wider text-cream/90">Stash (owned, not placed)</h3>
+                <span className="text-[11px] text-lavender">{stash.length} item{stash.length === 1 ? "" : "s"}</span>
               </div>
               <div className="stash-slots-row">
                 {stash.map((it) => {
@@ -4107,7 +4107,7 @@ export default function App() {
                       <div className="stash-slot-icon"><ItemIcon def={def} /></div>
                       <span className="stash-slot-name">{def.name}</span>
                       {(it.sockets || []).length > 0 && (
-                        <span className="text-[11px] font-black text-[#4DE8D8] leading-none">{(it.sockets || []).length} gem</span>
+                        <span className="text-[11px] font-black text-portal leading-none">{(it.sockets || []).length} gem</span>
                       )}
                       {craftInfo.readyCount > 0 && (
                         <span
@@ -4123,7 +4123,7 @@ export default function App() {
                 })}
                 {Array.from({ length: Math.max(0, 6 - stash.length) }, (_, idx) => (
                   <div key={`empty-${idx}`} className="stash-slot stash-slot-empty" aria-hidden="true">
-                    <span className="text-sm font-bold text-[#8B7BB8]/35">+</span>
+                    <span className="text-sm font-bold text-plum/35">+</span>
                   </div>
                 ))}
               </div>
@@ -4147,20 +4147,20 @@ export default function App() {
                   }`}
                   title={heldSellable ? `Drop or click here to sell for +${heldSellGold} gold` : "Drag an item here to sell it for gold"}
                 >
-                  <GameIcon name="coins" className={`w-6 h-6 ${heldSellable ? "text-[#FFC94D]" : "text-[#9A8FB5]"}`} />
+                  <GameIcon name="coins" className={`w-6 h-6 ${heldSellable ? "text-gold" : "text-muted"}`} />
                   {held ? (
                     heldSellable ? (
                       <>
-                        <span className="text-[11px] font-black text-[#FFC94D] leading-tight">+{heldSellGold}g</span>
-                        <span className="text-[11px] font-bold text-[#FFF1CF]/90 leading-none">Drop to sell</span>
+                        <span className="text-[11px] font-black text-gold leading-tight">+{heldSellGold}g</span>
+                        <span className="text-[11px] font-bold text-cream/90 leading-none">Drop to sell</span>
                       </>
                     ) : (
-                      <span className="text-[11px] font-bold text-[#FF8FA3] leading-tight">Cannot sell</span>
+                      <span className="text-[11px] font-bold text-danger-soft leading-tight">Cannot sell</span>
                     )
                   ) : (
                     <>
-                      <span className="text-[11px] font-bold text-[#FFF1CF]/85 leading-tight">Sell</span>
-                      <span className="text-[11px] text-[#9A8FB5] leading-tight">Drop item</span>
+                      <span className="text-[11px] font-bold text-cream/85 leading-tight">Sell</span>
+                      <span className="text-[11px] text-muted leading-tight">Drop item</span>
                     </>
                   )}
                 </div>
@@ -4186,7 +4186,7 @@ export default function App() {
             <div className="flex items-center gap-2">
               <span className="text-2xl shrink-0"><ItemIcon def={hoverDef} /></span>
               <div className="min-w-0">
-                <p className="font-black leading-tight text-[#FFF1CF]">{hoverDef.name}</p>
+                <p className="font-black leading-tight text-cream">{hoverDef.name}</p>
                 <p className="text-[11px] text-[#D8CFF2]">{metaLine(hoverDef)} · {hoverDef.w}×{hoverDef.h} · {hoverDef.rarity}</p>
               </div>
             </div>
@@ -4199,7 +4199,7 @@ export default function App() {
                   <div style={{ display: "grid", gridTemplateColumns: `repeat(${fpDims.w},14px)`, gap: 2 }}>
                     {Array.from({ length: fpDims.w * fpDims.h }, (_, i) => {
                       const fx = i % fpDims.w, fy = Math.floor(i / fpDims.w);
-                      return <span key={i} style={{ width: 14, height: 14, borderRadius: 3 }} className={filled.has(fx + "," + fy) ? "bg-[#FFC94D] border border-[#241B35]" : "bg-white/10 border border-white/25"} />;
+                      return <span key={i} style={{ width: 14, height: 14, borderRadius: 3 }} className={filled.has(fx + "," + fy) ? "bg-gold border border-ink" : "bg-white/10 border border-white/25"} />;
                     })}
                   </div>
                   <p className="text-[11px] text-[#D8CFF2] mt-1">{fpDims.w}×{fpDims.h}{hoverDef.mask ? ` footprint (${fpCells.length} cells)` : ""}</p>
@@ -4210,45 +4210,45 @@ export default function App() {
             {hoverDef.type !== "weapon" && (hoverDef.sockets ?? 0) > 0 && (
               <p className="text-[11px] text-[#57B8FF] font-semibold mt-1">Gem sockets: {hoverDef.sockets} (armor/defence slot effects)</p>
             )}
-            {hoverDef.type === "weapon" && <p className="text-[#FFC94D] text-xs font-semibold mt-1">{weaponStatLine(hoverStats ?? hoverDef)}</p>}
+            {hoverDef.type === "weapon" && <p className="text-gold text-xs font-semibold mt-1">{weaponStatLine(hoverStats ?? hoverDef)}</p>}
             {!hoverNoPrices && <p className="text-xs text-[#D8CFF2] mt-1">Buy {hoverBuyPrice ?? hoverDef.price}g · Sell {sellPriceOf(hoverDef)}g{hoverDef.sockets ? ` · ${hoverDef.sockets} socket(s)` : ""}</p>}
             {(() => {
               const tipCraft = recipePartnerStatus(hoverDef.id, ownedDefIds, hoverBuyPrice != null);
               if (!tipCraft.entries.length) return null;
               return (
-                <div className="mt-2 pt-1.5 border-t border-[#8B7BB8]/45 space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-black uppercase tracking-wider text-[#4DE8D8]">
+                <div className="mt-2 pt-1.5 border-t border-plum/45 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-black uppercase tracking-wider text-portal">
                     <span className="inline-flex items-center gap-1">
                       <GameIcon name="anvil" className="w-3 h-3" />
                       Combinable ({tipCraft.total})
                     </span>
-                    {tipCraft.readyCount > 0 && <span className="text-[#58D68D]">Ready!</span>}
+                    {tipCraft.readyCount > 0 && <span className="text-heal">Ready!</span>}
                   </div>
                   {tipCraft.entries.slice(0, 3).map((entry) => (
                     <div key={entry.recipe.result} className="flex items-center gap-1 text-[11px] leading-tight flex-wrap">
                       {entry.isSelfUpgrade ? (
                         <>
-                          <span className={entry.readyWithThis ? "text-[#58D68D] font-black" : "text-[#E0CCFF] font-bold"}>
+                          <span className={entry.readyWithThis ? "text-heal font-black" : "text-[#E0CCFF] font-bold"}>
                             {entry.readyWithThis ? "✓ " : ""}2× {hoverDef.name}
                           </span>
-                          <span className="text-[11px] text-[#9A8FB5]">
+                          <span className="text-[11px] text-muted">
                             ({Math.min(entry.neededCopies, entry.ownedCopies + (hoverBuyPrice != null ? 1 : 0))}/{entry.neededCopies})
                           </span>
-                          <span className="text-[#9A8FB5]">→</span>
-                          <span className={entry.readyWithThis ? "text-[#FFC94D] font-black" : "text-[#FFF1CF] font-bold"}>
+                          <span className="text-muted">→</span>
+                          <span className={entry.readyWithThis ? "text-gold font-black" : "text-cream font-bold"}>
                             {entry.resultDef.name}
                           </span>
                         </>
                       ) : (
                         <>
-                          <span className="text-[#CFC6EC]">+</span>
+                          <span className="text-lavender">+</span>
                           {entry.partners.map((p, pi) => (
-                            <span key={`${p.def.id}-${pi}`} className={p.owned ? "text-[#58D68D] font-bold" : "text-[#D8CFF2]"}>
+                            <span key={`${p.def.id}-${pi}`} className={p.owned ? "text-heal font-bold" : "text-[#D8CFF2]"}>
                               {p.owned ? "✓" : "·"} {p.def.name}{pi < entry.partners.length - 1 ? "," : ""}
                             </span>
                           ))}
-                          <span className="text-[#9A8FB5]">→</span>
-                          <span className={entry.readyWithThis ? "text-[#FFC94D] font-black" : "text-[#FFF1CF] font-bold"}>
+                          <span className="text-muted">→</span>
+                          <span className={entry.readyWithThis ? "text-gold font-black" : "text-cream font-bold"}>
                             {entry.resultDef.name}
                           </span>
                         </>
@@ -4256,7 +4256,7 @@ export default function App() {
                     </div>
                   ))}
                   {tipCraft.entries.length > 3 && (
-                    <div className="text-[11px] text-[#9A8FB5]">+{tipCraft.entries.length - 3} more in Recipe Book</div>
+                    <div className="text-[11px] text-muted">+{tipCraft.entries.length - 3} more in Recipe Book</div>
                   )}
                 </div>
               );
@@ -4268,78 +4268,78 @@ export default function App() {
         {/* RIGHT: traveller's kit (Hero card, richer Next Opponent card, Ghost share, pinned Start Battle) */}
         <section className="panel-col min-w-0 min-h-0 flex flex-col overflow-hidden lg:h-full">
           <div className="shrink-0 flex items-center justify-between gap-2 mb-2">
-            <h2 className="text-lg font-black text-[#FFF1CF] drop-shadow-[0_2px_0_#241B35]">Traveller's Kit</h2>
-            <span className="text-[11px] font-bold text-[#CFC6EC]">Round {round}</span>
+            <h2 className="text-lg font-black text-cream drop-shadow-[0_2px_0_#241B35]">Traveller's Kit</h2>
+            <span className="text-[11px] font-bold text-lavender">Round {round}</span>
           </div>
 
           {/* Recipe Book lives in the top-right drawer (see below), hidden by default */}
 
           <div className="panel-scroll flex-1 min-h-0 overflow-y-auto pr-1 pt-0.5 space-y-2.5">
             {/* Hero portrait + stats card (moved from middle panel) */}
-            <div className="rounded-xl border border-[#8B7BB8]/70 bg-[#2E2452]/90 p-2.5 flex items-center gap-3">
-              <div title={`Hero: ${selectedChar.name}`} className="w-[70px] h-[70px] rounded-lg bg-[#17102E]/85 border border-[#FFC94D]/45 flex items-end justify-center pb-1 shrink-0 overflow-hidden select-none">
+            <div className="rounded-xl border border-plum/70 bg-panel/90 p-2.5 flex items-center gap-3">
+              <div title={`Hero: ${selectedChar.name}`} className="w-[70px] h-[70px] rounded-lg bg-void/85 border border-gold/45 flex items-end justify-center pb-1 shrink-0 overflow-hidden select-none">
                 <CharSprite char={selectedChar} height={64} maxWidth={68} />
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-1.5">
-                  <p className="font-black text-sm text-[#FFF1CF] truncate">{ghostName || "Wanderer"}</p>
-                  <span className="px-1.5 py-0.5 rounded bg-[#17102E]/85 border border-[#58D68D]/50 text-[#58D68D] text-[11px] font-bold shrink-0">Wanderer</span>
+                  <p className="font-black text-sm text-cream truncate">{ghostName || "Wanderer"}</p>
+                  <span className="px-1.5 py-0.5 rounded bg-void/85 border border-heal/50 text-heal text-[11px] font-bold shrink-0">Wanderer</span>
                 </div>
-                <p className="text-[11px] text-[#FFC94D] font-semibold truncate">{selectedChar.name}</p>
+                <p className="text-[11px] text-gold font-semibold truncate">{selectedChar.name}</p>
                 <div className="grid grid-cols-3 gap-1.5 mt-1.5 text-center">
-                  <div className="rounded-md bg-[#17102E]/80 border border-[#8B7BB8]/35 py-1">
-                    <div className="text-xs font-black text-[#FF7EB6] leading-none">{playerMaxHpForRound(round)}</div>
-                    <div className="text-[11px] uppercase tracking-wider text-[#CFC6EC] mt-0.5">HP</div>
+                  <div className="rounded-md bg-void/80 border border-plum/35 py-1">
+                    <div className="text-xs font-black text-sakura leading-none">{playerMaxHpForRound(round)}</div>
+                    <div className="text-[11px] uppercase tracking-wider text-lavender mt-0.5">HP</div>
                   </div>
-                  <div className="rounded-md bg-[#17102E]/80 border border-[#8B7BB8]/35 py-1">
-                    <div className="text-xs font-black text-[#4DE8D8] leading-none">5</div>
-                    <div className="text-[11px] uppercase tracking-wider text-[#CFC6EC] mt-0.5">Stam</div>
+                  <div className="rounded-md bg-void/80 border border-plum/35 py-1">
+                    <div className="text-xs font-black text-portal leading-none">5</div>
+                    <div className="text-[11px] uppercase tracking-wider text-lavender mt-0.5">Stam</div>
                   </div>
-                  <div className="rounded-md bg-[#17102E]/80 border border-[#8B7BB8]/35 py-1">
-                    <div className="text-xs font-black text-[#FFC94D] leading-none">{wins}</div>
-                    <div className="text-[11px] uppercase tracking-wider text-[#CFC6EC] mt-0.5">Wins</div>
+                  <div className="rounded-md bg-void/80 border border-plum/35 py-1">
+                    <div className="text-xs font-black text-gold leading-none">{wins}</div>
+                    <div className="text-[11px] uppercase tracking-wider text-lavender mt-0.5">Wins</div>
                   </div>
                 </div>
               </div>
             </div>
 
             {/* Enriched Next Opponent card */}
-            <div className="rounded-xl border border-[#8B7BB8]/70 bg-[#3D3170]/90 p-3">
+            <div className="rounded-xl border border-plum/70 bg-panel-raised/90 p-3">
               <div className="flex items-center justify-between gap-2 mb-2">
-                <h3 className="font-bold text-sm text-[#FFF1CF]">Next Opponent</h3>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#17102E]/85 border border-[#FFC94D]/55 text-[#FFC94D] text-[11px] font-black" title="Gold earned next round">
+                <h3 className="font-bold text-sm text-cream">Next Opponent</h3>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-void/85 border border-gold/55 text-gold text-[11px] font-black" title="Gold earned next round">
                   <GameIcon name="coins" className="w-3 h-3" />
                   +{goldForRound(round + 1)}g
                 </span>
               </div>
-              <div className="flex items-center gap-3 rounded-lg bg-[#17102E]/75 border border-[#8B7BB8]/45 p-2.5">
+              <div className="flex items-center gap-3 rounded-lg bg-void/75 border border-plum/45 p-2.5">
                 <div className="shrink-0">
                   <EnemyAvatar opponent={opponent} size={56} />
                 </div>
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <b className="text-sm text-[#FFF1CF] truncate">{opponent.name}</b>
+                    <b className="text-sm text-cream truncate">{opponent.name}</b>
                     {opponent.boss && (
-                      <span className="px-1.5 py-0.5 rounded bg-[#FF6B81] text-[#17102E] text-[11px] font-black uppercase">Boss</span>
+                      <span className="px-1.5 py-0.5 rounded bg-danger text-void text-[11px] font-black uppercase">Boss</span>
                     )}
                   </div>
                   <div className="flex items-center gap-2 text-xs font-bold flex-wrap">
-                    <span className="text-[#FF7EB6]">{opponent.maxHp} HP</span>
+                    <span className="text-sakura">{opponent.maxHp} HP</span>
                     {opponent.kind === "ghost" && (
-                      <span className="text-[#FFC94D]">★ {opponent.rating} · R{opponent.round}</span>
+                      <span className="text-gold">★ {opponent.rating} · R{opponent.round}</span>
                     )}
                   </div>
                   {opponent.weapons && opponent.weapons.length > 0 && (
-                    <div className="text-[11px] text-[#CFC6EC] space-y-0.5">
+                    <div className="text-[11px] text-lavender space-y-0.5">
                       {opponent.weapons.slice(0, 2).map((w, wi) => (
                         <div key={wi} className="flex items-center gap-1.5 flex-wrap">
-                          <GameIcon name="swords" className="w-3 h-3 text-[#FFC94D] shrink-0" />
-                          <span className="font-bold text-[#FFF1CF]">{w.label}</span>
-                          <span className="text-[#FFC94D] font-semibold">
+                          <GameIcon name="swords" className="w-3 h-3 text-gold shrink-0" />
+                          <span className="font-bold text-cream">{w.label}</span>
+                          <span className="text-gold font-semibold">
                             {w.damageMin ?? w.damage}–{w.damageMax ?? w.damage} · {w.cooldown.toFixed(1)}s
                           </span>
                           {(w.poison || 0) > 0 && (
-                            <span className="inline-flex items-center gap-0.5 text-[#C77DFF] font-bold">
+                            <span className="inline-flex items-center gap-0.5 text-poison font-bold">
                               <GameIcon name="poison" className="w-3 h-3" />+{w.poison}
                             </span>
                           )}
@@ -4350,21 +4350,21 @@ export default function App() {
                 </div>
               </div>
               {mode === "live" && matchUi && (
-                <div className="text-xs text-[#CFC6EC] mt-2 space-y-0.5">
-                  <p>Live round {matchUi.round}/15 · {roundKind(matchUi.round) === "pvp" ? "PvP vs opponent build" : roundKind(matchUi.round) === "boss" ? "Boss race" : "Monster round"} · room <b className="tracking-widest text-[#FFC94D]">{matchUi.code}</b> ({liveTransportKind === "supabase" ? "online" : "local tabs"})</p>
+                <div className="text-xs text-lavender mt-2 space-y-0.5">
+                  <p>Live round {matchUi.round}/15 · {roundKind(matchUi.round) === "pvp" ? "PvP vs opponent build" : roundKind(matchUi.round) === "boss" ? "Boss race" : "Monster round"} · room <b className="tracking-widest text-gold">{matchUi.code}</b> ({liveTransportKind === "supabase" ? "online" : "local tabs"})</p>
                   <p>
                     You: {matchUi.localId ? (matchUi.players[matchUi.localId]?.score ?? 0) : 0} pts · {matchUi.localId ? (matchUi.players[matchUi.localId]?.lives ?? 0) : 0} lives {matchUi.myLocked ? "· Locked ✓" : ""}
                     {" | "}{matchUi.peerName || "Opponent"}: {matchUi.peerId ? (matchUi.players[matchUi.peerId]?.score ?? 0) : 0} pts · {matchUi.peerId ? (matchUi.players[matchUi.peerId]?.lives ?? 0) : 0} lives {matchUi.peerLocked ? "· Locked ✓" : ""}
                   </p>
                   <div className="flex gap-2 pt-1">
-                    <button type="button" onClick={() => setLivePanelOpen(true)} className="px-2.5 py-1 rounded-lg bg-[#2E2452] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Room</button>
-                    <button type="button" onClick={leaveLive} className="px-2.5 py-1 rounded-lg bg-[#2E2452] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Leave match</button>
+                    <button type="button" onClick={() => setLivePanelOpen(true)} className="px-2.5 py-1 rounded-lg bg-panel border border-plum hover:bg-aurora text-xs font-bold text-cream">Room</button>
+                    <button type="button" onClick={leaveLive} className="px-2.5 py-1 rounded-lg bg-panel border border-plum hover:bg-aurora text-xs font-bold text-cream">Leave match</button>
                   </div>
                 </div>
               )}
               {mode === "arena" && arenaUi && (
-                <div className="text-xs text-[#CFC6EC] mt-2 space-y-0.5">
-                  <p>Live Arena round {arenaUi.round} · {arenaUi.round % 5 === 0 ? "PvP round" : "Monster round"} · {arenaTransportKind === "supabase" ? "online" : "local tabs"} · room <b className="tracking-widest text-[#FFC94D]">{arenaUi.code}</b></p>
+                <div className="text-xs text-lavender mt-2 space-y-0.5">
+                  <p>Live Arena round {arenaUi.round} · {arenaUi.round % 5 === 0 ? "PvP round" : "Monster round"} · {arenaTransportKind === "supabase" ? "online" : "local tabs"} · room <b className="tracking-widest text-gold">{arenaUi.code}</b></p>
                   <p>
                     You: pool {arenaMe?.pool ?? 100}{arenaMe?.alive ? "" : " · eliminated — spectating"}
                     {" | "}Alive: {Object.values(arenaUi.players).filter((p) => p.alive).length}/{Object.keys(arenaUi.players).length}
@@ -4375,8 +4375,8 @@ export default function App() {
                     ))}
                   </ul>
                   <div className="flex gap-2 pt-1">
-                    <button type="button" onClick={() => setArenaPanelOpen(true)} className="px-2.5 py-1 rounded-lg bg-[#2E2452] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Arena room</button>
-                    <button type="button" onClick={leaveArena} className="px-2.5 py-1 rounded-lg bg-[#2E2452] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-xs font-bold text-[#FFF1CF]">Leave arena</button>
+                    <button type="button" onClick={() => setArenaPanelOpen(true)} className="px-2.5 py-1 rounded-lg bg-panel border border-plum hover:bg-aurora text-xs font-bold text-cream">Arena room</button>
+                    <button type="button" onClick={leaveArena} className="px-2.5 py-1 rounded-lg bg-panel border border-plum hover:bg-aurora text-xs font-bold text-cream">Leave arena</button>
                   </div>
                 </div>
               )}
@@ -4388,22 +4388,22 @@ export default function App() {
               )}
             </div>
 
-            <div className="rounded-xl border border-[#8B7BB8]/55 bg-[#2E2452]/85 p-2.5">
-              <h3 className="font-bold text-xs uppercase tracking-wider text-[#CFC6EC] mb-1.5">Share your build as a ghost</h3>
+            <div className="rounded-xl border border-plum/55 bg-panel/85 p-2.5">
+              <h3 className="font-bold text-xs uppercase tracking-wider text-lavender mb-1.5">Share your build as a ghost</h3>
               <div className="flex gap-1.5 items-center">
                 <input value={ghostName} onChange={(e) => setGhostName(e.target.value)}
                   aria-label="Your ghost build name" maxLength={24}
-                  className="flex-1 min-w-0 bg-black/40 border border-[#8B7BB8] rounded-lg px-2.5 py-1 text-xs text-[#FFF1CF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD97D]" placeholder="Your name" />
-                <button onClick={saveMyGhost} disabled={inBattle || !weapons.length} className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] disabled:opacity-70 font-bold text-xs shrink-0 cursor-pointer">
+                  className="flex-1 min-w-0 bg-black/40 border border-plum rounded-lg px-2.5 py-1 text-xs text-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD97D]" placeholder="Your name" />
+                <button onClick={saveMyGhost} disabled={inBattle || !weapons.length} className="px-2.5 py-1 rounded-lg bg-panel-raised border border-plum hover:bg-aurora disabled:opacity-70 font-bold text-xs shrink-0 cursor-pointer">
                   Save ghost
                 </button>
               </div>
-              {notice && <p className="text-[#FFC94D] text-xs mt-1.5">{notice}</p>}
+              {notice && <p className="text-gold text-xs mt-1.5">{notice}</p>}
             </div>
           </div>
 
           {/* Pinned battle actions: always visible, never covered by scrolling content */}
-          <div className="shrink-0 mt-2.5 pt-2.5 border-t-2 border-[#8B7BB8]/60 bg-[#17102E]/70 rounded-b-xl px-1 pb-1">
+          <div className="shrink-0 mt-2.5 pt-2.5 border-t-2 border-plum/60 bg-void/70 rounded-b-xl px-1 pb-1">
             {phase !== "result" && (
               <button id="battle-start-btn" onClick={mode === "arena" ? lockArenaBuild : mode === "live" ? lockLiveBuild : startBattle}
                 disabled={mode === "arena"
@@ -4422,7 +4422,7 @@ export default function App() {
                 {isLiveMode ? ((mode === "arena" ? arenaUi?.phase : matchUi?.phase) === "match-end" ? "Match over" : "Waiting for opponent…") : lives <= 0 ? "Restart Run" : "Next Round"}
               </button>
             )}
-            <p className="text-[#FFF1CF]/90 text-xs mt-2 leading-relaxed">
+            <p className="text-cream/90 text-xs mt-2 leading-relaxed">
               {held ? (
                 "Place or sell the item you're holding first."
               ) : inBattle ? (
@@ -4432,15 +4432,15 @@ export default function App() {
               ) : (
                 <span className="inline-flex items-center gap-1 flex-wrap">
                   <span>Tip: weapons next to</span>
-                  <GameIcon name="anvil" className="w-3.5 h-3.5 text-[#FFC94D] inline-block" />
+                  <GameIcon name="anvil" className="w-3.5 h-3.5 text-gold inline-block" />
                   <span>buffs/gems hit harder; next to</span>
-                  <GameIcon name="poison" className="w-3.5 h-3.5 text-[#C77DFF] inline-block" />
+                  <GameIcon name="poison" className="w-3.5 h-3.5 text-poison inline-block" />
                   <span>poison items they poison.</span>
                 </span>
               )}
             </p>
             {phase === "result" && battle && (
-              <div className={`mt-2.5 p-3 rounded-xl text-center text-base font-black border-2 ${battle.result === "win" ? "bg-[#17102E] border-[#58D68D] text-[#FFF1CF]" : "bg-[#17102E] border-[#FF6B81] text-[#FFF1CF]"}`}>
+              <div className={`mt-2.5 p-3 rounded-xl text-center text-base font-black border-2 ${battle.result === "win" ? "bg-void border-heal text-cream" : "bg-void border-danger text-cream"}`}>
                 {isLiveMode ? ((mode === "arena" ? arenaUi?.phase : matchUi?.phase) === "match-end" ? "Match over" : "Result sent — waiting for opponent…") : lives <= 0 ? "Game over - run health depleted!" : battle.result === "win" ? `Victory! Next round pays ${goldForRound(round + 1)} gold.` : `Defeat! You took ${runLossDamage(round, battle.enemy.hp)} run damage.`}
               </div>
             )}
@@ -4454,8 +4454,8 @@ export default function App() {
           <div className="fixed inset-0 bg-black/55 z-[65]" onClick={() => setRecipesOpen(false)} aria-hidden="true" />
           <aside className="recipes-drawer" aria-label="Recipe Book">
             <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xl font-black text-[#FFF1CF]">Recipe Book</h3>
-              <button type="button" onClick={() => setRecipesOpen(false)} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#4a3d80] font-bold text-sm">Close</button>
+              <h3 className="text-xl font-black text-cream">Recipe Book</h3>
+              <button type="button" onClick={() => setRecipesOpen(false)} className="px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-[#4a3d80] font-bold text-sm">Close</button>
             </div>
             <div className="space-y-2">
               {RECIPES.map((recipe) => {
@@ -4463,30 +4463,30 @@ export default function App() {
                 const ok = canMerge(stash, placed, recipe);
                 const ownedCount = (id: string): number => [...stash, ...placed].filter((x) => x.defId === id).length;
                 return (
-                  <div key={recipe.result} className="bg-black/30 border border-[#8B7BB8] rounded-lg p-2 text-sm">
+                  <div key={recipe.result} className="bg-black/30 border border-plum rounded-lg p-2 text-sm">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xl"><ItemIcon def={rdef} /></span>
-                      <b className="text-[#FFF1CF]">{rdef.name}</b>
-                      <span className="text-[#9A8FB5] text-xs">{rdef.desc}</span>
+                      <b className="text-cream">{rdef.name}</b>
+                      <span className="text-muted text-xs">{rdef.desc}</span>
                     </div>
                     <div className="flex gap-1.5 flex-wrap mt-1.5 items-center">
                       {recipe.components.map((c, i) => {
                         const cdef = defById(c);
                         const have = ownedCount(c) > 0;
-                        return <span key={i} className={`px-1.5 py-0.5 rounded border text-xs ${have ? "border-[#58D68D] text-[#58D68D]" : "border-[#FF6B81]/60 text-[#FF8FA3]"}`}>{have ? "✓" : "✗"} {cdef.name}</span>;
+                        return <span key={i} className={`px-1.5 py-0.5 rounded border text-xs ${have ? "border-heal text-heal" : "border-danger/60 text-danger-soft"}`}>{have ? "✓" : "✗"} {cdef.name}</span>;
                       })}
                       {(recipe.catalysts || []).map((c, i) => {
                         const cdef = defById(c);
-                        return <span key={"cat" + i} className="px-1.5 py-0.5 rounded border border-[#3EE6D2]/70 text-[#3EE6D2] text-xs" title="Catalyst: shown, not consumed">Catalyst (kept): {cdef.name}</span>;
+                        return <span key={"cat" + i} className="px-1.5 py-0.5 rounded border border-stamina/70 text-stamina text-xs" title="Catalyst: shown, not consumed">Catalyst (kept): {cdef.name}</span>;
                       })}
-                      <span className="text-[#9A8FB5]">→</span>
-                      <span className={`px-1.5 py-0.5 rounded border text-xs ${ok ? "border-[#FFC94D] text-[#FFF1CF]" : "border-[#8B7BB8] text-[#9A8FB5]"}`}>{rdef.name}</span>
+                      <span className="text-muted">→</span>
+                      <span className={`px-1.5 py-0.5 rounded border text-xs ${ok ? "border-gold text-cream" : "border-plum text-muted"}`}>{rdef.name}</span>
                       <button onClick={() => doMerge(recipe)} disabled={!ok || inBattle || !!held}
-                        className="ml-auto px-2.5 py-1 rounded-lg bg-[#3D3170] hover:bg-[#9B6BFF] disabled:opacity-70 font-semibold text-xs">
+                        className="ml-auto px-2.5 py-1 rounded-lg bg-panel-raised hover:bg-aurora disabled:opacity-70 font-semibold text-xs">
                         Merge
                       </button>
                     </div>
-                    {recipe.note && <div className="text-[#9A8FB5] text-xs mt-1 italic">{recipe.note}</div>}
+                    {recipe.note && <div className="text-muted text-xs mt-1 italic">{recipe.note}</div>}
                   </div>
                 );
               })}
@@ -4500,32 +4500,32 @@ export default function App() {
           <div className="fixed inset-0 bg-black/55 z-[70]" onClick={() => setDismissedReadyKey(readyKey)} aria-hidden="true" />
           <div className="fixed inset-0 z-[71] flex items-center justify-center pointer-events-none px-4">
             <div className="panel pointer-events-auto max-w-sm w-full p-4 text-center" role="dialog" aria-modal="true" aria-label="Recipe ready">
-              <h3 className="flex items-center justify-center gap-2 font-black text-lg text-[#FFF1CF]"><svg className="w-6 h-6 text-[#FF7A45]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c1 4-3 5.5-3 8a3 3 0 0 0 6 0c0-1-.5-2-.5-2s3 1.8 3 5a5.5 5.5 0 0 1-11 0C6.5 8 11 6 12 2z"/></svg>Recipe ready!</h3>
-              <p className="text-sm text-[#FFF1CF]/85 mt-1">All the pieces are on your board. Combine them?</p>
+              <h3 className="flex items-center justify-center gap-2 font-black text-lg text-cream"><svg className="w-6 h-6 text-[#FF7A45]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c1 4-3 5.5-3 8a3 3 0 0 0 6 0c0-1-.5-2-.5-2s3 1.8 3 5a5.5 5.5 0 0 1-11 0C6.5 8 11 6 12 2z"/></svg>Recipe ready!</h3>
+              <p className="text-sm text-cream/85 mt-1">All the pieces are on your board. Combine them?</p>
               <div className="flex items-center justify-center gap-2 my-3 flex-wrap">
                 {promptRecipe.components.map((c, ci) => (
                   <span key={ci} className="flex flex-col items-center gap-1">
                     <span className="text-3xl"><ItemIcon def={defById(c)} /></span>
-                    <span className="text-[11px] text-[#FFF1CF]/80">{defById(c).name}</span>
+                    <span className="text-[11px] text-cream/80">{defById(c).name}</span>
                   </span>
                 ))}
-                <span className="text-[#FFC94D] font-black text-xl px-1">→</span>
+                <span className="text-gold font-black text-xl px-1">→</span>
                 <span className="flex flex-col items-center gap-1">
                   <span className="text-3xl"><ItemIcon def={defById(promptRecipe.result)} /></span>
-                  <b className="text-[11px] text-[#FFF1CF]">{defById(promptRecipe.result).name}</b>
+                  <b className="text-[11px] text-cream">{defById(promptRecipe.result).name}</b>
                 </span>
               </div>
-              {promptRecipe.note && <p className="text-sm text-[#CFC6EC] italic">{promptRecipe.note}</p>}
+              {promptRecipe.note && <p className="text-sm text-lavender italic">{promptRecipe.note}</p>}
               {readyRecipesNow.length > 1 && (
-                <p className="text-xs text-[#CFC6EC] mt-1">+{readyRecipesNow.length - 1} more recipe{readyRecipesNow.length > 2 ? "s" : ""} ready — merge anytime from the Recipe Book (top bar).</p>
+                <p className="text-xs text-lavender mt-1">+{readyRecipesNow.length - 1} more recipe{readyRecipesNow.length > 2 ? "s" : ""} ready — merge anytime from the Recipe Book (top bar).</p>
               )}
               <div className="flex gap-2 justify-center mt-4">
                 <button type="button" onClick={() => { doMerge(promptRecipe); setDismissedReadyKey(readyKey); }} disabled={inBattle || !!held}
                   className="px-4 py-2 rounded-lg btn-primary font-black disabled:opacity-70">Combine now</button>
                 <button type="button" onClick={() => setDismissedReadyKey(readyKey)}
-                  className="px-4 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] text-[#FFF1CF] font-bold hover:bg-[#2E2452]">Later</button>
+                  className="px-4 py-2 rounded-lg bg-panel-raised border border-plum text-cream font-bold hover:bg-panel">Later</button>
               </div>
-              <p className="text-[11px] text-[#CFC6EC] mt-2">The result lands in your stash. You can still merge later from the Recipe Book.</p>
+              <p className="text-[11px] text-lavender mt-2">The result lands in your stash. You can still merge later from the Recipe Book.</p>
             </div>
           </div>
         </>
@@ -4585,10 +4585,10 @@ export default function App() {
           <div className="fixed inset-0 bg-black/60 z-[72]" aria-hidden="true" />
           <div className="fixed inset-0 z-[73] flex items-center justify-center pointer-events-none px-4">
             <div className="panel pointer-events-auto max-w-md w-full p-5 text-center" role="dialog" aria-modal="true" aria-label="Arena result">
-              <h3 className="font-black text-2xl text-[#FFF1CF]">
+              <h3 className="font-black text-2xl text-cream">
                 {arenaUi.draw ? "Draw!" : arenaUi.winnerId === arenaUi.localId ? "You are the last player standing — arena champion!" : `${arenaUi.winnerId ? (arenaUi.players[arenaUi.winnerId]?.name || "Opponent") : "Opponent"} wins the arena`}
               </h3>
-              <ul className="text-left text-sm text-[#CFC6EC] space-y-1 mt-3">
+              <ul className="text-left text-sm text-lavender space-y-1 mt-3">
                 {arenaStandings(arenaUi).map((p) => (
                   <li key={p.id}>{p.place != null ? `#${p.place} ` : ""}{p.name}{p.id === arenaUi.localId ? " (you)" : ""} — pool {p.pool}</li>
                 ))}
@@ -4600,7 +4600,7 @@ export default function App() {
                   {arenaUi.localId && arenaUi.players[arenaUi.localId]?.rematch ? "Rematch voted ✓" : "Vote rematch"}
                 </button>
                 <button type="button" onClick={() => { leaveArena(); setScreen("menu"); }}
-                  className="px-4 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm text-[#FFF1CF]">Leave to menu</button>
+                  className="px-4 py-2 rounded-lg bg-panel-raised border border-plum hover:bg-aurora font-bold text-sm text-cream">Leave to menu</button>
               </div>
             </div>
           </div>
@@ -4612,10 +4612,10 @@ export default function App() {
           <div className="fixed inset-0 bg-black/60 z-[72]" aria-hidden="true" />
           <div className="fixed inset-0 z-[73] flex items-center justify-center pointer-events-none px-4">
             <div className="panel pointer-events-auto max-w-md w-full p-5 text-center" role="dialog" aria-modal="true" aria-label="Match result">
-              <h3 className="font-black text-2xl text-[#FFF1CF]">
+              <h3 className="font-black text-2xl text-cream">
                 {matchUi.winnerId ? (matchUi.winnerId === matchUi.localId ? "You win the match!" : `${matchUi.peerName || "Opponent"} wins`) : "Draw!"}
               </h3>
-              <p className="text-sm text-[#CFC6EC] mt-2">
+              <p className="text-sm text-lavender mt-2">
                 You {matchUi.localId ? (matchUi.players[matchUi.localId]?.score ?? 0) : 0} — {matchUi.peerId ? (matchUi.players[matchUi.peerId]?.score ?? 0) : 0} {matchUi.peerName || "Opponent"}
                 {" · "}{matchUi.endReason === "lives" ? "lives out" : matchUi.endReason === "forfeit" ? "forfeit" : "rounds complete"}
               </p>
@@ -4626,7 +4626,7 @@ export default function App() {
                   {matchUi.localId && matchUi.rematchVotes[matchUi.localId] ? "Rematch requested…" : "Rematch"}
                 </button>
                 <button type="button" onClick={() => { leaveLive(); setScreen("menu"); }}
-                  className="px-4 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm text-[#FFF1CF]">Leave to menu</button>
+                  className="px-4 py-2 rounded-lg bg-panel-raised border border-plum hover:bg-aurora font-bold text-sm text-cream">Leave to menu</button>
               </div>
             </div>
           </div>
@@ -4638,21 +4638,21 @@ export default function App() {
           <div className="fixed inset-0 bg-black/60 z-[72]" aria-hidden="true" />
           <div className="fixed inset-0 z-[73] flex items-center justify-center pointer-events-none px-4">
             <div className="panel pointer-events-auto max-w-lg w-full p-4 text-center" role="dialog" aria-modal="true" aria-label="Magic Chest">
-              <h3 className="flex items-center justify-center gap-2 font-black text-xl text-[#FFF1CF]"><svg className="w-7 h-7 text-[#FFC94D]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8S8 8 8 5.5 12 4 12 8zm0 0s4 0 4-2.5S12 4 12 8z"/></svg>Magic Chest!</h3>
-              <p className="text-sm text-[#CFC6EC] mt-1">Victory reward — pick one prize:</p>
+              <h3 className="flex items-center justify-center gap-2 font-black text-xl text-cream"><svg className="w-7 h-7 text-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8S8 8 8 5.5 12 4 12 8zm0 0s4 0 4-2.5S12 4 12 8z"/></svg>Magic Chest!</h3>
+              <p className="text-sm text-lavender mt-1">Victory reward — pick one prize:</p>
               <div className="grid grid-cols-3 gap-2 mt-3">
                 {arenaChest.map((defId) => {
                   const d = defById(defId);
                   return (
-                    <button key={defId} type="button" onClick={() => claimArenaChest(defId)} className="bg-[#17102E]/90 border-2 border-[#FFC94D] rounded-xl p-3 hover:bg-[#3D3170] text-center">
+                    <button key={defId} type="button" onClick={() => claimArenaChest(defId)} className="bg-void/90 border-2 border-gold rounded-xl p-3 hover:bg-panel-raised text-center">
                       <span className="text-4xl block"><ItemIcon def={d} /></span>
-                      <span className="block font-black text-sm text-[#FFF1CF] mt-1 leading-tight">{d.name}</span>
-                      <span className="block text-[11px] text-[#CFC6EC] leading-tight mt-0.5">{d.desc}</span>
+                      <span className="block font-black text-sm text-cream mt-1 leading-tight">{d.name}</span>
+                      <span className="block text-[11px] text-lavender leading-tight mt-0.5">{d.desc}</span>
                     </button>
                   );
                 })}
               </div>
-              <button type="button" onClick={() => claimArenaChest(null)} className="mt-3 px-4 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm text-[#FFF1CF]">Take 8 gold instead</button>
+              <button type="button" onClick={() => claimArenaChest(null)} className="mt-3 px-4 py-2 rounded-lg bg-panel-raised border border-plum hover:bg-aurora font-bold text-sm text-cream">Take 8 gold instead</button>
             </div>
           </div>
         </>
@@ -4660,7 +4660,7 @@ export default function App() {
 
       {guideDrawer}
 
-      <footer className="shrink-0 text-center text-[#CFC6EC] text-xs py-2 px-4 bg-[#17102E] border-t border-[#8B7BB8]/40">
+      <footer className="shrink-0 text-center text-lavender text-xs py-2 px-4 bg-void border-t border-plum/40">
         Isekai Inventory — Pocket-Sekai Auto Battles. Inspired by Backpack Battles/Wars-style auto-battlers. Not affiliated with Playsaurus/PlayWithFurcifer. · React + Vite + Tailwind · Supabase-ready ghosts
       </footer>
     </div>

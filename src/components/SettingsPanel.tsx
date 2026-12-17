@@ -24,8 +24,8 @@ function SliderRow({ label, value, onChange }: { label: string; value: number; o
   return (
     <div>
       <div className="flex items-center justify-between mb-1">
-        <label htmlFor={inputId} className="text-sm font-bold text-[#FFF1CF]">{label}</label>
-        <span className="text-xs font-black text-[#FFC94D] w-10 text-right tabular-nums">{pct}%</span>
+        <label htmlFor={inputId} className="text-sm font-bold text-cream">{label}</label>
+        <span className="text-xs font-black text-gold w-10 text-right tabular-nums">{pct}%</span>
       </div>
       <input
         id={inputId}
@@ -35,7 +35,7 @@ function SliderRow({ label, value, onChange }: { label: string; value: number; o
         step={1}
         value={pct}
         onChange={(e) => onChange(Number(e.target.value) / 100)}
-        className="w-full accent-[#FFC94D] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD97D]"
+        className="w-full accent-gold cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD97D]"
       />
     </div>
   );
@@ -50,8 +50,8 @@ export function SettingsPanel({ volumes, muted, profile, email, onVolume, onTogg
       <div className="absolute inset-0 bg-black/65" onClick={onClose} aria-hidden="true" />
       <div ref={dialogRef} tabIndex={-1} className="panel relative pointer-events-auto w-full max-w-sm p-5" role="dialog" aria-modal="true" aria-label="Settings">
         <div className="flex items-center justify-between gap-2 mb-4">
-          <h3 className="font-black text-xl text-[#FFF1CF]">Settings</h3>
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm">Close</button>
+          <h3 className="font-black text-xl text-cream">Settings</h3>
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-aurora font-bold text-sm">Close</button>
         </div>
 
         <div className="space-y-4">
@@ -60,46 +60,46 @@ export function SettingsPanel({ volumes, muted, profile, email, onVolume, onTogg
           <SliderRow label="Battle sounds" value={volumes.battle} onChange={(v) => onVolume("battle", v)} />
           <SliderRow label="Background music" value={volumes.music} onChange={(v) => onVolume("music", v)} />
           <div className="flex items-center justify-between">
-            <span id={muteLabelId} className="text-sm font-bold text-[#FFF1CF]">Mute all sound</span>
+            <span id={muteLabelId} className="text-sm font-bold text-cream">Mute all sound</span>
             <button
               type="button"
               role="switch"
               aria-checked={muted}
               aria-labelledby={muteLabelId}
               onClick={() => { onToggleMute(); }}
-              className={`w-12 h-7 rounded-full border-2 transition-colors relative focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD97D] ${muted ? "bg-[#FF5277] border-[#FF8FA3]" : "bg-black/40 border-[#8B7BB8]"}`}
+              className={`w-12 h-7 rounded-full border-2 transition-colors relative focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD97D] ${muted ? "bg-hp border-danger-soft" : "bg-black/40 border-plum"}`}
             >
-              <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-[#FFF1CF] transition-all ${muted ? "left-[22px]" : "left-0.5"}`} aria-hidden="true" />
+              <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-cream transition-all ${muted ? "left-[22px]" : "left-0.5"}`} aria-hidden="true" />
             </button>
           </div>
           <button
             type="button"
             onClick={() => playSfx("confirm")}
-            className="w-full px-3 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] text-sm font-bold"
+            className="w-full px-3 py-2 rounded-lg bg-panel-raised border border-plum hover:bg-aurora text-sm font-bold"
           >
             Test sound
           </button>
 
-          <div className="border-t-2 border-[#8B7BB8]/40 pt-4">
-            <p className="text-xs font-black tracking-wide text-[#FFC94D] mb-2">ACCOUNT</p>
+          <div className="border-t-2 border-plum/40 pt-4">
+            <p className="text-xs font-black tracking-wide text-gold mb-2">ACCOUNT</p>
             {profile ? (
               <div className="space-y-2.5">
-                <p className="text-sm text-[#CFC6EC]">
-                  Signed in as <b className="text-[#FFF1CF]">{profile.display_name}</b>
+                <p className="text-sm text-lavender">
+                  Signed in as <b className="text-cream">{profile.display_name}</b>
                   {email ? <span className="block text-xs mt-0.5">({email})</span> : null}
                 </p>
-                <p className="text-sm text-[#CFC6EC]">Rating <b className="text-[#FFC94D]">{profile.rating}</b> · {profile.wins}W / {profile.losses}L</p>
+                <p className="text-sm text-lavender">Rating <b className="text-gold">{profile.rating}</b> · {profile.wins}W / {profile.losses}L</p>
                 <button
                   type="button"
                   onClick={() => { onLogout(); onClose(); }}
-                  className="w-full px-4 py-2.5 rounded-xl bg-[#3D3170] border border-[#FF8FA3] text-[#FF8FA3] hover:bg-[#FF5277] hover:text-white font-black"
+                  className="w-full px-4 py-2.5 rounded-xl bg-panel-raised border border-danger-soft text-danger-soft hover:bg-hp hover:text-white font-black"
                 >
                   Log out
                 </button>
               </div>
             ) : (
               <div className="space-y-2.5">
-                <p className="text-xs text-[#CFC6EC]">Not signed in. Login is required for ranked Live 1v1 / Arena rooms and the leaderboard.</p>
+                <p className="text-xs text-lavender">Not signed in. Login is required for ranked Live 1v1 / Arena rooms and the leaderboard.</p>
                 <button type="button" onClick={() => { onClose(); onLogin(); }} className="w-full px-4 py-2.5 rounded-xl btn-primary font-black">
                   Log in / Sign up
                 </button>

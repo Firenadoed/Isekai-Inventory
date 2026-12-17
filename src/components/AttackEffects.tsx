@@ -84,7 +84,7 @@ export default function AttackEffects({ attacks, now, speed = 1, paused = false,
               </span>
               {age > travelMs && (
                 <span className="impact-slash" style={{ left: dst.x + "%", top: dst.y + "%" }}>
-                  <span className="block text-2xl sm:text-3xl font-black text-[#FFF1CF] drop-shadow">
+                  <span className="block text-2xl sm:text-3xl font-black text-cream drop-shadow">
                     {ev.miss ? "MISS" : ev.blocked ? "BLOCKED" : ev.crit ? "CRIT!" : "HIT"}
                   </span>
                 </span>

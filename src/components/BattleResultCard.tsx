@@ -52,8 +52,8 @@ export function BattleResultCard({
   if (!visible) return null;
 
   const title = isGameOver ? "Game Over" : isWin ? "Victory!" : "Defeat";
-  const accentBorder = isWin && !isGameOver ? "border-[#FFC94D]" : "border-[#FF6B81]";
-  const titleColor = isWin && !isGameOver ? "text-[#FFC94D]" : "text-[#FF6B81]";
+  const accentBorder = isWin && !isGameOver ? "border-gold" : "border-danger";
+  const titleColor = isWin && !isGameOver ? "text-gold" : "text-danger";
 
   return (
     <div className="result-overlay absolute inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-label={title}>
@@ -81,7 +81,7 @@ export function BattleResultCard({
       )}
 
       <div
-        className={`result-card relative w-full max-w-[360px] rounded-2xl border-[3px] ${accentBorder} bg-[#241B35]/96 px-6 py-5 text-center shadow-[0_20px_50px_rgba(0,0,0,0.75)]`}
+        className={`result-card relative w-full max-w-[360px] rounded-2xl border-[3px] ${accentBorder} bg-ink/96 px-6 py-5 text-center shadow-[0_20px_50px_rgba(0,0,0,0.75)]`}
       >
         <h2
           className={`font-black text-3xl sm:text-4xl tracking-tight leading-none ${titleColor}`}
@@ -91,35 +91,35 @@ export function BattleResultCard({
         </h2>
 
         {/* Body — never repeats Victory!/Defeat */}
-        <div className="mt-3 space-y-2.5 text-sm text-[#FFF1CF]">
+        <div className="mt-3 space-y-2.5 text-sm text-cream">
           {isLiveMode ? (
-            <p className="text-[#CFC6EC] font-semibold">Result sent — waiting for opponent…</p>
+            <p className="text-lavender font-semibold">Result sent — waiting for opponent…</p>
           ) : isGameOver ? (
-            <p className="text-[#FFF1CF]/90 font-semibold">Run health depleted. Start a fresh adventure!</p>
+            <p className="text-cream/90 font-semibold">Run health depleted. Start a fresh adventure!</p>
           ) : isWin ? (
             <>
-              <div className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#17102E]/85 border border-[#FFC94D]/60">
+              <div className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-void/85 border border-gold/60">
                 <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <circle cx="12" cy="12" r="9.5" fill="#FFC94D" stroke="#8C6220" strokeWidth="1.8" />
                   <circle cx="12" cy="12" r="5.5" stroke="#FFF1CF" strokeWidth="1.5" opacity="0.85" />
                 </svg>
-                <span className="font-black text-xl tabular-nums text-[#FFC94D]">+{shownGold}</span>
-                <span className="text-xs font-bold uppercase tracking-wider text-[#FFF1CF]/85">Gold next round</span>
+                <span className="font-black text-xl tabular-nums text-gold">+{shownGold}</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-cream/85">Gold next round</span>
               </div>
               {bonusGold > 0 && (
-                <p className="text-xs text-[#CFC6EC]">Includes +{bonusGold}g from your backpack items</p>
+                <p className="text-xs text-lavender">Includes +{bonusGold}g from your backpack items</p>
               )}
               {runHeal > 0 && (
-                <p className="text-xs font-bold text-[#58D68D]">+{runHeal} Run Health restored</p>
+                <p className="text-xs font-bold text-heal">+{runHeal} Run Health restored</p>
               )}
               {lootDefs.length > 0 && (
                 <div className="pt-1">
-                  <div className="text-[11px] uppercase tracking-wider font-black text-[#4DE8D8] mb-1.5">Bonus Loot</div>
+                  <div className="text-[11px] uppercase tracking-wider font-black text-portal mb-1.5">Bonus Loot</div>
                   <div className="flex items-center justify-center gap-2 flex-wrap">
                     {lootDefs.map((def, i) => (
                       <div
                         key={`${def.id}-${i}`}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#2E2452] border border-[#8B7BB8] text-xs font-bold text-[#FFF1CF]"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-panel border border-plum text-xs font-bold text-cream"
                       >
                         {def.asset && (
                           <img src={def.asset} alt={def.name} draggable={false} className="w-5 h-5 object-contain" />
@@ -132,11 +132,11 @@ export function BattleResultCard({
               )}
             </>
           ) : (
-            <div className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#17102E]/85 border border-[#FF6B81]/60">
-              <svg className="w-4 h-4 text-[#FF6B81] shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <div className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-void/85 border border-danger/60">
+              <svg className="w-4 h-4 text-danger shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M12 21s-7.5-4.9-10-9.3C.4 8 2.4 4.5 6 4.5c2 0 3.4 1.1 4.2 2.3h3.6C14.6 5.6 16 4.5 18 4.5c3.6 0 5.6 3.5 4 7.2C19.5 16.1 12 21 12 21z" />
               </svg>
-              <span className="font-black text-base text-[#FF6B81]">-{runDamage} Run Health</span>
+              <span className="font-black text-base text-danger">-{runDamage} Run Health</span>
             </div>
           )}
         </div>

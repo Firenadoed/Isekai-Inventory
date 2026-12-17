@@ -252,7 +252,7 @@ export function BattleStatPlate({ side, name, isEnemy = false, speed = 1, paused
         <span className="truncate">{name}</span>
         {blockVal > 0 && (
           <span
-            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#17102E]/90 border border-[#6EC6FF] text-[#6EC6FF] text-[11px] font-black leading-none shrink-0"
+            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-void/90 border border-guard text-guard text-[11px] font-black leading-none shrink-0"
             title={`Guard: ${blockVal}`}
           >
             <StatusSvg type="shield" />
@@ -264,10 +264,10 @@ export function BattleStatPlate({ side, name, isEnemy = false, speed = 1, paused
       <div className="px-2.5 py-1.5 space-y-1 text-[11px] font-bold">
         {/* Health bar */}
         <div className="flex items-center gap-1.5">
-          <svg className="w-3.5 h-3.5 text-[#FF5277] shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <svg className="w-3.5 h-3.5 text-hp shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M12 21s-7.5-4.9-10-9.3C.4 8 2.4 4.5 6 4.5c2 0 3.4 1.1 4.2 2.3h3.6C14.6 5.6 16 4.5 18 4.5c3.6 0 5.6 3.5 4 7.2C19.5 16.1 12 21 12 21z" />
           </svg>
-          <div className="flex-1 h-3 bg-[#241B35]/30 rounded-full overflow-hidden border border-[#241B35] relative">
+          <div className="flex-1 h-3 bg-ink/30 rounded-full overflow-hidden border border-ink relative">
             <div
               className="hp-ghost absolute inset-y-0 left-0 h-full"
               style={{ width: hpPct + "%", transitionDuration: ghostMs + "ms" }}
@@ -278,7 +278,7 @@ export function BattleStatPlate({ side, name, isEnemy = false, speed = 1, paused
               style={{ width: hpPct + "%", transitionDuration: fillMs + "ms" }}
             />
           </div>
-          <span className="w-11 text-right tabular-nums font-black text-[#241B35]">{shownHp}/{side.maxHp}</span>
+          <span className="w-11 text-right tabular-nums font-black text-ink">{shownHp}/{side.maxHp}</span>
         </div>
 
         {/* Stamina bar */}
@@ -286,13 +286,13 @@ export function BattleStatPlate({ side, name, isEnemy = false, speed = 1, paused
           <svg className="w-3.5 h-3.5 text-[#148F84] shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M13 2L4.5 13.5h6L9.5 22 19.5 10.5h-6L13 2z" />
           </svg>
-          <div className="flex-1 h-2.5 bg-[#241B35]/30 rounded-full overflow-hidden border border-[#241B35]">
+          <div className="flex-1 h-2.5 bg-ink/30 rounded-full overflow-hidden border border-ink">
             <div
               className="hp-fill h-full stamina-bar"
               style={{ width: stamPct + "%", transitionDuration: fillMs + "ms" }}
             />
           </div>
-          <span className="w-11 text-right tabular-nums font-black text-[#241B35]">{Math.floor(stam)}/{maxStam}</span>
+          <span className="w-11 text-right tabular-nums font-black text-ink">{Math.floor(stam)}/{maxStam}</span>
         </div>
 
         {/* Active Buffs / Debuffs — rendered only when at least one is active */}
@@ -303,7 +303,7 @@ export function BattleStatPlate({ side, name, isEnemy = false, speed = 1, paused
                 key={c.key}
                 title={c.label}
                 aria-label={c.label}
-                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] font-black leading-none border border-[#241B35]/60"
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] font-black leading-none border border-ink/60"
                 style={{ color: c.color, backgroundColor: c.bg }}
               >
                 {c.icon}
