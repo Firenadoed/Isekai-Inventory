@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { generateRoomCode, normalizeRoomCode, isValidRoomCode } from "../game/liveMatch.ts";
 import { aliveIdsOf, arenaRoundKind, arenaStandings, pairingsForRound, resultFor } from "../game/liveArena.ts";
 import type { ArenaState } from "../game/liveArena.ts";
 import { supabaseConfigured } from "../game/ghosts.ts";
 import { PrepTimeSelector } from "./PrepTimeSelector.tsx";
+import { useDialogFocus } from "../lib/hooks/useDialogFocus.ts";
 
 // Live Arena lobby / status panel (props-driven, like LiveRoomPanel in
 // App.tsx). App wiring (transport, prep lock, battle sim) is layered on
@@ -25,6 +26,8 @@ export interface LiveArenaPanelProps {
 }
 
 export function LiveArenaPanel({ arenaUi, transportKind = "", playerName = "", prepSeconds = 60, onPrepSecondsChange, onCreate, onJoin, onStart, onLock, onRematch, onLeave, onClose }: LiveArenaPanelProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialogRef, onClose);
   const [joinCode, setJoinCode] = useState("");
   const [prepChoice, setPrepChoice] = useState(prepSeconds);
   const [name, setName] = useState(playerName);
@@ -66,7 +69,7 @@ export function LiveArenaPanel({ arenaUi, transportKind = "", playerName = "", p
     <>
       <div className="fixed inset-0 bg-black/60 z-[85]" onClick={onClose} aria-hidden="true" />
       <div className="fixed inset-0 z-[86] flex items-center justify-center pointer-events-none px-3 py-6">
-        <div className="panel pointer-events-auto w-full max-w-md p-4" role="dialog" aria-label="Live Arena lobby">
+        <div ref={dialogRef} tabIndex={-1} className="panel pointer-events-auto w-full max-w-md p-4" role="dialog" aria-modal="true" aria-label="Live Arena lobby">
           <div className="flex items-center justify-between gap-2 mb-2">
             <h3 className="font-black text-xl text-[#FFF1CF]">Live Arena</h3>
             <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm">Close</button>
@@ -81,12 +84,12 @@ export function LiveArenaPanel({ arenaUi, transportKind = "", playerName = "", p
               </div>
               <PrepTimeSelector value={prepChoice} onChange={setPrepChoice} />
               <button type="button" onClick={() => onCreate(generateRoomCode(), displayName(), prepChoice)} className="w-full px-4 py-2.5 rounded-xl btn-primary font-black">Create arena</button>
-              <div className="flex gap-2">
-                <input value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="Room code" aria-label="Room code"
-                  className="flex-1 bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-2 font-black tracking-widest text-center uppercase" maxLength={6} />
-                <button type="button" onClick={tryJoin} className="px-4 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm text-[#FFF1CF]">Join</button>
-              </div>
-              {err && <p className="text-sm text-[#FF8FA3]">{err}</p>}
+              <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); tryJoin(); }}>
+                <input value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="Room code" aria-label="Room code" aria-invalid={Boolean(err)}
+                  className="flex-1 bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-2 font-black tracking-widest text-center uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD97D]" maxLength={6} />
+                <button type="submit" className="px-4 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm text-[#FFF1CF]">Join</button>
+              </form>
+              {err && <p role="alert" className="text-sm text-[#FF8FA3]">{err}</p>}
               <p className="text-xs text-[#CFC6EC]">
                 {supabaseConfigured
                   ? "Online: arenas sync in real time via Supabase Realtime — share the code anywhere."
@@ -153,7 +156,7 @@ export function LiveArenaPanel({ arenaUi, transportKind = "", playerName = "", p
                   ))}
                 </ul>
               </div>
-              {arenaUi.lastError && <p className="text-sm text-[#FF8FA3]">{arenaUi.lastError}</p>}
+              {arenaUi.lastError && <p role="alert" className="text-sm text-[#FF8FA3]">{arenaUi.lastError}</p>}
               <div className="flex gap-2 justify-center flex-wrap pt-1">
                 {canStart && (
                   <button type="button" onClick={onStart} className="px-4 py-2 rounded-lg btn-primary font-black text-sm">Start arena</button>

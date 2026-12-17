@@ -1,6 +1,8 @@
+import { useRef } from "react";
 import type { Profile } from "../game/auth.ts";
 import { rankForRating } from "../game/ranks.ts";
 import { RankEmblem } from "./RankEmblem.tsx";
+import { useDialogFocus } from "../lib/hooks/useDialogFocus.ts";
 
 // Leaderboard modal (presentational): App fetches rows when the panel
 // opens / on Refresh, since bare useEffect fetching is banned outside hooks.
@@ -16,10 +18,12 @@ export interface LeaderboardPanelProps {
 }
 
 export function LeaderboardPanel({ rows, loading, myId, myPlace, error, onLogin, onRefresh, onClose }: LeaderboardPanelProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialogRef, onClose);
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center px-4">
       <div className="absolute inset-0 bg-black/65" onClick={onClose} aria-hidden="true" />
-      <div className="relative pointer-events-auto w-full max-w-md p-5 max-h-[85dvh] flex flex-col rounded-2xl bg-[#11152B]/95 backdrop-blur-md border-2 border-[#C8A65E]/55 shadow-[0_24px_64px_rgba(0,0,0,0.85)]" role="dialog" aria-label="Leaderboard">
+      <div ref={dialogRef} tabIndex={-1} className="panel relative pointer-events-auto w-full max-w-md p-5 max-h-[85dvh] flex flex-col" role="dialog" aria-modal="true" aria-label="Leaderboard">
         <div className="flex items-center justify-between gap-2 mb-2">
           <h3 className="font-black text-xl text-[#FFF1CF] inline-flex items-center gap-2">
             <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="#FFC94D" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -39,7 +43,7 @@ export function LeaderboardPanel({ rows, loading, myId, myPlace, error, onLogin,
             <button type="button" onClick={onLogin} className="shrink-0 px-2.5 py-1 rounded-md bg-[#FFC94D] text-[#17102E] hover:brightness-110 text-xs font-black">Log in</button>
           </div>
         )}
-        {error && <p className="text-sm text-[#FF8FA3] mb-2">{error}</p>}
+        {error && <p role="alert" className="text-sm text-[#FF8FA3] mb-2">{error}</p>}
         <div className="overflow-y-auto min-h-0">
           {loading && rows.length === 0 ? (
             <p className="text-sm text-[#CFC6EC] py-6 text-center">Loading rankings…</p>

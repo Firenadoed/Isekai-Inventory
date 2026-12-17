@@ -32,6 +32,7 @@ import { CharSprite } from "./components/CharSprite.tsx";
 import { CHARACTERS, characterById, loadSelectedCharacterId, saveSelectedCharacterId, enemyCharacterForName } from "./game/characters.ts";
 import { travelMsForSpeed } from "./game/effects.ts";
 import { useWindowPointerTracking } from "./lib/hooks/useWindowPointerTracking.ts";
+import { useDialogFocus } from "./lib/hooks/useDialogFocus.ts";
 import { useDocumentKeydown } from "./lib/hooks/useDocumentKeydown.ts";
 import { useInterval } from "./lib/hooks/useInterval.ts";
 import { useTimeout } from "./lib/hooks/useTimeout.ts";
@@ -523,6 +524,8 @@ interface LiveRoomPanelProps {
 }
 
 function LiveRoomPanel({ matchUi, transportKind, prepSeconds, onPrepSecondsChange, onCreate, onJoin, onLeave, onClose }: LiveRoomPanelProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialogRef, onClose);
   const [joinCode, setJoinCode] = useState("");
   const [err, setErr] = useState("");
   const tryJoin = (): void => {
@@ -535,7 +538,7 @@ function LiveRoomPanel({ matchUi, transportKind, prepSeconds, onPrepSecondsChang
     <>
       <div className="fixed inset-0 bg-black/60 z-[85]" onClick={onClose} aria-hidden="true" />
       <div className="fixed inset-0 z-[86] flex items-center justify-center pointer-events-none px-3 py-6">
-        <div className="panel pointer-events-auto w-full max-w-md p-4" role="dialog" aria-label="Live 1v1 room">
+        <div ref={dialogRef} tabIndex={-1} className="panel pointer-events-auto w-full max-w-md p-4" role="dialog" aria-modal="true" aria-label="Live 1v1 room">
           <div className="flex items-center justify-between gap-2 mb-2">
             <h3 className="font-black text-xl text-[#FFF1CF]">Live 1v1 Rooms</h3>
             <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm">Close</button>
@@ -561,12 +564,12 @@ function LiveRoomPanel({ matchUi, transportKind, prepSeconds, onPrepSecondsChang
             <div className="space-y-3">
               <PrepTimeSelector value={prepSeconds} onChange={onPrepSecondsChange} />
               <button type="button" onClick={() => onCreate(generateRoomCode())} className="w-full px-4 py-2.5 rounded-xl btn-primary font-black">Create room</button>
-              <div className="flex gap-2">
-                <input value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="Room code" aria-label="Room code"
-                  className="flex-1 bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-2 font-black tracking-widest text-center uppercase" maxLength={6} />
-                <button type="button" onClick={tryJoin} className="px-4 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm text-[#FFF1CF]">Join</button>
-              </div>
-              {err && <p className="text-sm text-[#FF8FA3]">{err}</p>}
+              <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); tryJoin(); }}>
+                <input value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="Room code" aria-label="Room code" aria-invalid={Boolean(err)}
+                  className="flex-1 bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-2 font-black tracking-widest text-center uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD97D]" maxLength={6} />
+                <button type="submit" className="px-4 py-2 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm text-[#FFF1CF]">Join</button>
+              </form>
+              {err && <p role="alert" className="text-sm text-[#FF8FA3]">{err}</p>}
               <p className="text-xs text-[#CFC6EC]">
                 {supabaseConfigured
                   ? "Online: rooms sync in real time via Supabase Realtime — share the code anywhere."
@@ -591,6 +594,8 @@ interface BuildBuilderProps {
 }
 
 function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChange, onEquip, onClose }: BuildBuilderProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialogRef, onClose);
   const [active, setActive] = useState(equipped);
   const [paletteDef, setPaletteDef] = useState<string | null>(null);
   const [rotSteps, setRotSteps] = useState(0);
@@ -598,7 +603,7 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
   const [category, setCategory] = useState<PaletteCategoryId>("all");
   const [dragGhost, setDragGhost] = useState<{ defId: string; x: number; y: number } | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
-  const dragSessionRef = useRef<{ kind: "palette" | "move"; defId: string; fromIdx: number; rot: number; startX: number; startY: number; moved: boolean } | null>(null);
+  const dragSessionRef = useRef<{ kind: "palette" | "move"; defId: string; fromIdx: number; rot: number; pointerId: number; startX: number; startY: number; moved: boolean } | null>(null);
   const justDraggedRef = useRef(false);
   const slot = slots[active];
   const items = slot?.items ?? [];
@@ -650,21 +655,36 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
     return x >= 0 && y >= 0 && x < COLS && y < ROWS ? { x, y } : null;
   };
   const beginBuilderDrag = (session: { kind: "palette" | "move"; defId: string; fromIdx: number; rot: number }, ev: ReactPointerEvent): void => {
-    dragSessionRef.current = { ...session, startX: ev.clientX, startY: ev.clientY, moved: false };
+    if (dragSessionRef.current) return;
+    // On touch inside the scrollable palette, let native vertical scroll work; users tap-to-select + tap-to-place.
+    if (session.kind === "palette" && ev.pointerType === "touch") return;
+    dragSessionRef.current = { ...session, pointerId: ev.pointerId, startX: ev.clientX, startY: ev.clientY, moved: false };
+    const cleanup = (): void => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("blur", onCancel);
+    };
     const onMove = (e: PointerEvent): void => {
       const s = dragSessionRef.current;
-      if (!s) return;
+      if (!s || e.pointerId !== s.pointerId) return;
       if (!s.moved && Math.hypot(e.clientX - s.startX, e.clientY - s.startY) > 6) s.moved = true;
       if (s.moved) setDragGhost({ defId: s.defId, x: e.clientX, y: e.clientY });
     };
-    const onUp = (e: PointerEvent): void => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+    const onCancel = (e?: Event): void => {
       const s = dragSessionRef.current;
+      if (e instanceof PointerEvent && s && e.pointerId !== s.pointerId) return;
+      cleanup();
       dragSessionRef.current = null;
       setDragGhost(null);
-      if (!s?.moved) return;
+    };
+    const onUp = (e: PointerEvent): void => {
+      const s = dragSessionRef.current;
+      if (!s || e.pointerId !== s.pointerId) return;
+      cleanup();
+      dragSessionRef.current = null;
+      setDragGhost(null);
+      if (!s.moved) return;
       justDraggedRef.current = true;
       setTimeout(() => { justDraggedRef.current = false; }, 80);
       const cell = cellFromClient(e.clientX, e.clientY);
@@ -681,7 +701,8 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("blur", onCancel);
   };
 
   const categoryTest = PALETTE_CATEGORIES.find((c) => c.id === category)?.test ?? ((): boolean => true);
@@ -693,7 +714,7 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
     <>
       <div className="fixed inset-0 bg-black/60 z-[85]" onClick={onClose} aria-hidden="true" />
       <div className="fixed inset-0 z-[86] flex items-center justify-center pointer-events-none px-3 py-6">
-        <div className="panel pointer-events-auto w-full max-w-4xl max-h-[94dvh] overflow-y-auto p-4" role="dialog" aria-label="Build Builder">
+        <div ref={dialogRef} tabIndex={-1} className="panel pointer-events-auto w-full max-w-4xl max-h-[94dvh] overflow-y-auto p-4" role="dialog" aria-modal="true" aria-label="Build Builder">
           <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
             <h3 className="flex items-center gap-2 font-black text-xl text-[#FFF1CF]"><svg className="w-6 h-6 text-[#FFC94D]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15 12l-8.5 8.5a2.12 2.12 0 1 1-3-3L12 9l3 3z"/><path d="M17.6 3.6a4 4 0 0 0-5.2 5.2L12 9l3 3 .2-.4a4 4 0 0 0 5.2-5.2l-2.9 2.9-2.1-.7-.7-2.1 2.9-2.9z"/></svg>Deck Builder</h3>
             <div className="flex items-center gap-2">
@@ -746,7 +767,7 @@ function BuildBuilder({ slots, equipped, isSignedIn, onRequestLogin, onSlotChang
                 {palette.map((d) => (
                   <button key={d.id} type="button" onClick={() => { if (justDraggedRef.current) { justDraggedRef.current = false; return; } setPaletteDef(paletteDef === d.id ? null : d.id); }}
                     onPointerDown={(ev) => beginBuilderDrag({ kind: "palette", defId: d.id, fromIdx: -1, rot: rotSteps }, ev)}
-                    className={`w-full flex items-center gap-2 px-2 py-1 rounded-lg text-left text-xs border touch-none cursor-grab active:cursor-grabbing ${paletteDef === d.id ? "bg-[#FFC94D] text-[#241B35] border-[#FFC94D] font-bold" : "bg-[#17102E]/85 text-[#FFF1CF] border-[#8B7BB8]/50 hover:bg-[#3D3170]"}`}>
+                    className={`w-full flex items-center gap-2 px-2 py-1 rounded-lg text-left text-xs border cursor-grab active:cursor-grabbing ${paletteDef === d.id ? "bg-[#FFC94D] text-[#241B35] border-[#FFC94D] font-bold" : "bg-[#17102E]/85 text-[#FFF1CF] border-[#8B7BB8]/50 hover:bg-[#3D3170]"}`}>
                     <ItemIcon def={d} />
                     <span className="flex-1 leading-tight">{d.name}{d.recipeOnly && <span className="ml-1 px-1 rounded bg-[#A06BFF] text-white text-[9px] font-black align-middle">COMBINED</span>}<span className="block opacity-75">{d.w}×{d.h} · {d.price}g</span></span>
                   </button>
@@ -1365,7 +1386,18 @@ export default function App() {
     if (cell && (fits || (heldIsGem && canSocketInto(weaponAtCell(cell.x, cell.y))) || (heldSelfRecipe && !!twinAtCell(cell.x, cell.y)) || !!swapTargetAt(cell.x, cell.y))) tryPlaceAt(cell.x, cell.y);
     else cancelHeld(); // dropped elsewhere / on invalid cells: back to origin (or stash)
   };
-  useWindowPointerTracking(!!held, dragOnMove, dragOnUp);
+  const dragOnBlur = (): void => {
+    const d = dragRef.current;
+    const wasDrag = d.moved;
+    d.moved = false;
+    d.pointerId = null;
+    setDragPos(null);
+    setDragOverStash(false);
+    setDragOverSell(false);
+    setDragOverTrade(false);
+    if (wasDrag) cancelHeld();
+  };
+  useWindowPointerTracking(!!held, dragOnMove, dragOnUp, dragOnBlur);
 
   const handleHeldKey = (ev: KeyboardEvent): void => {
     if (!held || inBattle) return;
@@ -3138,8 +3170,18 @@ export default function App() {
                       + cellCls
                     }
                     title={unlocked ? undefined : "Locked slot — buy bags in the shop to unlock more space"}
+                    role="button"
+                    tabIndex={!inBattle && (unlocked || !!held) ? 0 : -1}
+                    aria-label={`Backpack cell ${x + 1},${y + 1}${unlocked ? "" : " (locked)"}`}
                     onMouseEnter={() => { if (held && (!hover || hover.x !== x || hover.y !== y)) setHover({ x, y }); }}
+                    onFocus={() => { if (held && (!hover || hover.x !== x || hover.y !== y)) setHover({ x, y }); }}
                     onClick={() => tryPlaceAt(x, y)}
+                    onKeyDown={(ev) => {
+                      if (ev.key === "Enter" || ev.key === " ") {
+                        ev.preventDefault();
+                        tryPlaceAt(x, y);
+                      }
+                    }}
                   >
                     {isPulseHint && (
                       <span className="bp-hint-plus" aria-hidden="true">+</span>
@@ -3153,9 +3195,17 @@ export default function App() {
                 const def = defById(bag.defId);
                 const { w, h } = dimsOf(def, bag.rot);
                 const bagHandlers = {
+                  role: "button" as const,
+                  tabIndex: !inBattle && !held ? 0 : -1,
+                  "aria-label": `${def.name} bag — activate to pick up`,
                   onMouseEnter: (ev: ReactMouseEvent) => showTip(def, ev),
                   onMouseMove: trackTip,
                   onMouseLeave: () => setHoverDef(null),
+                  onFocus: (ev: React.FocusEvent<HTMLElement>) => {
+                    const r = ev.currentTarget.getBoundingClientRect();
+                    showTip(def, { clientX: r.right, clientY: r.top });
+                  },
+                  onBlur: () => setHoverDef(null),
                   onPointerDown: (ev: ReactPointerEvent) => {
                     if (held) return; // let click fall through to grid placement
                     ev.stopPropagation();
@@ -3165,6 +3215,14 @@ export default function App() {
                     if (held) return;
                     ev.stopPropagation();
                     if (ev.detail === 0) pickUpFromBackpack(bag.uid);
+                  },
+                  onKeyDown: (ev: React.KeyboardEvent) => {
+                    if (held || inBattle) return;
+                    if (ev.key === "Enter" || ev.key === " ") {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      pickUpFromBackpack(bag.uid);
+                    }
                   },
                 };
                 const grabCls = `placed-bag rarity-${def.rarity} ${!inBattle && !held ? "clickable touch-none" : ""} ${moveBagsMode && !held ? "bag-grab-top" : ""}`;
@@ -3223,12 +3281,24 @@ export default function App() {
                   </button>
                 ));
                 const handlers = {
+                  role: "button" as const,
+                  tabIndex: !inBattle ? 0 : -1,
+                  "aria-label": `${def.name}${item.sockets?.length ? `, ${item.sockets.length} socketed` : ""} — activate to pick up or interact, Backspace to stash`,
                   onMouseEnter: (ev: ReactMouseEvent) => {
                     showTip(def, ev);
                     setHoveredBoardUid(String(item.uid));
                   },
                   onMouseMove: trackTip,
                   onMouseLeave: () => {
+                    setHoverDef(null);
+                    setHoveredBoardUid((cur) => (cur === String(item.uid) ? null : cur));
+                  },
+                  onFocus: (ev: React.FocusEvent<HTMLElement>) => {
+                    const r = ev.currentTarget.getBoundingClientRect();
+                    showTip(def, { clientX: r.right, clientY: r.top });
+                    setHoveredBoardUid(String(item.uid));
+                  },
+                  onBlur: () => {
                     setHoverDef(null);
                     setHoveredBoardUid((cur) => (cur === String(item.uid) ? null : cur));
                   },
@@ -3255,6 +3325,22 @@ export default function App() {
                     if (heldIsGem && (def.sockets ?? 0) > 0) { socketHeldInto(item.uid); return; }
                     if (heldSelfRecipe && held?.defId === item.defId) { mergeTwinWithHeld(item); return; }
                     if (ev.detail === 0) pickUpFromBackpack(item.uid);
+                  },
+                  onKeyDown: (ev: React.KeyboardEvent) => {
+                    if (inBattle) return;
+                    if ((ev.key === "Backspace" || ev.key === "Delete") && !held) {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      quickStashItem(item.uid);
+                      return;
+                    }
+                    if (ev.key === "Enter" || ev.key === " ") {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      if (heldIsGem && (def.sockets ?? 0) > 0) { socketHeldInto(item.uid); return; }
+                      if (heldSelfRecipe && held?.defId === item.defId) { mergeTwinWithHeld(item); return; }
+                      if (!held) pickUpFromBackpack(item.uid);
+                    }
                   },
                 };
                 const itemStateCls =
@@ -3713,7 +3799,8 @@ export default function App() {
               <h3 className="font-bold text-xs uppercase tracking-wider text-[#CFC6EC] mb-1.5">Share your build as a ghost</h3>
               <div className="flex gap-1.5 items-center">
                 <input value={ghostName} onChange={(e) => setGhostName(e.target.value)}
-                  className="flex-1 min-w-0 bg-black/40 border border-[#8B7BB8] rounded-lg px-2.5 py-1 text-xs text-[#FFF1CF]" placeholder="Your name" />
+                  aria-label="Your ghost build name" maxLength={24}
+                  className="flex-1 min-w-0 bg-black/40 border border-[#8B7BB8] rounded-lg px-2.5 py-1 text-xs text-[#FFF1CF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD97D]" placeholder="Your name" />
                 <button onClick={saveMyGhost} disabled={inBattle || !weapons.length} className="px-2.5 py-1 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] disabled:opacity-70 font-bold text-xs shrink-0 cursor-pointer">
                   Save ghost
                 </button>
@@ -3819,7 +3906,7 @@ export default function App() {
         <>
           <div className="fixed inset-0 bg-black/55 z-[70]" onClick={() => setDismissedReadyKey(readyKey)} aria-hidden="true" />
           <div className="fixed inset-0 z-[71] flex items-center justify-center pointer-events-none px-4">
-            <div className="panel pointer-events-auto max-w-sm w-full p-4 text-center" role="dialog" aria-label="Recipe ready">
+            <div className="panel pointer-events-auto max-w-sm w-full p-4 text-center" role="dialog" aria-modal="true" aria-label="Recipe ready">
               <h3 className="flex items-center justify-center gap-2 font-black text-lg text-[#FFF1CF]"><svg className="w-6 h-6 text-[#FF7A45]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c1 4-3 5.5-3 8a3 3 0 0 0 6 0c0-1-.5-2-.5-2s3 1.8 3 5a5.5 5.5 0 0 1-11 0C6.5 8 11 6 12 2z"/></svg>Recipe ready!</h3>
               <p className="text-sm text-[#FFF1CF]/85 mt-1">All the pieces are on your board. Combine them?</p>
               <div className="flex items-center justify-center gap-2 my-3 flex-wrap">
@@ -3895,7 +3982,7 @@ export default function App() {
         <>
           <div className="fixed inset-0 bg-black/60 z-[72]" aria-hidden="true" />
           <div className="fixed inset-0 z-[73] flex items-center justify-center pointer-events-none px-4">
-            <div className="panel pointer-events-auto max-w-md w-full p-5 text-center" role="dialog" aria-label="Arena result">
+            <div className="panel pointer-events-auto max-w-md w-full p-5 text-center" role="dialog" aria-modal="true" aria-label="Arena result">
               <h3 className="font-black text-2xl text-[#FFF1CF]">
                 {arenaUi.draw ? "Draw!" : arenaUi.winnerId === arenaUi.localId ? "You are the last player standing — arena champion!" : `${arenaUi.winnerId ? (arenaUi.players[arenaUi.winnerId]?.name || "Opponent") : "Opponent"} wins the arena`}
               </h3>
@@ -3922,7 +4009,7 @@ export default function App() {
         <>
           <div className="fixed inset-0 bg-black/60 z-[72]" aria-hidden="true" />
           <div className="fixed inset-0 z-[73] flex items-center justify-center pointer-events-none px-4">
-            <div className="panel pointer-events-auto max-w-md w-full p-5 text-center" role="dialog" aria-label="Match result">
+            <div className="panel pointer-events-auto max-w-md w-full p-5 text-center" role="dialog" aria-modal="true" aria-label="Match result">
               <h3 className="font-black text-2xl text-[#FFF1CF]">
                 {matchUi.winnerId ? (matchUi.winnerId === matchUi.localId ? "You win the match!" : `${matchUi.peerName || "Opponent"} wins`) : "Draw!"}
               </h3>
@@ -3948,7 +4035,7 @@ export default function App() {
         <>
           <div className="fixed inset-0 bg-black/60 z-[72]" aria-hidden="true" />
           <div className="fixed inset-0 z-[73] flex items-center justify-center pointer-events-none px-4">
-            <div className="panel pointer-events-auto max-w-lg w-full p-4 text-center" role="dialog" aria-label="Magic Chest">
+            <div className="panel pointer-events-auto max-w-lg w-full p-4 text-center" role="dialog" aria-modal="true" aria-label="Magic Chest">
               <h3 className="flex items-center justify-center gap-2 font-black text-xl text-[#FFF1CF]"><svg className="w-7 h-7 text-[#FFC94D]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8S8 8 8 5.5 12 4 12 8zm0 0s4 0 4-2.5S12 4 12 8z"/></svg>Magic Chest!</h3>
               <p className="text-sm text-[#CFC6EC] mt-1">Victory reward — pick one prize:</p>
               <div className="grid grid-cols-3 gap-2 mt-3">

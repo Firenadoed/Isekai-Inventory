@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { supabaseConfigured } from "../game/supabaseClient.ts";
 import type { Profile } from "../game/auth.ts";
 import { signInWithGoogle, signInWithPassword, signOut, signUpWithPassword } from "../game/auth.ts";
+import { useDialogFocus } from "../lib/hooks/useDialogFocus.ts";
 
 // Login modal: email/password (+ Google OAuth). Required for Live 1v1 /
 // Arena ranked rooms; solo modes stay guest-friendly. Presentational —
@@ -14,9 +15,11 @@ export interface AuthPanelProps {
   onSignedIn: () => void;
 }
 
-const inputCls = "w-full bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-2 text-sm text-[#FFF1CF] placeholder:text-[#9A8FB5] outline-none focus:border-[#FFC94D]";
+const inputCls = "w-full bg-black/40 border border-[#8B7BB8] rounded-lg px-3 py-2 text-sm text-[#FFF1CF] placeholder:text-[#9A8FB5] focus:border-[#FFC94D] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD97D]";
 
 export function AuthPanel({ profile, email, reason, onClose, onSignedIn }: AuthPanelProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialogRef, onClose);
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [name, setName] = useState("");
   const [mail, setMail] = useState("");
@@ -54,7 +57,7 @@ export function AuthPanel({ profile, email, reason, onClose, onSignedIn }: AuthP
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center px-4">
       <div className="absolute inset-0 bg-black/65" onClick={onClose} aria-hidden="true" />
-      <div className="relative pointer-events-auto w-full max-w-sm p-5 rounded-2xl bg-[#11152B]/95 backdrop-blur-md border-2 border-[#C8A65E]/55 shadow-[0_24px_64px_rgba(0,0,0,0.85)]" role="dialog" aria-label="Account login">
+      <div ref={dialogRef} tabIndex={-1} className="panel relative pointer-events-auto w-full max-w-sm p-5" role="dialog" aria-modal="true" aria-label="Account login">
         <div className="flex items-center justify-between gap-2 mb-3">
           <h3 className="font-black text-xl text-[#FFF1CF]">Account</h3>
           <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF] font-bold text-sm">Close</button>
@@ -99,7 +102,13 @@ export function AuthPanel({ profile, email, reason, onClose, onSignedIn }: AuthP
             </button>
           </div>
         ) : (
-          <div className="space-y-2.5">
+          <form
+            className="space-y-2.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!busy && mail.trim() && pw) void submit();
+            }}
+          >
             <p className="text-xs text-[#CFC6EC]">Login is required for ranked Live 1v1 / Arena rooms and the leaderboard. Solo monster and ghost runs stay open to guests.</p>
             <div className="flex gap-2">
               <button type="button" onClick={() => { setMode("signin"); setErr(null); }} className={`flex-1 px-3 py-2 rounded-lg font-black text-sm border ${mode === "signin" ? "btn-primary" : "bg-[#3D3170] border border-[#8B7BB8] hover:bg-[#9B6BFF]"}`}>Log in</button>
@@ -108,27 +117,28 @@ export function AuthPanel({ profile, email, reason, onClose, onSignedIn }: AuthP
             {mode === "signup" && (
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Display name" aria-label="Display name" className={inputCls} maxLength={24} autoComplete="nickname" />
             )}
-            <input value={mail} onChange={(e) => setMail(e.target.value)} placeholder="Email" aria-label="Email" type="email" className={inputCls} autoComplete="email" />
+            <input value={mail} onChange={(e) => setMail(e.target.value)} placeholder="Email" aria-label="Email" type="email" required aria-invalid={Boolean(err)} className={inputCls} autoComplete="email" />
             <input
               value={pw}
               onChange={(e) => setPw(e.target.value)}
               placeholder="Password"
               aria-label="Password"
               type="password"
+              required
+              aria-invalid={Boolean(err)}
               className={inputCls}
               autoComplete={mode === "signup" ? "new-password" : "current-password"}
-              onKeyDown={(e) => { if (e.key === "Enter" && !busy && mail.trim() && pw) void submit(); }}
             />
-            {err && <p className="text-sm text-[#FF8FA3]">{err}</p>}
-            {info && <p className="text-sm text-[#7EE2A8]">{info}</p>}
-            <button type="button" disabled={busy || !mail.trim() || !pw} onClick={() => void submit()} className="w-full px-4 py-2.5 rounded-xl btn-primary font-black disabled:opacity-60">
+            {err && <p role="alert" className="text-sm text-[#FF8FA3]">{err}</p>}
+            {info && <p role="status" className="text-sm text-[#7EE2A8]">{info}</p>}
+            <button type="submit" disabled={busy || !mail.trim() || !pw} className="w-full px-4 py-2.5 rounded-xl btn-primary font-black disabled:opacity-60">
               {busy ? "Working…" : mode === "signup" ? "Create account" : "Log in"}
             </button>
             <button type="button" disabled={busy} onClick={() => void google()} className="w-full px-4 py-2.5 rounded-xl bg-white text-[#241B35] font-black disabled:opacity-60 hover:bg-[#FFE9B8]">
               Continue with Google
             </button>
             <p className="text-[11px] text-[#9A8FB5]">Google sign-in needs the Google provider enabled in Supabase Auth settings and this site's URL in the redirect allowlist.</p>
-          </div>
+          </form>
         )}
       </div>
     </div>
