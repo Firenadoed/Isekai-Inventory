@@ -2458,7 +2458,14 @@ export default function App() {
   };
   useInterval(phase === "battle", tickBattleOnce, TICK * 1000);
   useMusicBattleDuck(phase === "battle" && !battlePaused);
-  // Live prep countdown: auto-lock when it runs out (solo modes let players pack at their own pace).
+  // Solo prep countdown (50s): auto-start the battle at zero to keep packing fast.
+  // Pauses while an item is in hand or the leave-run confirm dialog is open.
+  useInterval(screen === "game" && phase === "shop" && !isLiveMode && !held && !confirmLeaveMenuOpen, () => {
+    playCountdownTick(prepSeconds);
+    if (prepSeconds <= 1) startBattle();
+    else setPrepSeconds((s) => s - 1);
+  }, 1000);
+  // Live prep countdown: auto-lock when it runs out.
   useInterval(mode === "live" && matchUi?.phase === "prep" && !matchUi.myLocked, () => {
     playCountdownTick(prepSeconds);
     if (prepSeconds <= 1) lockLiveBuild();
@@ -2924,7 +2931,7 @@ export default function App() {
             <span className="inline-block w-3.5 h-3.5 rounded-full bg-gold border-2 border-[#8a6d1f]" aria-hidden="true" />{gold}
           </span>
           <span className="hidden sm:inline text-sm text-cream/85 [text-shadow:0_1px_3px_#17102E]">Wins {wins}</span>
-          {screen === "game" && phase === "shop" && isLiveMode && (
+          {screen === "game" && phase === "shop" && (
             <span className={`inline-flex items-center gap-1.5 text-sm font-black [text-shadow:0_1px_3px_#17102E] ${prepSeconds <= 10 ? "text-danger-soft animate-pulse" : "text-gold"}`} role="timer" aria-label={`Prep time ${prepSeconds} seconds`} title="Prep time remaining">
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5M9 2h6" /></svg>
               {prepSeconds}s
@@ -4556,7 +4563,7 @@ export default function App() {
                   ? (!arenaUi || arenaUi.phase === "lobby" ? "Waiting to start…" : arenaMe && !arenaMe.alive ? "Spectating" : arenaLocked ? "Locked ✓ — waiting…" : `Lock Build · ${prepSeconds}s`)
                   : mode === "live"
                     ? (matchUi?.phase === "lobby" ? "Waiting for opponent…" : matchUi?.myLocked ? "Locked ✓ — waiting…" : `Lock Build · ${prepSeconds}s`)
-                    : "Start Battle"}
+                    : `Start Battle · ${prepSeconds}s`}
               </button>
             )}
             {phase === "result" && (
