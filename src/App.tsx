@@ -3083,6 +3083,40 @@ export default function App() {
     const resultIsWin = mode === "live" ? liveLocalWin : battle.result === "win";
     const resultIsGameOver = !isLiveMode && lives <= 0;
     const resultIsRunVictory = !isLiveMode && resultIsWin && !resultIsGameOver && round === 18;
+    const resultLossTip = (() => {
+      if (resultIsWin) return null;
+      const mySide = isLivePvp && matchUi?.role === "guest" ? battle.enemy : battle.player;
+      const oppSide = isLivePvp && matchUi?.role === "guest" ? battle.player : battle.enemy;
+      const realWeapons = mySide.weapons.filter((w) => w.id !== null);
+      if (realWeapons.length === 0) {
+        return "No weapon placed — buy a weapon in Truck-kun's Shop to deal real damage.";
+      }
+      const stamDemand = realWeapons.reduce((sum, w) => sum + (w.staminaCost || 0) / Math.max(0.25, w.cooldown || 1), 0);
+      if (stamDemand > mySide.staminaRegen * 1.45 && mySide.stamina < 1) {
+        return "Ran out of Stamina — too many heavy weapons for your regen. Add Stamina bags, Food, or lighter weapons.";
+      }
+      const myPoison = mySide.debuffs.poison || 0;
+      if (myPoison >= 4) {
+        return `Overwhelmed by Poison (${myPoison} stacks) — socket an Emerald in armor for Resist, or add Regen.`;
+      }
+      const myCold = mySide.debuffs.cold || 0;
+      if (myCold >= 4) {
+        return `Slowed by Cold (${myCold} stacks) — add Heat items or speed bags to keep weapons swinging.`;
+      }
+      if (oppSide.block >= Math.max(15, Math.round(oppSide.maxHp * 0.18))) {
+        return "Stalled by heavy Block — Poison, Mana burst, or higher Crit cuts through shields.";
+      }
+      if (battle.elapsed >= 17) {
+        return `Outlasted in Fatigue (${battle.elapsed.toFixed(0)}s) — add more burst DPS or Block/Regen for the late-fight race.`;
+      }
+      if (oppSide.hp > 0 && oppSide.hp / Math.max(1, oppSide.maxHp) <= 0.2) {
+        return `So close (${Math.ceil(oppSide.hp)} HP left)! Aligning one more star synergy or gem upgrade will flip this.`;
+      }
+      if ((oppSide.buffs.vampirism || 0) + (oppSide.buffs.regen || 0) >= 3) {
+        return "Out-sustained by enemy healing — stack more burst DPS or Poison.";
+      }
+      return `Out-damaged by ${oppSide.name} — add Shield/Armor for Block or merge stronger weapons.`;
+    })();
     const startFreshSoloRun = (): void => {
       battleRef.current = null;
       setResultCardVisible(false);
@@ -3333,6 +3367,7 @@ export default function App() {
               bonusGold={bonusGold}
               runHeal={resultIsWin && !resultIsGameOver && lives < RUN_MAX_HP ? RUN_WIN_HEAL : 0}
               runDamage={!resultIsWin && !resultIsGameOver ? runLossDamage(round, battle.enemy.hp) : 0}
+              lossTip={resultLossTip}
               lootDefs={resultLootDefs}
               buttonLabel={isLiveMode ? "Waiting for opponent…" : resultIsGameOver ? "Restart Run" : resultIsRunVictory ? "Continue Endless (R19)" : "Next Round"}
               onAction={() => handleNextRound()}

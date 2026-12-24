@@ -12,6 +12,7 @@ export interface BattleResultCardProps {
   bonusGold: number;
   runHeal: number;
   runDamage: number;
+  lossTip?: string | null;
   lootDefs: ItemDef[];
   buttonLabel: string;
   onAction: () => void;
@@ -46,6 +47,7 @@ export function BattleResultCard({
   bonusGold,
   runHeal,
   runDamage,
+  lossTip,
   lootDefs,
   buttonLabel,
   onAction,
@@ -101,7 +103,14 @@ export function BattleResultCard({
           {isLiveMode ? (
             <p className="text-lavender font-semibold">Result sent — waiting for opponent…</p>
           ) : isGameOver ? (
-            <p className="text-cream/90 font-semibold">Run health depleted. Start a fresh adventure!</p>
+            <div className="space-y-2">
+              <p className="text-cream/90 font-semibold">Run health depleted. Start a fresh adventure!</p>
+              {lossTip && (
+                <p className="rounded-lg bg-void/75 border border-plum/50 px-3 py-2 text-xs text-lavender leading-snug">
+                  <b className="text-gold">Tip: </b>{lossTip}
+                </p>
+              )}
+            </div>
           ) : isWin ? (
             <>
               {isRunVictory && (
@@ -143,11 +152,18 @@ export function BattleResultCard({
               )}
             </>
           ) : (
-            <div className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-void/85 border border-danger/60">
-              <svg className="w-4 h-4 text-danger shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 21s-7.5-4.9-10-9.3C.4 8 2.4 4.5 6 4.5c2 0 3.4 1.1 4.2 2.3h3.6C14.6 5.6 16 4.5 18 4.5c3.6 0 5.6 3.5 4 7.2C19.5 16.1 12 21 12 21z" />
-              </svg>
-              <span className="font-black text-base text-danger">-{runDamage} Run Health</span>
+            <div className="space-y-2">
+              <div className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-void/85 border border-danger/60">
+                <svg className="w-4 h-4 text-danger shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 21s-7.5-4.9-10-9.3C.4 8 2.4 4.5 6 4.5c2 0 3.4 1.1 4.2 2.3h3.6C14.6 5.6 16 4.5 18 4.5c3.6 0 5.6 3.5 4 7.2C19.5 16.1 12 21 12 21z" />
+                </svg>
+                <span className="font-black text-base text-danger">-{runDamage} Run Health</span>
+              </div>
+              {lossTip && (
+                <p className="rounded-lg bg-void/75 border border-plum/50 px-3 py-2 text-xs text-lavender leading-snug">
+                  <b className="text-gold">Tip: </b>{lossTip}
+                </p>
+              )}
             </div>
           )}
         </div>
