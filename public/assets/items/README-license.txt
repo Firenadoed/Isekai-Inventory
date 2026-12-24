@@ -1,11 +1,18 @@
 BACKPACK WARS — ITEM ICON ASSETS (embedded game art only)
 ==========================================================
 
-Portal Twilight — batch 01
+Portal Twilight — batches 01 and 02
 Original pixel artwork drawn with LibreSprite scripting for Isekai Inventory.
 Editable sources: docs/source-art/portal-twilight/<id>.ase (32px; exported at 4x).
 Project licence applies; no source pack pixels used. These replacements
-supersede the historical pack mappings below for these ten PNGs:
+supersede the historical pack mappings below for the following PNGs:
+
+Batch 02:
+present, relic-case, potion, gemshield, shield, leather-armor, winged-helm,
+bow, blowgun, axe, greatsword, halberd, wand, spear, dagger, cheese, garlic,
+banana, blueberries, carrot.
+
+Batch 01:
 hero-longsword, flail, heroic-potion, boiling-pot, white-king, reverse,
 darksaber, blood-harvester, box-of-cogs, box-of-riches.
 
