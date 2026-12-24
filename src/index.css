@@ -186,6 +186,37 @@ p { text-wrap: pretty; }
   overflow: hidden; user-select: none; transition: filter .12s, transform .12s;
 }
 .placed-item.clickable { cursor: grab; }
+/* Match the contained image, including 2px each of slot and image padding. */
+.weapon-idle {
+  position: absolute;
+  inset: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
+  pointer-events: none;
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .weapon-idle { display: block; }
+  .idle-flame, .idle-glint { transform-box: fill-box; }
+  .idle-flame {
+    transform-origin: bottom center;
+    animation: idle-flame 1.85s steps(4, end) infinite;
+  }
+  .idle-glint {
+    transform-origin: center;
+    animation: idle-glint 5.6s ease-in-out infinite;
+  }
+}
+@keyframes idle-flame {
+  0%, 100% { transform: scaleY(.55); opacity: .34; }
+  33% { transform: skewX(-8deg) scaleY(1); opacity: .72; }
+  60% { transform: skewX(6deg) scaleY(.68); opacity: .45; }
+  80% { transform: scaleY(.85); opacity: .58; }
+}
+@keyframes idle-glint {
+  0%, 78%, 100% { transform: scale(.45); opacity: 0; }
+  89% { transform: scale(1); opacity: .82; }
+}
 .placed-item.clickable:hover { filter: brightness(1.15); }
 .placed-item .icon { font-size: clamp(1rem, 4.2vw, 1.9rem); line-height: 1.1; }
 /* Monogram fallback badges (expansion defs without art: 1-3 letter `icon`

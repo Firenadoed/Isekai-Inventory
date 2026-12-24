@@ -1,6 +1,14 @@
 BACKPACK WARS — ITEM ICON ASSETS (embedded game art only)
 ==========================================================
 
+Portal Twilight — batch 01
+Original pixel artwork drawn with LibreSprite scripting for Isekai Inventory.
+Editable sources: docs/source-art/portal-twilight/<id>.ase (32px; exported at 4x).
+Project licence applies; no source pack pixels used. These replacements
+supersede the historical pack mappings below for these ten PNGs:
+hero-longsword, flail, heroic-potion, boiling-pot, white-king, reverse,
+darksaber, blood-harvester, box-of-cogs, box-of-riches.
+
 Source pack : "48 Chibi Weapons & Armor Icons" (FREE) by Antahonist
 Store page  : https://antahonist.itch.io/48-chibi-weapons-armor-icons
 Downloaded  : 2026-12-15 via the pack's itch.io download (48-chibi-weapons-armor-icons.zip, 12 MB)

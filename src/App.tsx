@@ -1,4 +1,5 @@
 import { Fragment, Suspense, lazy, useRef, useState } from "react";
+import WeaponIdle from "./components/WeaponIdle.tsx";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import type { ItemDef, PlacedItem, StashItem, ShopSlot, CombatantDef, WeaponStats, Recipe, CarriedItem, TradeOffer } from "./game/items.ts";
 import type { Battle, BattleWeapon, AttackEvent, SideKey } from "./game/battle.ts";
@@ -283,6 +284,7 @@ function MiniBackpack({
             style={{ left: (item.x * 100) / COLS + "%", top: (item.y * 100) / ROWS + "%", width: (w * 100) / COLS + "%", height: (h * 100) / ROWS + "%" }}
             {...tipHandlers(item, def)}>
             <ItemIcon def={def} />
+            {!attacking && !supporting && <WeaponIdle id={def.id} x={item.x} y={item.y} />}
             {(item.sockets || []).length > 0 && (
               <span className="socket-dots">{(item.sockets || []).map((g: string, gi: number) => <span key={gi}>{defById(g)?.icon}</span>)}</span>
             )}
@@ -1267,6 +1269,7 @@ function BuildBuilder({
                           <span className="item-slot-grid" style={{ "--iw": w, "--ih": h } as CSSProperties} aria-hidden="true" />
                         )}
                         <ItemIcon def={def} />
+                        {!isBeingDragged && <WeaponIdle id={def.id} x={it.x} y={it.y} />}
                       </div>
                     );
                   })}
@@ -4192,6 +4195,7 @@ export default function App() {
                     />
                   )}
                   <ItemIcon def={def} />
+                  {!held && !isFlash && !isDimmedOther && <WeaponIdle id={def.id} x={item.x} y={item.y} />}
                   {withText && !def.asset && <span className="pname">{def.name}</span>}
                   {withText && !def.asset && <span className="psize">{w}×{h}{stats ? ` · ${stats.damageMin}–${stats.damageMax}` : ""}</span>}
                   {withText && chips.length > 0 && <span className="socket-chips">{chips}</span>}
