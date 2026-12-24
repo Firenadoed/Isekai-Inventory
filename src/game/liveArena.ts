@@ -47,7 +47,7 @@ import { RUN_MAX_HP, RUN_WIN_HEAL, runLossDamage } from "./items.ts";
 import type { PlacedItem } from "./items.ts";
 import {
   validateBuildSnapshot, buildSnapshotFromPlaced, normalizeRoomCode,
-  seedForPvP, seedForMonsterBattle,
+  seedForPvP, seedForMonsterBattle, isUuid, generateMatchId, deriveNextMatchId,
 } from "./liveMatch.ts";
 
 export type ArenaPhase = "lobby" | "prep" | "locked-wait" | "battle" | "round-result" | "match-end";
@@ -72,6 +72,8 @@ export interface ArenaResultRec {
 export interface ArenaState {
   phase: ArenaPhase;
   code: string;
+  matchId: string;
+  matchSeq: number;
   localId: string | null;
   players: Record<string, ArenaPlayer>;
   // builds[pid][round] = sanitized placed snapshot locked for that round.
@@ -94,6 +96,7 @@ export interface ArenaEvent {
   peerId?: string | null;
   name?: string;
   hostId?: string;
+  matchId?: string;
   round?: number;
   build?: any;
   outcome?: string;
@@ -182,12 +185,14 @@ function freshPlayer(id: string, name?: string): ArenaPlayer {
   return { id, name: sanitizeName(name), pool: ARENA_START_POOL, lockedRound: 0, alive: true, rematch: false };
 }
 
-export function createArenaState(opts: { code?: unknown; playerId?: string | null; name?: string; hostId?: string } = {}): ArenaState {
+export function createArenaState(opts: { code?: unknown; playerId?: string | null; name?: string; hostId?: string; matchId?: string; matchSeq?: number } = {}): ArenaState {
   const players: Record<string, ArenaPlayer> = {};
   if (opts.playerId) players[opts.playerId] = freshPlayer(opts.playerId, opts.name || "You");
   return {
     phase: "lobby",
     code: normalizeRoomCode(opts.code),
+    matchId: isUuid(opts.matchId) ? opts.matchId : generateMatchId(),
+    matchSeq: Math.max(1, (opts.matchSeq ?? 1) | 0),
     localId: opts.playerId || null,
     players,
     builds: {},
@@ -374,7 +379,15 @@ function maybeRematchReset(state: ArenaState): ArenaState {
   const preserved = present.map((p) => ({ id: p.id, name: p.name })).sort((a, b) => (a.id < b.id ? -1 : 1));
   const myName = state.localId ? state.players[state.localId]?.name : undefined;
   const hostId = state.players[state.hostId] ? state.hostId : (preserved[0]?.id ?? state.hostId);
-  const next = createArenaState({ code: state.code, playerId: state.localId, name: myName || "You", hostId });
+  const nextSeq = (state.matchSeq || 1) + 1;
+  const next = createArenaState({
+    code: state.code,
+    playerId: state.localId,
+    name: myName || "You",
+    hostId,
+    matchId: deriveNextMatchId(state.matchId, nextSeq),
+    matchSeq: nextSeq,
+  });
   next.players = {};
   for (const { id, name } of preserved) next.players[id] = freshPlayer(id, name);
   if (next.localId && !next.players[next.localId]) next.players[next.localId] = freshPlayer(next.localId, myName || "You");
@@ -406,6 +419,9 @@ export function reduceArenaMatch(input: ArenaState, event?: ArenaEvent | null): 
       const pid = from || (event as any).playerId || null;
       if (!pid) return state;
       if (!state.hostId && event.hostId) state.hostId = event.hostId;
+      if (isUuid(event.matchId) && !state.started && state.phase === "lobby" && pid === state.hostId) {
+        state.matchId = event.matchId;
+      }
       const existing = state.players[pid];
       if (existing) {
         if (event.name) existing.name = sanitizeName(event.name, existing.name);
@@ -423,6 +439,7 @@ export function reduceArenaMatch(input: ArenaState, event?: ArenaEvent | null): 
       const count = Object.keys(state.players).length;
       if (count < ARENA_MIN_PLAYERS) { state.lastError = `arena needs at least ${ARENA_MIN_PLAYERS} players`; return state; }
       if (count > ARENA_MAX_PLAYERS) { state.lastError = `arena is full (max ${ARENA_MAX_PLAYERS} players)`; return state; }
+      if (isUuid(event.matchId)) state.matchId = event.matchId;
       for (const p of Object.values(state.players)) {
         p.pool = ARENA_START_POOL; p.alive = true; p.lockedRound = 0; p.rematch = false; delete p.place;
       }
@@ -542,12 +559,19 @@ export function reduceArenaMatch(input: ArenaState, event?: ArenaEvent | null): 
 // Message builders ----------------------------------------------------------
 export function arenaHelloMessage(state: ArenaState | null | undefined, name?: string): ArenaEvent | null {
   if (!state?.localId) return null;
-  return { type: ARENA_MSG.HELLO, from: state.localId, name: sanitizeName(name ?? state.players[state.localId]?.name, "You"), hostId: state.hostId || state.localId };
+  const isHost = state.localId === (state.hostId || state.localId);
+  return {
+    type: ARENA_MSG.HELLO,
+    from: state.localId,
+    name: sanitizeName(name ?? state.players[state.localId]?.name, "You"),
+    hostId: state.hostId || state.localId,
+    ...(isHost ? { matchId: state.matchId } : {}),
+  };
 }
 
 export function arenaStartMessage(state: ArenaState | null | undefined): ArenaEvent | null {
   if (!state?.localId || state.localId !== state.hostId) return null;
-  return { type: ARENA_MSG.START, from: state.localId, hostId: state.hostId };
+  return { type: ARENA_MSG.START, from: state.localId, hostId: state.hostId, matchId: state.matchId };
 }
 
 export function arenaLockMessage(state: ArenaState | null | undefined, buildSnapshot: any): ArenaEvent | null {

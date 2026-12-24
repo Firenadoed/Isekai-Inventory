@@ -164,8 +164,9 @@ export function subscribeAuth(cb: (user: AuthUser) => void): () => void {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const asUuidOrNull = (id?: string | null): string | null => (id && UUID_RE.test(id) ? id : null);
 
-/** After a 1v1 match-end: server-side Elo RPC (also records match history atomically). */
+/** After a 1v1 match-end: server-side Elo RPC (unique match_id + mutual attestation). */
 export async function recordLive1v1Result(args: {
+  matchId: string;
   myId: string;
   oppId: string | null;
   myName: string;
@@ -173,8 +174,12 @@ export async function recordLive1v1Result(args: {
   outcome: "win" | "loss" | "draw";
 }): Promise<Profile | null> {
   if (!supabaseClient) return null;
+  const matchUuid = asUuidOrNull(args.matchId);
+  const oppUuid = asUuidOrNull(args.oppId);
+  if (!matchUuid || !oppUuid) return fetchProfile(args.myId);
   const { data, error } = await supabaseClient.rpc("record_live_1v1_result", {
-    p_opp_id: asUuidOrNull(args.oppId),
+    p_match_id: matchUuid,
+    p_opp_id: oppUuid,
     p_my_name: args.myName,
     p_opp_name: args.oppName,
     p_outcome: args.outcome,
@@ -186,23 +191,23 @@ export async function recordLive1v1Result(args: {
   return (data as Profile | null) ?? fetchProfile(args.myId);
 }
 
-/** After an arena match-end: server-side placement-scored Elo RPC. */
+/** After an arena match-end: server-side placement-scored Elo RPC (unique match_id + majority attestation). */
 export async function recordArenaResult(args: {
+  matchId: string;
   myId: string;
   myName: string;
   participants: Array<{ id: string; place: number | undefined }>;
 }): Promise<Profile | null> {
   if (!supabaseClient) return null;
-  const mineRow = args.participants.find((p) => p.id === args.myId);
-  if (!mineRow) return null;
-  const place = mineRow.place ?? args.participants.length;
-  const oppIds = args.participants
-    .map((p) => p.id)
-    .filter((id) => id !== args.myId && UUID_RE.test(id));
+  const matchUuid = asUuidOrNull(args.matchId);
+  if (!matchUuid) return fetchProfile(args.myId);
+  const standings = args.participants
+    .filter((p) => UUID_RE.test(p.id))
+    .map((p) => ({ id: p.id, place: p.place ?? args.participants.length }));
+  if (standings.length < 2) return fetchProfile(args.myId);
   const { data, error } = await supabaseClient.rpc("record_arena_result", {
-    p_place: place,
-    p_player_count: args.participants.length,
-    p_opp_ids: oppIds,
+    p_match_id: matchUuid,
+    p_standings: standings,
   });
   if (error) {
     console.warn("record_arena_result RPC failed:", error.message);

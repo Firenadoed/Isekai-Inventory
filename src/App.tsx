@@ -1529,8 +1529,11 @@ export default function App() {
     }
   };
   const handlePostCommunityDeck = async (name: string, desc: string, items: DeckSlot["items"]) => {
+    if (!requireLogin("Log in to publish builds to Community Builds.")) {
+      return { ok: false, error: "Log in required to publish community builds.", source: "local" as const };
+    }
     const res = await postCommunityDeck({
-      authorId: auth.userId ?? ownerId(),
+      authorId: auth.userId!,
       authorName: liveDisplayName,
       name,
       desc,
@@ -2177,6 +2180,9 @@ export default function App() {
         setPhase("shop");
       }
     }
+    if (state.phase === "prep" && prevPhase === "match-end") {
+      arenaRatingRecordedRef.current = false;
+    }
     if (state.phase === "match-end" && prevPhase !== "match-end") {
       setPhase("result");
       playSfx(state.winnerId === state.localId ? "win" : "death");
@@ -2184,6 +2190,7 @@ export default function App() {
         arenaRatingRecordedRef.current = true;
         const myId = auth.userId;
         void recordArenaResult({
+          matchId: state.matchId,
           myId,
           myName: liveDisplayName,
           participants: arenaStandings(state).map((p) => ({ id: p.id, place: p.place })),
@@ -2595,6 +2602,9 @@ export default function App() {
         setPhase("shop");
       }
     }
+    if (state.phase === "prep" && prevPhase === "match-end") {
+      liveRatingRecordedRef.current = false;
+    }
     if (state.phase === "match-end" && prevPhase !== "match-end") {
       // Clear the battle so the battle-overlay early return no longer hides
       // the prep tree (pinned "Match over" button + match-end banner modal).
@@ -2605,6 +2615,7 @@ export default function App() {
         liveRatingRecordedRef.current = true;
         const outcome = state.draw ? "draw" : state.winnerId === state.localId ? "win" : "loss";
         void recordLive1v1Result({
+          matchId: state.matchId,
           myId: auth.userId,
           oppId: state.peerId && state.peerId !== state.localId ? state.peerId : null,
           myName: liveDisplayName,
@@ -2641,7 +2652,13 @@ export default function App() {
     const transport = await createLiveTransport(code, playerId);
     liveTransportRef.current = transport;
     setLiveTransportKind(transport.kind);
-    const hello = { type: "hello", from: playerId, name: liveDisplayName, prepSeconds: livePrepSecondsRef.current };
+    const hello = {
+      type: "hello",
+      from: playerId,
+      name: liveDisplayName,
+      prepSeconds: livePrepSecondsRef.current,
+      ...(role === "host" ? { matchId: session.state.matchId } : {}),
+    };
     liveRatingRecordedRef.current = false;
     transport.onMessage((msg: any) => {
       // Guest adopts the host-synced prep duration from hello messages.

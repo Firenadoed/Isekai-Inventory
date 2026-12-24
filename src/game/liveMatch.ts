@@ -34,6 +34,7 @@ import { mulberry32, seedFromString } from "./rng.ts";
 export interface PlayerRec { id: string; score: number; lives: number; hpFrac15: number }
 export interface MatchState {
   phase: string; code: string; role: string;
+  matchId: string; matchSeq: number;
   localId: string | null; peerId: string | null; peerName: string | null;
   round: number; players: Record<string, PlayerRec>;
   builds: Record<string, any>; locks: Record<string, number>;
@@ -44,6 +45,7 @@ export interface MatchState {
 }
 export interface MatchEvent {
   type?: string; from?: string | null; peerId?: string | null; name?: string;
+  matchId?: string;
   round?: number; build?: any; outcome?: string; hpFrac?: number;
   [key: string]: any;
 }
@@ -113,6 +115,35 @@ export function roundSchedule(): Array<{ round: number; kind: string | null }> {
   return Array.from({ length: MATCH_ROUNDS }, (_, i) => ({ round: i + 1, kind: roundKind(i + 1) }));
 }
 
+// Match IDs ------------------------------------------------------------------
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(v: unknown): v is string {
+  return typeof v === "string" && UUID_RE.test(v);
+}
+
+/** Deterministically derive a UUID v4-formatted string from a seed string. */
+export function deterministicUuid(seedText: string): string {
+  const rng = mulberry32(seedFromString(seedText));
+  const bytes = new Uint8Array(16);
+  for (let i = 0; i < 16; i++) bytes[i] = Math.floor(rng() * 256) & 0xff;
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function generateMatchId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return deterministicUuid(`match:${Date.now()}:${Math.random()}`);
+}
+
+export function deriveNextMatchId(prevMatchId: string, nextSeq: number): string {
+  return deterministicUuid(`rematch:${prevMatchId}:${nextSeq}`);
+}
+
 // Seeds ----------------------------------------------------------------------
 // PvP seed is shared by both clients (same code + round), so the same two
 // builds simulated in the same orientation replay byte-identically (proven
@@ -168,13 +199,15 @@ function freshPlayer(id: string): PlayerRec {
   return { id, score: 0, lives: MATCH_LIVES, hpFrac15: 0 };
 }
 
-export function createMatchState({ code, role = "host", playerId }: { code?: unknown; role?: string; playerId?: string | null } = {}): MatchState {
+export function createMatchState({ code, role = "host", playerId, matchId, matchSeq = 1 }: { code?: unknown; role?: string; playerId?: string | null; matchId?: string; matchSeq?: number } = {}): MatchState {
   const players: Record<string, PlayerRec> = {};
   if (playerId) players[playerId] = freshPlayer(playerId);
   return {
     phase: "lobby",
     code: normalizeRoomCode(code),
     role,
+    matchId: isUuid(matchId) ? matchId : generateMatchId(),
+    matchSeq: Math.max(1, matchSeq | 0),
     localId: playerId || null,
     peerId: null,
     peerName: null,
@@ -297,6 +330,9 @@ export function reduceMatch(input: MatchState, event?: MatchEvent | null): Match
       if (!pid || pid === state.localId) return state;
       state.peerId = pid;
       if (event.name) state.peerName = event.name;
+      if (state.role === "guest" && isUuid(event.matchId) && (state.phase === "lobby" || state.phase === "prep")) {
+        state.matchId = event.matchId;
+      }
       if (!state.players[pid]) state.players[pid] = freshPlayer(pid);
       if (state.phase === "lobby") state.phase = "prep";
       return state;
@@ -366,7 +402,14 @@ export function reduceMatch(input: MatchState, event?: MatchEvent | null): Match
       const ids = bothIds(state);
       if (ids.length === 2 && ids.every((id) => state.rematchVotes[id])) {
         const peerId = state.peerId;
-        const next = createMatchState({ code: state.code, role: state.role, playerId: state.localId });
+        const nextSeq = (state.matchSeq || 1) + 1;
+        const next = createMatchState({
+          code: state.code,
+          role: state.role,
+          playerId: state.localId,
+          matchId: deriveNextMatchId(state.matchId, nextSeq),
+          matchSeq: nextSeq,
+        });
         next.peerId = peerId;
         if (peerId) next.players[peerId] = freshPlayer(peerId);
         next.peerName = state.peerName;

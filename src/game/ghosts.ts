@@ -9,7 +9,7 @@
 // (see .env.example and supabase/schema.sql). Without them the game is fully
 // offline-playable. The anon key is safe in browser code; never ship service_role.
 import { sanitizeLayout, combatantFromPlaced, playerMaxHpForRound } from "./items.ts";
-import { SUPABASE_URL, SUPABASE_ANON_KEY, supabaseConfigured } from "./supabaseClient.ts";
+import { SUPABASE_URL, SUPABASE_ANON_KEY, supabaseClient, supabaseConfigured } from "./supabaseClient.ts";
 
 export { SUPABASE_URL, SUPABASE_ANON_KEY, supabaseConfigured };
 
@@ -33,23 +33,6 @@ export interface GhostBuild {
   rating: number;
   layout: any[];
   savedAt?: number;
-}
-interface SupabaseOptions {
-  method?: string;
-  body?: string;
-  headers?: Record<string, string>;
-}
-function supabaseFetch(path: string, options: SupabaseOptions = {}): Promise<Response> {
-  return fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-    ...options,
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-      "Content-Type": "application/json",
-      Prefer: "return=representation",
-      ...(options.headers || {}),
-    },
-  });
 }
 
 // ---------- Seeded local ghosts (always available, no backend needed) ----------
@@ -118,27 +101,25 @@ export async function saveGhost(build: GhostBuild): Promise<{ source: string }> 
   const r = Math.max(1, build.round | 0);
   const normalized: GhostBuild = { ...build, ownerId: oid, round: r };
   saveLocalGhost(normalized);
-  if (!supabaseConfigured) return { source: "local" };
-  const payload = JSON.stringify({
-    owner_id: oid,
-    owner_name: normalized.ownerName,
-    round: r,
-    rating: normalized.rating,
-    layout: normalized.layout,
-    updated_at: new Date().toISOString(),
-  });
+  if (!supabaseConfigured || !supabaseClient) return { source: "local" };
   try {
-    // Upsert by (owner_id, round); DB trigger prunes each round to 20 newest builds.
-    let res = await supabaseFetch("builds?on_conflict=owner_id,round", {
-      method: "POST",
-      headers: { Prefer: "resolution=merge-duplicates,return=representation" },
-      body: payload,
-    });
-    if (!res.ok) {
-      // Fallback for databases where the unique index migration hasn't been applied yet.
-      res = await supabaseFetch("builds", { method: "POST", body: payload });
-    }
-    if (!res.ok) throw new Error("Supabase insert failed: " + res.status);
+    // Public builds RLS requires an authenticated user owning the row.
+    // Guests keep their ghosts locally without triggering 401/403 requests.
+    const { data: { session } } = await supabaseClient.auth.getSession();
+    const uid = session?.user?.id;
+    if (!uid) return { source: "local" };
+    const row = {
+      owner_id: uid,
+      owner_name: normalized.ownerName,
+      round: r,
+      layout: normalized.layout,
+      updated_at: new Date().toISOString(),
+    };
+    // Upsert by (owner_id, round); DB triggers protect stats and prune each round to 20 newest builds.
+    const { error } = await supabaseClient
+      .from("builds")
+      .upsert(row, { onConflict: "owner_id,round" });
+    if (error) throw error;
     return { source: "supabase" };
   } catch (err) {
     console.warn("Ghost saved locally only (Supabase unavailable):", err);
@@ -198,19 +179,25 @@ export async function fetchRandomGhost(
   const mine = opts.myOwnerId || ownerId();
   const exclude = opts.excludeOwnerIds || [];
 
-  if (supabaseConfigured) {
-    const queries = r != null
-      ? [
-        `builds?select=*&round=eq.${r}&order=updated_at.desc&limit=${MAX_GHOSTS_PER_ROUND}`,
-        `builds?select=*&round=gte.${Math.max(1, r - 1)}&round=lte.${r + 1}&order=updated_at.desc&limit=${MAX_GHOSTS_PER_ROUND}`,
-        `builds?select=*&order=updated_at.desc&limit=${MAX_GHOSTS_PER_ROUND}`,
-      ]
-      : [`builds?select=*&order=updated_at.desc&limit=${MAX_GHOSTS_PER_ROUND}`];
-    for (const q of queries) {
+  if (supabaseConfigured && supabaseClient) {
+    const client = supabaseClient;
+    const fetchRows = async (mode: "exact" | "nearby" | "any") => {
+      let query = client
+        .from("builds")
+        .select("*")
+        .order("updated_at", { ascending: false })
+        .limit(MAX_GHOSTS_PER_ROUND);
+      if (mode === "exact" && r != null) query = query.eq("round", r);
+      else if (mode === "nearby" && r != null) query = query.gte("round", Math.max(1, r - 1)).lte("round", r + 1);
+      const { data, error } = await query;
+      if (error || !Array.isArray(data)) return null;
+      return data;
+    };
+    const modes: Array<"exact" | "nearby" | "any"> = r != null ? ["exact", "nearby", "any"] : ["any"];
+    for (const m of modes) {
       try {
-        const res = await supabaseFetch(q);
-        if (!res.ok) continue;
-        const rows = (await res.json()) as any[];
+        const rows = await fetchRows(m);
+        if (!rows) continue;
         const opponents = rows.map((row) => toOpponent(row, "supabase")).filter(Boolean);
         const picked = pickFromPool(opponents, mine, exclude);
         if (picked) return picked;
@@ -245,18 +232,19 @@ export async function saveMatchResult({ playerName, opponent, result, mode }: { 
     localStorage.setItem("backpack-wars:matches:v1", JSON.stringify(raw.slice(0, 50)));
   } catch { /* storage unavailable — ignore */ }
 
-  if (supabaseConfigured && mode === "ghost") {
+  if (supabaseConfigured && supabaseClient && mode === "ghost") {
     try {
-      await supabaseFetch("matches", {
-        method: "POST",
-        body: JSON.stringify({
-          player_name: playerName,
-          opponent_name: opponent?.name || null,
-          opponent_owner: opponent?.ownerId || null,
-          build_id: opponent?.buildId || null,
-          result,
-          mode,
-        }),
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      const uid = session?.user?.id;
+      if (!uid) return;
+      await supabaseClient.from("matches").insert({
+        player_id: uid,
+        player_name: playerName,
+        opponent_name: opponent?.name || null,
+        opponent_owner: opponent?.ownerId || null,
+        build_id: opponent?.buildId || null,
+        result,
+        mode,
       });
     } catch (err) {
       console.warn("Match result not saved to Supabase:", err);
