@@ -1,11 +1,35 @@
 BACKPACK WARS — ITEM ICON ASSETS (embedded game art only)
 ==========================================================
 
-Portal Twilight — batches 01–03
+Portal Twilight — batches 01–06
 Original pixel artwork drawn with LibreSprite scripting for Isekai Inventory.
 Editable sources: docs/source-art/portal-twilight/<id>.ase (32px; exported at 4x).
 Project licence applies; no source pack pixels used. These replacements
 supersede the historical pack mappings below for the following PNGs:
+
+Batch 06:
+book-of-ice, cauldron, cold-mirror, djinn-lamp, heart-container, ice-flower,
+magic-for-dummies, nature-chronicles-trees, spellbook, scripture-of-light,
+snowball, crystal, prismatic-orb, healing-herbs, lucky-clover,
+amulet-of-darkness, amulet-of-life, amulet-of-alchemy, amulet-of-feasting,
+amulet-of-fortune, amulet-of-light, amulet-of-steel, amulet-of-the-wild,
+blood-amulet, magic-ring, superior-ring, bunch-of-coins, gold-cube, piggybank,
+piggy-of-riches.
+
+Batch 05:
+throwing-knife, molten-spear, molten-dagger, bloody-dagger, chain-whip,
+crossbow, double-axe, longbow, shortbow, sling, staff, spiked-staff,
+serpent-staff, broom, cursed-dagger, hedgehog, hyper-hedgehog, toad, sloth,
+crow, owl-spirit-companion, paradise-birb, mecha-bat, shelly, turbo-shelly,
+cat-spirit-companion, badger-spirit-companion, wisdom-puppy, power-puppy, rat-chef.
+
+Batch 04:
+box-of-prosperity, bag-of-giving, duffle-bag, fanny-pack, holdall,
+offering-bowl, potion-belt, protective-purse, ranger-bag, sack-of-surprises,
+scholar-bag, sewing-case, stamina-sack, utility-pouch, vineweave-basket,
+cap-of-brilliance, cap-of-discomfort, cap-of-resilience, dragonskin-boots,
+fedora, gloves-of-haste, gloves-of-power, glowing-crown, leather-boots,
+mage-hat, shadow-cloak, shiny-mantle, stone-helm, stone-shoes, winged-boots.
 
 Batch 03:
 shovel, mace, boomerang, javelin, forging-hammer, brass-knuckles, war-pick,
