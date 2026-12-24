@@ -4471,6 +4471,11 @@ export default function App() {
                       ))}
                     </div>
                   )}
+                  {opponent.trait && (
+                    <div className="text-[11px] font-bold text-portal leading-snug pt-0.5">
+                      {opponent.trait}
+                    </div>
+                  )}
                 </div>
               </div>
               {mode === "live" && matchUi && (

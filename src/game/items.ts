@@ -109,7 +109,7 @@ export interface WeaponStats {
 }
 export interface CombatantDef {
   kind: string; name: string; icon?: string; maxHp: number;
-  asset: string | null; monogram: string | null;
+  asset: string | null; monogram: string | null; trait?: string | null;
   weapons: Array<Record<string, any>>; supports: Record<string, any>;
   hasFood?: boolean; triggers?: TriggerInstance[]; placed: PlacedItem[];
   [key: string]: any;
@@ -2610,14 +2610,92 @@ export function makeMonster(round: number, rng: () => number = Math.random): Com
     entry = pool[Math.floor(roll() * pool.length)];
   }
   // Per-variant stat flavour (§8n): hpMult 0.95-1.1 and dmgBonus -1..+1 keep
-  // every variant inside its tier's existing HP/damage bands (boss entry has
-  // neither, so boss scaling below is unchanged).
-  const flat0 = 2 + Math.floor(r * 1.1) + Math.floor(roll() * 3) + (entry.dmgBonus || 0);
-  const hp0 = Math.round((playerMaxHpForRound(r) * 0.92 + Math.floor(roll() * 6)) * (entry.hpMult || 1));
+  // every variant inside its tier's existing HP/damage bands; past round 18,
+  // Endless scaling ramps HP, damage, block, and Empower so late runs stay tense.
+  const endlessRounds = Math.max(0, r - 18);
+  const flat0 = 2 + Math.floor(r * 1.1) + Math.floor(roll() * 3) + (entry.dmgBonus || 0) + Math.floor(endlessRounds * 1.4);
+  const baseHp = (playerMaxHpForRound(r) * 0.92 + Math.floor(roll() * 6)) * (entry.hpMult || 1);
+  const hp0 = Math.round(baseHp * (1 + endlessRounds * 0.14));
   // Boss scaling on top of the round formulas: tougher each cycle.
   const flat = isBossRound ? flat0 + 2 + cycle * 2 : flat0;
   const maxHp = isBossRound ? Math.round(hp0 * 1.45) + cycle * 20 : hp0;
   const name = isBossRound && cycle > 1 ? `${entry.name} ${cycle}` : entry.name;
+
+  // Archetype tactical kits: give each monster family a distinct combat
+  // identity so the Next Opponent preview rewards counter-building.
+  const tier = r >= 17 ? 3 : r >= 11 ? 2 : r >= 6 ? 1 : 0;
+  const idLower = entry.id.toLowerCase();
+  const arch = (entry.archetype || "").toLowerCase();
+
+  let cooldown = Math.max(0.85, 1.6 - r * 0.05);
+  let crit = 0;
+  let poison = entry.poison ? 1 : 0;
+  let cold = 0;
+  let startBlock = endlessRounds * 4;
+  const supports: Record<string, any> = {
+    shield: 0, gemshield: 0, carrot: 0, potion: 0,
+    shieldBlock: 0, gemshieldBlock: 0, carrotRegen: 0, potionHeal: 0,
+    regenStacks: 0, empowerStacks: Math.floor(endlessRounds / 3),
+    heatStacks: 0, spikesStacks: 0, vampirismStacks: 0,
+    resistStacks: 0, dodgeStacks: 0,
+    totalDamageReduction: 0, totalCritResist: 0, totalBlockChance: 0,
+    triggers: [], auras: [],
+  };
+  const triggers: TriggerInstance[] = [];
+  const traits: string[] = [];
+
+  if (isBossRound) {
+    poison = 1 + cycle;
+    crit = Math.min(0.4, 0.16 + cycle * 0.04);
+    startBlock += 12 + cycle * 14;
+    supports.heatStacks += 2 + cycle;
+    supports.vampirismStacks += 1 + cycle;
+    const bossBlock = 8 + cycle * 6;
+    triggers.push({ trigger: "onTick", interval: 3.5, block: bossBlock, internalCooldown: 3.5, uid: "boss-block", defId: "shield", label: "Infernal Ward", icon: "" });
+    traits.push(`Poison +${poison}`, `Heat +${supports.heatStacks}`, `+${bossBlock} Block/3.5s`, "Lifesteal");
+  } else if (arch === "snake" || arch === "serpent" || arch === "spider" || arch === "scorpion" || /toxic|venom|poison|nature/.test(idLower)) {
+    poison = Math.max(poison, 1 + Math.floor(tier / 2));
+    supports.resistStacks += tier;
+    traits.push(`Poison +${poison}/hit`);
+    if (tier > 0) traits.push(`Resist +${tier}`);
+  } else if (/frost|ice|cold|azure/.test(idLower)) {
+    cold = 1 + Math.floor(tier / 2);
+    supports.dodgeStacks += Math.max(1, tier);
+    traits.push(`Cold +${cold}/hit`, `Dodge +${supports.dodgeStacks}`);
+  } else if (arch === "knight" || arch === "troll" || arch === "orc" || /golem|gargoyle|beetle|minos/.test(idLower)) {
+    startBlock += 6 + r * 2;
+    const tickBlock = 4 + tier * 4;
+    triggers.push({ trigger: "onTick", interval: 3, block: tickBlock, internalCooldown: 3, uid: "monster-block", defId: "shield", label: "Iron Guard", icon: "" });
+    supports.totalDamageReduction = +(0.06 + tier * 0.04).toFixed(2);
+    if (/golem|gargoyle|minos|beetle/.test(idLower)) {
+      supports.spikesStacks += Math.max(1, tier);
+      traits.push(`+${tickBlock} Block/3s`, `Spikes +${supports.spikesStacks}`);
+    } else {
+      traits.push(`+${tickBlock} Block/3s`, `${Math.round(supports.totalDamageReduction * 100)}% DR`);
+    }
+  } else if (arch === "lich" || arch === "cultist" || /bat|reaper|zombie|mummy|crimson/.test(idLower)) {
+    supports.vampirismStacks += 1 + tier;
+    supports.regenStacks += Math.max(1, tier);
+    traits.push(`Lifesteal +${supports.vampirismStacks}`, `Regen +${supports.regenStacks}`);
+  } else if (arch === "dragon" || arch === "oni" || arch === "djinn" || /ember|fire|imp|wisp/.test(idLower)) {
+    crit = +(0.1 + tier * 0.05).toFixed(2);
+    supports.heatStacks += 1 + tier;
+    triggers.push({ trigger: "onHit", heat: 1, internalCooldown: 1.8, uid: "monster-heat", defId: "flame", label: "Blazing Ramp", icon: "" });
+    traits.push("Heat Ramp", `${Math.round(crit * 100)}% Crit`);
+  } else if (arch === "spirit" || arch === "harpy" || arch === "eye" || arch === "wolf" || arch === "gorgon" || /ghost|rat/.test(idLower)) {
+    cooldown = Math.max(0.75, +(cooldown * 0.9).toFixed(2));
+    crit = +(0.08 + tier * 0.04).toFixed(2);
+    supports.dodgeStacks += 1 + Math.floor(tier / 2);
+    traits.push("Swift", `${Math.round(crit * 100)}% Crit`, `Dodge +${supports.dodgeStacks}`);
+  } else if (tier >= 1) {
+    supports.regenStacks += Math.max(1, Math.floor(tier / 2));
+    traits.push(`Regen +${supports.regenStacks}`);
+  }
+
+  if (endlessRounds > 0) {
+    traits.push(`Endless +${endlessRounds}`);
+  }
+
   return {
     kind: "monster",
     enemyId: entry.id,
@@ -2627,18 +2705,22 @@ export function makeMonster(round: number, rng: () => number = Math.random): Com
     pixelArt: !!entry.pixelArt,
     archetype: entry.archetype || null,
     monogram: entry.monogram,
+    trait: traits.length ? traits.join(" · ") : null,
     name,
     maxHp,
+    block: startBlock,
     weapons: [{
       label: entry.attack, icon: "",
       damage: flat,
       damageMin: Math.max(1, flat - 1), damageMax: flat + 1,
       accuracy: 90, staminaCost: 1, sockets: 0, ranged: false,
-      cooldown: Math.max(0.9, 1.6 - r * 0.05),
-      poison: entry.poison ? 1 : 0,
-      crit: 0,
+      cooldown,
+      poison,
+      cold,
+      crit,
     }],
-    supports: { shield: 0, gemshield: 0, carrot: 0, potion: 0, shieldBlock: 0, gemshieldBlock: 0, carrotRegen: 0, potionHeal: 0, regenStacks: 0, totalDamageReduction: 0, totalCritResist: 0, totalBlockChance: 0, triggers: [], auras: [] },
+    supports,
+    triggers,
     placed: [],
   };
 }
