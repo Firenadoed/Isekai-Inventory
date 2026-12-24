@@ -42,6 +42,8 @@ For food and pets, keep the face or edible part prominent. For modern gadgets, u
 
 ## First redraw pass
 
+Record each sprite's status in the [item art tracker](items.md). Count shared art once.
+
 The initial folder check found 456 PNGs: 440 at 128 px longest side and 16 at 256 px. A 48-item sample showed that pixel scale and shading vary even between files with the same dimensions. Resizing alone won't unify them.
 
 | Compare at 32 px | Keep | Change |
