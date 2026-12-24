@@ -1,11 +1,19 @@
 BACKPACK WARS — ITEM ICON ASSETS (embedded game art only)
 ==========================================================
 
-Portal Twilight — batches 01 and 02
+Portal Twilight — batches 01–03
 Original pixel artwork drawn with LibreSprite scripting for Isekai Inventory.
 Editable sources: docs/source-art/portal-twilight/<id>.ase (32px; exported at 4x).
 Project licence applies; no source pack pixels used. These replacements
 supersede the historical pack mappings below for the following PNGs:
+
+Batch 03:
+shovel, mace, boomerang, javelin, forging-hammer, brass-knuckles, war-pick,
+scimitar, club, wrench, mana-potion, strong-mana-potion, divine-potion,
+strong-divine-potion, demonic-flask, strong-demonic-flask, pestilence-flask,
+strong-pestilence-flask, vampiric-potion, strong-vampiric-potion, broccoli,
+chili-pepper, fly-agaric, doom-cap, pineapple, cupcake, slice-of-bread,
+slice-of-toast, lantern-berry, snowcake.
 
 Batch 02:
 present, relic-case, potion, gemshield, shield, leather-armor, winged-helm,
