@@ -2458,14 +2458,7 @@ export default function App() {
   };
   useInterval(phase === "battle", tickBattleOnce, TICK * 1000);
   useMusicBattleDuck(phase === "battle" && !battlePaused);
-  // Solo prep countdown (50s): auto-start the battle at zero. Pauses while
-  // an item is in hand or the leave-run confirm dialog is open.
-  useInterval(screen === "game" && phase === "shop" && !isLiveMode && !held && !confirmLeaveMenuOpen, () => {
-    playCountdownTick(prepSeconds);
-    if (prepSeconds <= 1) startBattle();
-    else setPrepSeconds((s) => s - 1);
-  }, 1000);
-  // Live prep countdown: auto-lock when it runs out.
+  // Live prep countdown: auto-lock when it runs out (solo modes let players pack at their own pace).
   useInterval(mode === "live" && matchUi?.phase === "prep" && !matchUi.myLocked, () => {
     playCountdownTick(prepSeconds);
     if (prepSeconds <= 1) lockLiveBuild();
@@ -2921,12 +2914,17 @@ export default function App() {
             </span>
             <b className="text-sm text-cream [text-shadow:0_1px_3px_#17102E]">{Math.max(0, lives)}<span className="opacity-60">/{RUN_MAX_HP}</span></b>
           </span>
-          <span className="text-sm font-bold text-cream [text-shadow:0_1px_3px_#17102E]">Round {round}</span>
+          <span className="text-sm font-bold text-cream [text-shadow:0_1px_3px_#17102E] inline-flex items-center gap-1.5">
+            <span>Round {round}</span>
+            {!isLiveMode && round > 18 && (
+              <span className="px-1.5 py-0.5 rounded bg-aurora/30 border border-aurora text-portal text-[11px] font-black uppercase tracking-wider">Endless</span>
+            )}
+          </span>
           <span className="text-sm font-black text-gold inline-flex items-center gap-1.5 [text-shadow:0_1px_3px_#17102E]">
             <span className="inline-block w-3.5 h-3.5 rounded-full bg-gold border-2 border-[#8a6d1f]" aria-hidden="true" />{gold}
           </span>
           <span className="hidden sm:inline text-sm text-cream/85 [text-shadow:0_1px_3px_#17102E]">Wins {wins}</span>
-          {screen === "game" && phase === "shop" && (
+          {screen === "game" && phase === "shop" && isLiveMode && (
             <span className={`inline-flex items-center gap-1.5 text-sm font-black [text-shadow:0_1px_3px_#17102E] ${prepSeconds <= 10 ? "text-danger-soft animate-pulse" : "text-gold"}`} role="timer" aria-label={`Prep time ${prepSeconds} seconds`} title="Prep time remaining">
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5M9 2h6" /></svg>
               {prepSeconds}s
@@ -3077,6 +3075,18 @@ export default function App() {
     const animPlayState = battlePaused || battle.over ? "paused" : "running";
     const resultIsWin = mode === "live" ? liveLocalWin : battle.result === "win";
     const resultIsGameOver = !isLiveMode && lives <= 0;
+    const resultIsRunVictory = !isLiveMode && resultIsWin && !resultIsGameOver && round === 18;
+    const startFreshSoloRun = (): void => {
+      battleRef.current = null;
+      setResultCardVisible(false);
+      setPendingBonusGems([]);
+      setPhase("shop");
+      resetRunState();
+      setArenaChest(null);
+      if (mode === "ghost") void loadGhostOpponent(1);
+      else setOpponent(makeMonster(1));
+      setNotice("New run started — try a fresh build!");
+    };
     const nextRoundGold = goldForRound(round + 1);
     const bonusGold = placed.reduce((sum, p) => {
       const d = defById(p.defId);
@@ -3310,14 +3320,17 @@ export default function App() {
               visible={resultCardVisible}
               isWin={resultIsWin}
               isGameOver={resultIsGameOver}
+              isRunVictory={resultIsRunVictory}
               isLiveMode={isLiveMode}
               goldReward={nextRoundGold}
               bonusGold={bonusGold}
               runHeal={resultIsWin && !resultIsGameOver && lives < RUN_MAX_HP ? RUN_WIN_HEAL : 0}
               runDamage={!resultIsWin && !resultIsGameOver ? runLossDamage(round, battle.enemy.hp) : 0}
               lootDefs={resultLootDefs}
-              buttonLabel={isLiveMode ? "Waiting for opponent…" : resultIsGameOver ? "Restart Run" : "Next Round"}
+              buttonLabel={isLiveMode ? "Waiting for opponent…" : resultIsGameOver ? "Restart Run" : resultIsRunVictory ? "Continue Endless (R19)" : "Next Round"}
               onAction={() => handleNextRound()}
+              secondaryLabel={resultIsRunVictory ? "Start New Run" : undefined}
+              onSecondaryAction={resultIsRunVictory ? startFreshSoloRun : undefined}
             />
           )}
           {battlePaused && !battle.over && (
@@ -4543,7 +4556,7 @@ export default function App() {
                   ? (!arenaUi || arenaUi.phase === "lobby" ? "Waiting to start…" : arenaMe && !arenaMe.alive ? "Spectating" : arenaLocked ? "Locked ✓ — waiting…" : `Lock Build · ${prepSeconds}s`)
                   : mode === "live"
                     ? (matchUi?.phase === "lobby" ? "Waiting for opponent…" : matchUi?.myLocked ? "Locked ✓ — waiting…" : `Lock Build · ${prepSeconds}s`)
-                    : `Start Battle · ${prepSeconds}s`}
+                    : "Start Battle"}
               </button>
             )}
             {phase === "result" && (

@@ -6,6 +6,7 @@ export interface BattleResultCardProps {
   visible: boolean;
   isWin: boolean;
   isGameOver: boolean;
+  isRunVictory?: boolean;
   isLiveMode: boolean;
   goldReward: number;
   bonusGold: number;
@@ -14,6 +15,8 @@ export interface BattleResultCardProps {
   lootDefs: ItemDef[];
   buttonLabel: string;
   onAction: () => void;
+  secondaryLabel?: string;
+  onSecondaryAction?: () => void;
 }
 
 const CONFETTI_PIECES = [
@@ -37,6 +40,7 @@ export function BattleResultCard({
   visible,
   isWin,
   isGameOver,
+  isRunVictory = false,
   isLiveMode,
   goldReward,
   bonusGold,
@@ -45,13 +49,15 @@ export function BattleResultCard({
   lootDefs,
   buttonLabel,
   onAction,
+  secondaryLabel,
+  onSecondaryAction,
 }: BattleResultCardProps) {
   const totalGold = isWin && !isGameOver ? goldReward + bonusGold : 0;
   const shownGold = useCountUp(visible && totalGold > 0, totalGold, 650);
 
   if (!visible) return null;
 
-  const title = isGameOver ? "Game Over" : isWin ? "Victory!" : "Defeat";
+  const title = isGameOver ? "Game Over" : isRunVictory ? "Run Victory!" : isWin ? "Victory!" : "Defeat";
   const accentBorder = isWin && !isGameOver ? "border-gold" : "border-danger";
   const titleColor = isWin && !isGameOver ? "text-gold" : "text-danger";
 
@@ -98,6 +104,11 @@ export function BattleResultCard({
             <p className="text-cream/90 font-semibold">Run health depleted. Start a fresh adventure!</p>
           ) : isWin ? (
             <>
+              {isRunVictory && (
+                <p className="text-xs font-bold text-portal">
+                  Round 18 cleared — campaign complete! Push into scaling Endless Mode or start a fresh build.
+                </p>
+              )}
               <div className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-void/85 border border-gold/60">
                 <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <circle cx="12" cy="12" r="9.5" fill="#FFC94D" stroke="#8C6220" strokeWidth="1.8" />
@@ -149,6 +160,15 @@ export function BattleResultCard({
         >
           {buttonLabel}
         </button>
+        {!isLiveMode && secondaryLabel && onSecondaryAction && (
+          <button
+            type="button"
+            onClick={onSecondaryAction}
+            className="mt-2 w-full py-2.5 rounded-xl bg-panel-raised border border-plum hover:bg-panel text-sm font-bold text-cream cursor-pointer"
+          >
+            {secondaryLabel}
+          </button>
+        )}
       </div>
     </div>
   );
