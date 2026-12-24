@@ -465,11 +465,11 @@ function HeartIcon({ filled = true, className = "w-5 h-5" }: { filled?: boolean;
    (avoidRect) until there is no overlap. Sizes are estimates (320x190). */
 export interface TooltipOpts { w?: number; h?: number; vw?: number; vh?: number; margin?: number; gap?: number; avoidRect?: { left: number; top: number; right: number; bottom: number } | null }
 export function clampTooltipPos(cx: number, cy: number, opts: TooltipOpts = {}): { left: number; top: number } {
-  const w = opts.w ?? 320;
-  const h = opts.h ?? 190;
   const vw = opts.vw ?? (typeof window !== "undefined" ? window.innerWidth : 1366);
   const vh = opts.vh ?? (typeof window !== "undefined" ? window.innerHeight : 768);
   const m = opts.margin ?? 8;
+  const w = Math.min(opts.w ?? 320, Math.max(160, vw - 2 * m));
+  const h = opts.h ?? 190;
   const gap = opts.gap ?? 14;
   const clampX = (v: number): number => Math.min(Math.max(v, m), Math.max(m, vw - m - w));
   const clampY = (v: number): number => Math.min(Math.max(v, m), Math.max(m, vh - m - h));
@@ -1458,8 +1458,18 @@ export default function App() {
   const [hoverNoPrices, setHoverNoPrices] = useState(false); // hide Buy/Sell line (enemy-grid tooltips)
   const [hoverStats, setHoverStats] = useState<WeaponStats | null>(null); // resolved weapon stats override for the tooltip
   const [tipPos, setTipPos] = useState({ x: 16, y: 16 }); // mouse client coords for tooltip anchoring
-  const trackTip = (ev: { clientX: number; clientY: number }): void => { setTipPos({ x: ev.clientX, y: ev.clientY }); };
-  const showTip = (def: ItemDef, ev?: { clientX: number; clientY: number }, buyPrice?: number | null, noPrices = false, stats: WeaponStats | null = null): void => { setHoverDef(def); setHoverBuyPrice(buyPrice ?? null); setHoverNoPrices(noPrices); setHoverStats(stats); if (ev) trackTip(ev); };
+  const [mobileTab, setMobileTab] = useState<"backpack" | "shop" | "kit">("backpack");
+  const isTouchPrimary = (): boolean =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+    && window.matchMedia("(hover: none), (pointer: coarse)").matches;
+  const trackTip = (ev: { clientX: number; clientY: number }): void => {
+    if (isTouchPrimary()) return;
+    setTipPos({ x: ev.clientX, y: ev.clientY });
+  };
+  const showTip = (def: ItemDef, ev?: { clientX: number; clientY: number }, buyPrice?: number | null, noPrices = false, stats: WeaponStats | null = null): void => {
+    if (isTouchPrimary()) return;
+    setHoverDef(def); setHoverBuyPrice(buyPrice ?? null); setHoverNoPrices(noPrices); setHoverStats(stats); if (ev) trackTip(ev);
+  };
   const [mode, setMode] = useState("monster");
   const [opponent, setOpponent] = useState<CombatantDef>(() => makeMonster(1));
   const [, setOpponentLoading] = useState(false);
@@ -1631,7 +1641,7 @@ export default function App() {
   const [dragOverTrade, setDragOverTrade] = useState(false); // dragging over Truck-kun's Trade Offer box
   const [hoveredBoardUid, setHoveredBoardUid] = useState<string | null>(null); // hovered placed item uid for synergy highlights
   const stashDropAtRef = useRef(0); // timestamp of a drag-drop onto the stash (guards the trailing click)
-  const dragRef = useRef<{ pointerId: number | null; startX: number; startY: number; moved: boolean }>({ pointerId: null, startX: 0, startY: 0, moved: false });
+  const dragRef = useRef<{ pointerId: number | null; startX: number; startY: number; moved: boolean; isTouch: boolean }>({ pointerId: null, startX: 0, startY: 0, moved: false, isTouch: false });
   const inBattle = phase === "battle";
   const weapons = placedWeapons(placed);
   const battle = battleRef.current;
@@ -1956,50 +1966,57 @@ export default function App() {
   };
   const beginDrag = (ev: ReactPointerEvent, pickup: () => void): void => {
     if (inBattle || held) return;
-    dragRef.current = { pointerId: ev.pointerId, startX: ev.clientX, startY: ev.clientY, moved: false };
+    setHoverDef(null);
+    dragRef.current = { pointerId: ev.pointerId, startX: ev.clientX, startY: ev.clientY, moved: false, isTouch: ev.pointerType === "touch" };
     pickup();
   };
   const dragOnMove = (ev: PointerEvent): void => {
     const d = dragRef.current;
     if (ev.pointerId !== d.pointerId) return;
-    if (!d.moved && Math.hypot(ev.clientX - d.startX, ev.clientY - d.startY) > 6) d.moved = true;
+    if (!d.moved && Math.hypot(ev.clientX - d.startX, ev.clientY - d.startY) > (d.isTouch ? 10 : 6)) d.moved = true;
     if (d.moved) {
-      setDragPos({ x: ev.clientX, y: ev.clientY });
-      setHover(cellFromClient(ev.clientX, ev.clientY));
-      setDragOverStash(isOverStash(ev.clientX, ev.clientY));
-      setDragOverSell(isOverSell(ev.clientX, ev.clientY));
-      setDragOverTrade(!!tradeOffer && isOverTrade(ev.clientX, ev.clientY));
+      // On touch screens, lift the floating drag ghost and drop target above the thumb so the player can see the target cell.
+      const targetY = d.isTouch ? ev.clientY - 44 : ev.clientY;
+      setDragPos({ x: ev.clientX, y: targetY });
+      setHover(cellFromClient(ev.clientX, targetY));
+      setDragOverStash(isOverStash(ev.clientX, targetY));
+      setDragOverSell(isOverSell(ev.clientX, targetY));
+      setDragOverTrade(!!tradeOffer && isOverTrade(ev.clientX, targetY));
     }
   };
   const dragOnUp = (ev: PointerEvent): void => {
     const d = dragRef.current;
     if (ev.pointerId !== d.pointerId) return;
     const wasDrag = d.moved;
-    d.moved = false; d.pointerId = null; setDragPos(null); setDragOverStash(false); setDragOverSell(false); setDragOverTrade(false);
-    if (!wasDrag) return; // plain click: item stays held for click-to-place
-    if (tradeOffer && isOverTrade(ev.clientX, ev.clientY)) {
+    const wasTouch = d.isTouch;
+    d.moved = false; d.pointerId = null; d.isTouch = false; setDragPos(null); setDragOverStash(false); setDragOverSell(false); setDragOverTrade(false);
+    // If the browser cancels a touch gesture (e.g. scroll hijack), keep the item held so the player can tap a cell to place it.
+    if (ev.type === "pointercancel" && wasTouch) return;
+    if (!wasDrag) return; // plain click/tap: item stays held for tap-to-place
+    const targetY = wasTouch ? ev.clientY - 44 : ev.clientY;
+    if (tradeOffer && isOverTrade(ev.clientX, targetY)) {
       stashDropAtRef.current = Date.now();
       acceptTradeWithHeld();
       return;
     }
-    if (isOverSell(ev.clientX, ev.clientY)) {
+    if (isOverSell(ev.clientX, targetY)) {
       stashDropAtRef.current = Date.now();
       sellHeld();
       return;
     }
-    if (isOverStash(ev.clientX, ev.clientY)) {
+    if (isOverStash(ev.clientX, targetY)) {
       stashDropAtRef.current = Date.now(); // the click after this pointerup must not return it twice
       returnHeldToStash();
       return;
     }
-    const cell = cellFromClient(ev.clientX, ev.clientY);
+    const cell = cellFromClient(ev.clientX, targetY);
     if (!held) return;
     const hdef = defById(held.defId);
     const fits = cell && (isBagDef(hdef)
       ? canPlaceBagWithCarried(placed, held.defId, held.rot, cell.x, cell.y, held.carried || [])
       : canPlace(placed, held.defId, held.rot, cell.x, cell.y));
     if (cell && (fits || (heldIsGem && canSocketInto(weaponAtCell(cell.x, cell.y))) || (heldSelfRecipe && !!twinAtCell(cell.x, cell.y)) || !!swapTargetAt(cell.x, cell.y))) tryPlaceAt(cell.x, cell.y);
-    else cancelHeld(); // dropped elsewhere / on invalid cells: back to origin (or stash)
+    else if (!wasTouch) cancelHeld(); // on desktop, dropping outside returns to origin; on touch, keep held for tap-to-place
   };
   const dragOnBlur = (): void => {
     const d = dragRef.current;
@@ -3198,7 +3215,7 @@ export default function App() {
           )}
 
           {/* Player backpack (top-left) */}
-          <div ref={playerBoardRef} className="absolute z-10" style={{ left: "3%", top: "5.5%", width: "min(34%, 360px)" }}>
+          <div ref={playerBoardRef} className="absolute z-10 battle-board-left">
             <MiniBackpack
               placed={playerBoardPlaced}
               flashKey={playerFlashKey}
@@ -3211,7 +3228,7 @@ export default function App() {
           </div>
 
           {/* Right panel: enemy backpack if it has placed items, otherwise a compact monster intent badge */}
-          <div ref={enemyBoardRef} className="absolute z-10" style={{ right: "3%", top: "5.5%", width: hasEnemyItems ? "min(34%, 360px)" : "min(30%, 310px)" }}>
+          <div ref={enemyBoardRef} className={"absolute z-10 battle-board-right" + (hasEnemyItems ? "" : " battle-board-intent")}>
             {hasEnemyItems ? (
               <MiniBackpack
                 placed={enemyBoardPlaced}
@@ -3256,8 +3273,8 @@ export default function App() {
           </div>
 
           {/* Player fighter + compact stat card directly underneath (bottom-left) */}
-          <div className="absolute z-20 flex flex-col items-center gap-1.5" style={{ left: "3.5%", bottom: "3%", width: "clamp(232px, 27%, 290px)" }}>
-            <div ref={playerCharRef} className="relative flex flex-col items-center justify-end">
+          <div className="absolute z-20 flex flex-col items-center gap-1 sm:gap-1.5 battle-fighter-left">
+            <div ref={playerCharRef} className="relative flex flex-col items-center justify-end battle-fighter-sprite">
               <span
                 className={"block leading-none " + (playerIsDead ? "chara-death" : "chara-bob")}
                 style={playerIsDead ? undefined : { animationDuration: `${2.2 / spd}s`, animationPlayState: animPlayState }}
@@ -3282,8 +3299,8 @@ export default function App() {
           </div>
 
           {/* Enemy fighter + compact stat card directly underneath (bottom-right) */}
-          <div className="absolute z-20 flex flex-col items-center gap-1.5" style={{ right: "3.5%", bottom: "3%", width: "clamp(232px, 27%, 290px)" }}>
-            <div ref={enemyCharRef} className="relative flex flex-col items-center justify-end">
+          <div className="absolute z-20 flex flex-col items-center gap-1 sm:gap-1.5 battle-fighter-right">
+            <div ref={enemyCharRef} className="relative flex flex-col items-center justify-end battle-fighter-sprite">
               <span
                 className={"block leading-none " + (enemyIsDead ? "chara-death" : "chara-bob")}
                 style={enemyIsDead ? undefined : { animationDuration: `${2.2 / spd}s`, animationPlayState: animPlayState }}
@@ -3713,9 +3730,58 @@ export default function App() {
     <div className={(dragPos ? "dragging " : "") + "prep-scene min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden flex flex-col"} onDragStart={(ev) => ev.preventDefault()} onContextMenu={(ev) => { if (held && !inBattle) { ev.preventDefault(); rotateHeld(ev.altKey ? -1 : 1); } }}>
       {header}
 
-      <main className="grid grid-cols-1 lg:grid-cols-[310px_minmax(460px,1fr)_320px] xl:grid-cols-[340px_minmax(520px,1fr)_360px] lg:[grid-template-rows:minmax(0,1fr)] gap-4 w-full max-w-[1640px] mx-auto px-3 sm:px-4 pb-4 lg:pb-3 flex-1 min-h-0 lg:overflow-hidden">
+      {/* Mobile (<lg) sticky tab bar: switch between Backpack, Shop, Kit & quick Fight without scrolling */}
+      <div className="lg:hidden sticky top-0 z-30 px-3 pb-2">
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-void/95 border border-plum/80 shadow-lg backdrop-blur-sm">
+          <button
+            type="button"
+            onClick={() => setMobileTab("backpack")}
+            className={`flex-1 min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-black transition cursor-pointer flex items-center justify-center gap-1 ${
+              mobileTab === "backpack" ? "bg-gold text-ink shadow" : "text-cream/85 hover:bg-panel/70"
+            }`}
+          >
+            <span>Bag</span>
+            {stash.length > 0 && (
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${mobileTab === "backpack" ? "bg-ink text-gold" : "bg-portal/25 text-portal border border-portal/60"}`}>
+                +{stash.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("shop")}
+            className={`flex-1 min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-black transition cursor-pointer flex items-center justify-center gap-1 ${
+              mobileTab === "shop" ? "bg-gold text-ink shadow" : "text-cream/85 hover:bg-panel/70"
+            }`}
+          >
+            <span>Shop</span>
+            <span className={`text-[11px] font-black tabular-nums ${mobileTab === "shop" ? "text-ink/85" : "text-gold"}`}>{gold}g</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("kit")}
+            className={`flex-1 min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
+              mobileTab === "kit" ? "bg-gold text-ink shadow" : "text-cream/85 hover:bg-panel/70"
+            }`}
+          >
+            Kit
+          </button>
+          {mode !== "live" && mode !== "arena" && (
+            <button
+              type="button"
+              onClick={startBattle}
+              disabled={inBattle || phase === "result" || !!held}
+              className="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-black bg-sakura text-ink shadow cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              Fight · {prepSeconds}s
+            </button>
+          )}
+        </div>
+      </div>
+
+      <main className="grid grid-cols-1 lg:grid-cols-[310px_minmax(460px,1fr)_320px] xl:grid-cols-[340px_minmax(520px,1fr)_360px] lg:[grid-template-rows:minmax(0,1fr)] gap-4 w-full max-w-[1640px] mx-auto px-3 sm:px-4 pb-20 lg:pb-3 flex-1 min-h-0 lg:overflow-hidden">
         {/* LEFT: shop column (compact 2-column card layout) */}
-        <section className="panel-col min-w-0 min-h-0 flex flex-col overflow-hidden lg:h-full">
+        <section className={`panel-col min-w-0 min-h-0 flex-col overflow-hidden lg:h-full ${mobileTab === "shop" ? "flex" : "hidden lg:flex"}`}>
           <div className="panel-scroll flex-1 min-h-0 overflow-y-auto pr-1 pt-0.5">
             <div className="shop-head relative z-10 text-center mb-2.5">
               <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -3863,7 +3929,7 @@ export default function App() {
         </section>
 
         {/* MIDDLE: bag (full-width backpack, stash slots + sell zone, build synergies) */}
-        <section className="panel-col min-w-0 min-h-0 flex flex-col overflow-hidden lg:h-full">
+        <section className={`panel-col min-w-0 min-h-0 flex-col overflow-hidden lg:h-full ${mobileTab === "backpack" ? "flex" : "hidden lg:flex"}`}>
           <div className="panel-scroll flex-1 min-h-0 overflow-y-auto min-w-0 w-full pr-1 pt-0.5">
           <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
             <div className="flex items-center gap-2">
@@ -3904,7 +3970,7 @@ export default function App() {
 
           {/* Bag grid fills the middle panel (~48px-56px responsive cells); top padding leaves room for top-edge bag tabs when moving bags */}
           <div className="pt-2 pb-1">
-            <div id="backpack-grid" className={`bp-grid prep-bp-grid mx-auto ${moveBagsMode || heldIsBag ? "show-bag-layer" : ""} ${held ? "has-held" : ""}`}>
+            <div id="backpack-grid" className={`bp-grid prep-bp-grid mx-auto ${moveBagsMode || heldIsBag ? "show-bag-layer" : ""} ${held ? "has-held touch-none" : ""}`}>
               {Array.from({ length: ROWS * COLS }, (_, i) => {
                 const x = i % COLS, y = Math.floor(i / COLS), k = x + "," + y;
                 const unlocked = bagCells.has(k);
@@ -4321,7 +4387,7 @@ export default function App() {
                 <div
                   data-sell-drop="true"
                   onClick={() => { if (held && heldSellable && !inBattle && Date.now() - stashDropAtRef.current > 600) sellHeld(); }}
-                  className={`sell-drop-zone w-[92px] sm:w-[104px] shrink-0 rounded-xl p-2 flex flex-col items-center justify-center text-center gap-1 transition ${
+                  className={`sell-drop-zone w-[78px] sm:w-[104px] shrink-0 rounded-xl p-2 flex flex-col items-center justify-center text-center gap-1 transition ${
                     dragOverSell && heldSellable
                       ? "sell-drop-active"
                       : held && heldSellable
@@ -4462,7 +4528,7 @@ export default function App() {
         })()}
 
         {/* RIGHT: traveller's kit (Hero card, richer Next Opponent card, Ghost share, pinned Start Battle) */}
-        <section className="panel-col min-w-0 min-h-0 flex flex-col overflow-hidden lg:h-full">
+        <section className={`panel-col min-w-0 min-h-0 flex-col overflow-hidden lg:h-full ${mobileTab === "kit" ? "flex" : "hidden lg:flex"}`}>
           <div className="shrink-0 flex items-center justify-between gap-2 mb-2">
             <h2 className="text-lg font-black text-cream drop-shadow-[0_2px_0_#241B35]">Traveller's Kit</h2>
             <span className="text-[11px] font-bold text-lavender">Round {round}</span>
@@ -4648,6 +4714,70 @@ export default function App() {
           </div>
         </section>
       </main>
+
+      {/* Touch / mobile sticky Held-Item Action Bar: Rotate, Stash, Sell, Cancel without keyboard/right-click */}
+      {held && !inBattle && (() => {
+        const hdef = defById(held.defId);
+        const hdims = dimsOf(hdef, held.rot);
+        const rotatable = hdef.w !== hdef.h || !!hdef.mask;
+        const sellable = !hdef.unsellable;
+        const sellGold = sellable ? sellPriceOf(hdef) : 0;
+        return (
+          <div
+            onPointerDown={(ev) => ev.stopPropagation()}
+            className="lg:hidden fixed inset-x-2 bottom-[max(8px,env(safe-area-inset-bottom))] z-50 rounded-2xl bg-void/96 border-2 border-gold shadow-[0_12px_32px_rgba(0,0,0,0.85)] backdrop-blur-md p-2.5"
+          >
+            <div className="flex items-center gap-2 mb-2">
+              <span className="w-9 h-9 rounded-lg bg-panel border border-plum/70 flex items-center justify-center shrink-0">
+                <ItemIcon def={hdef} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-black text-xs text-cream truncate">{hdef.name}</span>
+                  <span className="text-[11px] font-bold text-gold shrink-0">{hdims.w}×{hdims.h}</span>
+                </div>
+                <p className="text-[11px] text-lavender truncate">Tap a glowing slot to place · {hdef.desc}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {rotatable && (
+                <button
+                  type="button"
+                  onClick={() => rotateHeld(1)}
+                  className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-panel-raised border border-portal/70 text-portal font-black text-xs cursor-pointer active:scale-95"
+                >
+                  Rotate 90°
+                </button>
+              )}
+              {held.source === "backpack" && (
+                <button
+                  type="button"
+                  onClick={returnHeldToStash}
+                  className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-panel-raised border border-plum text-cream font-black text-xs cursor-pointer active:scale-95"
+                >
+                  Stash
+                </button>
+              )}
+              {sellable && (
+                <button
+                  type="button"
+                  onClick={sellHeld}
+                  className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-gold/20 border border-gold text-gold font-black text-xs cursor-pointer active:scale-95"
+                >
+                  Sell +{sellGold}g
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={cancelHeld}
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-danger/20 border border-danger/70 text-danger-soft font-black text-xs cursor-pointer active:scale-95"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Recipe Book drawer (top-right, hidden by default) */}
       {recipesOpen && (

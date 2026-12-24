@@ -544,7 +544,7 @@ p { text-wrap: pretty; }
   background: linear-gradient(180deg, #8a4a5a, #6e3747); color: #FFD7DE; opacity: .9;
 }
 .item-tooltip {
-  position: fixed; left: 8px; top: 8px; width: 320px; max-width: calc(100vw - 16px);
+  position: fixed; left: 8px; top: 8px; width: min(320px, calc(100vw - 16px)); max-width: calc(100vw - 16px);
   max-height: calc(100dvh - 16px); overflow-y: auto; z-index: 60;
   pointer-events: none; background: rgba(23,16,46,.96); color: var(--cream);
   border: 2px solid var(--border); border-radius: 12px; padding: 12px 14px;
@@ -1546,7 +1546,70 @@ p { text-wrap: pretty; }
   .menu-nav-btn { min-height: 44px; padding-inline: 0.9rem; }
   .menu-char-change-btn { min-height: 40px; font-size: 0.78rem; }
   .price-tag-shop { min-height: 36px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
-  .stash-slot { min-height: 76px; }
+  .stash-slot { min-height: 70px; }
+}
+
+/* Responsive Battle Stage positioning so mobile (<640px) never overlaps HUDs or sprites */
+.battle-board-left {
+  left: 8px;
+  top: 50px;
+  width: 45%;
+}
+.battle-board-right {
+  right: 8px;
+  top: 50px;
+  width: 45%;
+}
+.battle-board-right.battle-board-intent {
+  width: 46%;
+}
+.battle-fighter-left {
+  left: 6px;
+  bottom: 8px;
+  width: calc(50% - 10px);
+}
+.battle-fighter-right {
+  right: 6px;
+  bottom: 8px;
+  width: calc(50% - 10px);
+}
+@media (max-width: 639px) {
+  .battle-fighter-sprite {
+    transform: scale(0.62);
+    transform-origin: bottom center;
+    margin-top: -48px;
+  }
+  .battle-board-right .monster-intent-card {
+    padding: 6px 8px;
+  }
+  .battle-board-right .monster-intent-card .text-sm {
+    font-size: 12px;
+  }
+}
+@media (min-width: 640px) {
+  .battle-board-left {
+    left: 3%;
+    top: 5.5%;
+    width: min(34%, 360px);
+  }
+  .battle-board-right {
+    right: 3%;
+    top: 5.5%;
+    width: min(34%, 360px);
+  }
+  .battle-board-right.battle-board-intent {
+    width: min(30%, 310px);
+  }
+  .battle-fighter-left {
+    left: 3.5%;
+    bottom: 3%;
+    width: clamp(232px, 27%, 290px);
+  }
+  .battle-fighter-right {
+    right: 3.5%;
+    bottom: 3%;
+    width: clamp(232px, 27%, 290px);
+  }
 }
 @media (hover: none) {
   .menu-nav-btn:hover,
