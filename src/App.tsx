@@ -743,6 +743,7 @@ function BuildBuilder({
     if (ev.button !== 0 || dragSessionRef.current) return;
     // On touch inside the scrollable palette, let native vertical scroll work; users tap-to-select + tap-to-place.
     if (session.kind === "palette" && ev.pointerType === "touch") return;
+    const isTouch = ev.pointerType === "touch";
     dragSessionRef.current = { ...session, pointerId: ev.pointerId, startX: ev.clientX, startY: ev.clientY, moved: false };
     const cleanup = (): void => {
       window.removeEventListener("pointermove", onMove);
@@ -753,13 +754,14 @@ function BuildBuilder({
     const onMove = (e: PointerEvent): void => {
       const s = dragSessionRef.current;
       if (!s || e.pointerId !== s.pointerId) return;
-      if (!s.moved && Math.hypot(e.clientX - s.startX, e.clientY - s.startY) > 6) {
+      if (!s.moved && Math.hypot(e.clientX - s.startX, e.clientY - s.startY) > (isTouch ? 10 : 6)) {
         s.moved = true;
         setTipDef(null);
       }
       if (s.moved) {
-        const cell = cellFromClient(e.clientX, e.clientY);
-        setDragGhost({ defId: s.defId, rot: s.rot, fromIdx: s.fromIdx, x: e.clientX, y: e.clientY, cell });
+        const targetY = isTouch ? e.clientY - 44 : e.clientY;
+        const cell = cellFromClient(e.clientX, targetY);
+        setDragGhost({ defId: s.defId, rot: s.rot, fromIdx: s.fromIdx, x: e.clientX, y: targetY, cell });
       }
     };
     const onCancel = (e?: Event): void => {
@@ -778,7 +780,8 @@ function BuildBuilder({
       if (!s.moved) return;
       justDraggedRef.current = true;
       setTimeout(() => { justDraggedRef.current = false; }, 80);
-      const cell = cellFromClient(e.clientX, e.clientY);
+      const targetY = isTouch ? e.clientY - 44 : e.clientY;
+      const cell = cellFromClient(e.clientX, targetY);
       if (!cell) return;
       if (s.kind === "palette") {
         if (!canPlace(placedView, s.defId, s.rot, cell.x, cell.y, null, { ignoreBags: true })) { playSfx("denied", { volume: 0.3 }); return; }
@@ -1174,7 +1177,7 @@ function BuildBuilder({
                     placeholder={`Deck ${active + 1} name`}
                     aria-label="Deck name"
                     onChange={(e) => onSlotChange(active, slot ? { ...slot, name: e.target.value } : { name: e.target.value, items: [] })}
-                    className="bg-[#1B1338] border border-plum/75 focus:border-gold rounded-lg px-3 py-1.5 w-52 font-bold text-sm text-cream placeholder:text-muted focus:outline-none"
+                    className="bg-[#1B1338] border border-plum/75 focus:border-gold rounded-lg px-3 py-1.5 flex-1 min-w-[140px] sm:flex-none sm:w-52 font-bold text-sm text-cream placeholder:text-muted focus:outline-none"
                   />
                   <div className="flex items-center gap-2 text-xs font-bold">
                     <span className="px-2 py-0.5 rounded-md bg-panel border border-plum/50 text-[#D8CFF2] tabular-nums">
@@ -1216,8 +1219,14 @@ function BuildBuilder({
                       onPointerDown: (ev: ReactPointerEvent) => beginBuilderDrag({ kind: "move", defId: it.defId, fromIdx: idx, rot: it.rot }, ev),
                       onClick: (ev: ReactMouseEvent) => { ev.stopPropagation(); if (justDraggedRef.current) { justDraggedRef.current = false; return; } removeAt(idx); },
                       onContextMenu: (ev: ReactMouseEvent) => { ev.preventDefault(); rotateItemAt(idx); },
-                      onMouseEnter: (ev: ReactMouseEvent) => { setTipDef(def); setTipXY({ x: ev.clientX, y: ev.clientY }); },
-                      onMouseMove: (ev: ReactMouseEvent) => setTipXY({ x: ev.clientX, y: ev.clientY }),
+                      onMouseEnter: (ev: ReactMouseEvent) => {
+                        if (typeof window !== "undefined" && window.matchMedia?.("(hover: none), (pointer: coarse)").matches) return;
+                        setTipDef(def); setTipXY({ x: ev.clientX, y: ev.clientY });
+                      },
+                      onMouseMove: (ev: ReactMouseEvent) => {
+                        if (typeof window !== "undefined" && window.matchMedia?.("(hover: none), (pointer: coarse)").matches) return;
+                        setTipXY({ x: ev.clientX, y: ev.clientY });
+                      },
                       onMouseLeave: () => setTipDef((cur) => (cur?.id === def.id ? null : cur)),
                     };
                     const title = `${def.name} — drag to move, click to remove, right-click to rotate`;
@@ -2946,51 +2955,51 @@ export default function App() {
   ) : null;
 
   const header = (
-      <header className="relative z-20 shrink-0 w-full max-w-[1600px] mx-auto flex items-center justify-between gap-3 px-4 pt-3 pb-2">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="flex items-center gap-1.5" role="img" aria-label={`${Math.max(0, lives)} of ${RUN_MAX_HP} run health`}>
-            <HeartIcon filled={lives > 0} className="w-5 h-5" />
-            <span className="inline-block w-24 h-3 rounded-full bg-black/40 border border-ink overflow-hidden align-middle">
+      <header className="relative z-20 shrink-0 w-full max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 sm:gap-3 px-2.5 sm:px-4 pt-2 sm:pt-3 pb-1.5 sm:pb-2">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-wrap">
+          <span className="flex items-center gap-1 sm:gap-1.5" role="img" aria-label={`${Math.max(0, lives)} of ${RUN_MAX_HP} run health`}>
+            <HeartIcon filled={lives > 0} className="w-4 h-4 sm:w-5 sm:h-5" />
+            <span className="hidden sm:inline-block w-24 h-3 rounded-full bg-black/40 border border-ink overflow-hidden align-middle">
               <span className="block h-full hp-bar" style={{ width: `${Math.max(0, Math.min(100, (lives / RUN_MAX_HP) * 100))}%` }} />
             </span>
-            <b className="text-sm text-cream [text-shadow:0_1px_3px_#17102E]">{Math.max(0, lives)}<span className="opacity-60">/{RUN_MAX_HP}</span></b>
+            <b className="text-xs sm:text-sm text-cream [text-shadow:0_1px_3px_#17102E]">{Math.max(0, lives)}<span className="opacity-60">/{RUN_MAX_HP}</span></b>
           </span>
-          <span className="text-sm font-bold text-cream [text-shadow:0_1px_3px_#17102E] inline-flex items-center gap-1.5">
-            <span>Round {round}</span>
+          <span className="text-xs sm:text-sm font-bold text-cream [text-shadow:0_1px_3px_#17102E] inline-flex items-center gap-1">
+            <span>R{round}</span>
             {!isLiveMode && round > 18 && (
-              <span className="px-1.5 py-0.5 rounded bg-aurora/30 border border-aurora text-portal text-[11px] font-black uppercase tracking-wider">Endless</span>
+              <span className="px-1.5 py-0.5 rounded bg-aurora/30 border border-aurora text-portal text-[10px] sm:text-[11px] font-black uppercase tracking-wider">Endless</span>
             )}
           </span>
-          <span className="text-sm font-black text-gold inline-flex items-center gap-1.5 [text-shadow:0_1px_3px_#17102E]">
-            <span className="inline-block w-3.5 h-3.5 rounded-full bg-gold border-2 border-[#8a6d1f]" aria-hidden="true" />{gold}
+          <span className="text-xs sm:text-sm font-black text-gold inline-flex items-center gap-1 [text-shadow:0_1px_3px_#17102E]">
+            <span className="inline-block w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-gold border-2 border-[#8a6d1f]" aria-hidden="true" />{gold}
           </span>
           <span className="hidden sm:inline text-sm text-cream/85 [text-shadow:0_1px_3px_#17102E]">Wins {wins}</span>
           {screen === "game" && phase === "shop" && (
-            <span className={`inline-flex items-center gap-1.5 text-sm font-black [text-shadow:0_1px_3px_#17102E] ${prepSeconds <= 10 ? "text-danger-soft animate-pulse" : "text-gold"}`} role="timer" aria-label={`Prep time ${prepSeconds} seconds`} title="Prep time remaining">
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5M9 2h6" /></svg>
+            <span className={`inline-flex items-center gap-1 text-xs sm:text-sm font-black [text-shadow:0_1px_3px_#17102E] ${prepSeconds <= 10 ? "text-danger-soft animate-pulse" : "text-gold"}`} role="timer" aria-label={`Prep time ${prepSeconds} seconds`} title="Prep time remaining">
+              <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5M9 2h6" /></svg>
               {prepSeconds}s
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[11px] uppercase tracking-wider text-muted font-black hidden sm:inline">Next enemy</span>
+        <div className="hidden md:flex items-center gap-2 min-w-0">
+          <span className="text-[11px] uppercase tracking-wider text-muted font-black">Next enemy</span>
           <EnemyAvatar opponent={opponent} size={34} />
           <span className="font-black text-cream truncate [text-shadow:0_2px_0_#241B35]">{opponent.boss ? "BOSS · " : ""}{opponent.name}</span>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button type="button" onClick={() => setSettingsOpen(true)} title="Settings (audio + account)" aria-label="Settings" className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-panel font-bold leading-none">
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3" /><path d="M14 2v4M8 10v4M16 18v4" /></svg>
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button type="button" onClick={() => setSettingsOpen(true)} title="Settings (audio + account)" aria-label="Settings" className="text-xs sm:text-sm px-2 sm:px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-panel font-bold leading-none">
+            <svg className="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3" /><path d="M14 2v4M8 10v4M16 18v4" /></svg>
           </button>
-          <button type="button" onClick={() => { setLeaderboardOpen(true); void loadLeaderboard(); }} className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-gold text-gold hover:bg-[#4a3d80] font-bold">Leaderboard</button>
-          <button type="button" onClick={() => setAuthOpen(true)} title={auth.userId ? "Your account and rating" : "Login required for ranked live play"} className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-[#4a3d80] font-bold max-w-[180px] truncate">
+          <button type="button" onClick={() => { setLeaderboardOpen(true); void loadLeaderboard(); }} className="hidden md:inline-flex text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-gold text-gold hover:bg-[#4a3d80] font-bold">Leaderboard</button>
+          <button type="button" onClick={() => setAuthOpen(true)} title={auth.userId ? "Your account and rating" : "Login required for ranked live play"} className="hidden md:inline-flex text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-[#4a3d80] font-bold max-w-[180px] truncate">
             {auth.userId ? `${auth.profile?.display_name ?? "Account"} · ${auth.profile?.rating ?? "—"}` : "Login"}
           </button>
-          <button type="button" onClick={toggleSound} title={soundMuted ? "Unmute sounds" : "Mute sounds"} aria-label={soundMuted ? "Unmute sounds" : "Mute sounds"} className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-panel font-bold">{soundMuted ? (<svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16 9 6 6M22 9l-6 6"/></svg>) : (<svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.6 5.4a9 9 0 0 1 0 13.2"/></svg>)}</button>
+          <button type="button" onClick={toggleSound} title={soundMuted ? "Unmute sounds" : "Mute sounds"} aria-label={soundMuted ? "Unmute sounds" : "Mute sounds"} className="text-xs sm:text-sm px-2 sm:px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-panel font-bold">{soundMuted ? (<svg className="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16 9 6 6M22 9l-6 6"/></svg>) : (<svg className="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.6 5.4a9 9 0 0 1 0 13.2"/></svg>)}</button>
           {screen === "game" && phase === "shop" && (
             <>
-              <button type="button" onClick={() => { setRecipesOpen((v) => !v); setGuideOpen(false); }} className="relative text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-gold text-gold hover:bg-[#4a3d80] font-bold">Recipe Book{readyMergeCount > 0 && <span className="absolute -top-2 -right-2 min-w-5 h-5 px-1 rounded-full bg-hp text-white text-[11px] font-black flex items-center justify-center" aria-label={`${readyMergeCount} recipe(s) ready to merge`}>{readyMergeCount}</span>}</button>
-              <button type="button" onClick={() => { setGuideOpen((v) => !v); setRecipesOpen(false); }} className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-[#4a3d80] font-bold">Guide</button>
-              <button type="button" onClick={() => setConfirmLeaveMenuOpen(true)} className="text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-[#4a3d80] font-bold">Menu</button>
+              <button type="button" onClick={() => { setRecipesOpen((v) => !v); setGuideOpen(false); }} className="relative text-xs sm:text-sm px-2 sm:px-3 py-1.5 rounded-lg bg-panel-raised border border-gold text-gold hover:bg-[#4a3d80] font-bold">Recipes<span className="hidden sm:inline"> Book</span>{readyMergeCount > 0 && <span className="absolute -top-2 -right-2 min-w-5 h-5 px-1 rounded-full bg-hp text-white text-[11px] font-black flex items-center justify-center" aria-label={`${readyMergeCount} recipe(s) ready to merge`}>{readyMergeCount}</span>}</button>
+              <button type="button" onClick={() => { setGuideOpen((v) => !v); setRecipesOpen(false); }} className="hidden sm:inline-flex text-sm px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-[#4a3d80] font-bold">Guide</button>
+              <button type="button" onClick={() => setConfirmLeaveMenuOpen(true)} className="text-xs sm:text-sm px-2 sm:px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-[#4a3d80] font-bold">Menu</button>
             </>
           )}
         </div>
@@ -3468,29 +3477,30 @@ export default function App() {
           ))}
         </div>
         {/* subtle twilight frame */}
-        <div className="absolute inset-3 border-[5px] border-[#1A142D]/85 rounded-lg pointer-events-none z-30" />
-        <div className="absolute inset-5 border border-[#E4B95E]/30 rounded-md pointer-events-none z-30" />
+        <div className="hidden sm:block absolute inset-3 border-[5px] border-[#1A142D]/85 rounded-lg pointer-events-none z-30" />
+        <div className="hidden sm:block absolute inset-5 border border-[#E4B95E]/30 rounded-md pointer-events-none z-30" />
 
         {/* top utility bar: leaderboard + login on left, settings + codex on right */}
-        <header className="relative z-40 flex items-center justify-between gap-3 px-7 sm:px-8 pt-5 sm:pt-6 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="relative z-40 flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-8 pt-3.5 sm:pt-6 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
             <button type="button" onClick={() => { setLeaderboardOpen(true); void loadLeaderboard(); }}
               className="menu-nav-btn text-xs sm:text-sm shrink-0">
               <svg className="w-3.5 h-3.5 text-[#E4B95E] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a2 2 0 0 0 0 4h3M17 6h3a2 2 0 0 1 0 4h-3" />
               </svg>
-              <span>Leaderboard</span>
+              <span className="hidden sm:inline">Leaderboard</span>
+              <span className="sm:hidden">Rank</span>
             </button>
             <button type="button" onClick={() => setAuthOpen(true)}
               title={auth.userId ? "Your account and rating" : "Login required for ranked live play"}
-              className="menu-nav-btn menu-nav-btn-accent text-xs sm:text-sm max-w-[175px] sm:max-w-[220px] truncate">
+              className="menu-nav-btn menu-nav-btn-accent text-xs sm:text-sm max-w-[140px] sm:max-w-[220px] truncate">
               <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
               </svg>
               <span className="truncate">{auth.userId ? `${auth.profile?.display_name ?? "Account"} · ${auth.profile?.rating ?? "—"}` : "Login"}</span>
             </button>
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {/* settings — ESC also opens this on the main menu */}
             <button type="button" onClick={() => setSettingsOpen(true)} title="Settings" aria-label="Settings"
               className="menu-icon-btn">
@@ -3508,7 +3518,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-7 sm:px-8 py-2 min-h-0">
+        <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-3.5 sm:px-8 py-2 min-h-0">
           {/* logo block */}
           <div className="relative text-center shrink-0">
             <h1>
@@ -3599,7 +3609,7 @@ export default function App() {
         </main>
 
         {/* bottom bar in normal flow so Character Stats never covers the banners */}
-        <footer className="relative z-20 flex flex-col sm:flex-row items-center sm:items-end justify-between gap-3 px-7 sm:px-8 pb-5 sm:pb-6 pt-1 shrink-0">
+        <footer className="relative z-20 flex flex-col sm:flex-row items-center sm:items-end justify-between gap-3 px-3.5 sm:px-8 pb-4 sm:pb-6 pt-1 shrink-0">
           {/* player profile glass card, bottom-left (hero portrait integrated inside) */}
           <div className="menu-char-card">
             <div className="menu-char-header">

@@ -89,7 +89,7 @@ export function BattleResultCard({
       )}
 
       <div
-        className={`result-card relative w-full max-w-[360px] rounded-2xl border-[3px] ${accentBorder} bg-ink/96 px-6 py-5 text-center shadow-[0_20px_50px_rgba(0,0,0,0.75)]`}
+        className={`result-card relative w-full max-w-[360px] max-h-[calc(100%-16px)] overflow-y-auto rounded-2xl border-[3px] ${accentBorder} bg-ink/96 px-4 py-4 sm:px-6 sm:py-5 text-center shadow-[0_20px_50px_rgba(0,0,0,0.75)]`}
       >
         <h2
           className={`font-black text-3xl sm:text-4xl tracking-tight leading-none ${titleColor}`}

@@ -57,7 +57,7 @@ export function AuthPanel({ profile, email, reason, onClose, onSignedIn }: AuthP
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center px-4">
       <div className="absolute inset-0 bg-black/65" onClick={onClose} aria-hidden="true" />
-      <div ref={dialogRef} tabIndex={-1} className="panel relative pointer-events-auto w-full max-w-sm p-5" role="dialog" aria-modal="true" aria-label="Account login">
+      <div ref={dialogRef} tabIndex={-1} className="panel relative pointer-events-auto w-full max-w-sm max-h-[90dvh] overflow-y-auto p-4 sm:p-5" role="dialog" aria-modal="true" aria-label="Account login">
         <div className="flex items-center justify-between gap-2 mb-3">
           <h3 className="font-black text-xl text-cream">Account</h3>
           <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg bg-panel-raised border border-plum hover:bg-aurora font-bold text-sm">Close</button>
